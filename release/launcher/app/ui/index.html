@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://art.launcher.example; font-src https://font.launcher.example; base-uri 'none'; form-action 'none'">
+<title>Rally · Co-op Launcher</title>
+<link rel="stylesheet" href="style.css">
+<!-- Fixed lists the game itself uses (languages). Game art and detection come from
+     the launcher at run time, from the games installed on this PC. -->
+<script src="data.js"></script>
+</head>
+<body>
+<!-- The window's own title bar (TASK-283): the launcher window has no Windows caption. -->
+<div id="winbar">
+  <div class="wb-space"></div>
+  <button class="wb-btn" data-win="min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+  <button class="wb-btn" data-win="max" title="Maximize" aria-label="Maximize"><svg class="i-max" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg><svg class="i-restore" viewBox="0 0 10 10"><path d="M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z"/></svg></button>
+  <button class="wb-btn wb-close" data-win="close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></button>
+  <div class="wb-edge" data-edge="top"></div><div class="wb-edge l" data-edge="topleft"></div><div class="wb-edge r" data-edge="topright"></div>
+</div>
+<div id="stage" aria-live="polite"></div>
+<!-- TASK-701: what Home's world map shows ("Showing Frontiers map"), for screen readers. -->
+<div id="wlive" class="sr-only" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

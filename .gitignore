@@ -1,0 +1,37 @@
+# Game files never go in this repo: no exe, DLLs, art, sound or game source.
+decompiled/
+extracted/
+tools/game_src/
+tools/bin/
+*.exe
+*.dll
+*.pdb
+*.vanilla.exe
+*.zip
+*.png
+!docs/images/*.png
+!mod/assets/shop_kro_custom.png
+*.jpg
+*.jpeg
+*.ogg
+*.wav
+
+# Secrets, keys and machine-specific values.
+*.local.json
+.env
+.env.*
+!.env.example
+*.pfx
+*.pem
+*.key
+
+# Build output, run output and logs.
+__pycache__/
+*.pyc
+release/launcher/app/build/
+release/launcher/prototype/game-art/
+release/launcher/prototype/shots/
+_mp_*.txt
+*.log
+*.jsonl
+nul

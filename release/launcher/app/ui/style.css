@@ -1,0 +1,894 @@
+/* Launcher pages. All pictures come from the installed games, read by the launcher
+   into its local cache at run time. This file only places them and sets text.
+   Fonts are system fonts; nothing is fetched. (From prototype/style.css.) */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background: #050608;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  color: #fff4d6;
+}
+
+/* The launcher is a fixed 1280 x 720 window, scaled to fit (like the game). A window of another
+   shape has room beside or above it (--bx, --by in stage pixels, app.js fit()): the background
+   and the full-window layers below reach into it, so the stage doesn't clip them. */
+#stage {
+  position: absolute; left: 50%; top: 50%;
+  width: 1280px; height: 720px;
+  transform-origin: 0 0;
+  overflow: visible;
+}
+
+/* ---------- the window's own title bar (TASK-283) ----------
+   Window coordinates, not the stage's: the buttons keep their size at any window size.
+   Only its buttons and top edge take the mouse: a press anywhere else in the top 32 px goes to
+   the page, which drags the window unless a control is under it (app.js). */
+#winbar { position: fixed; left: 0; top: 0; right: 0; height: 32px; z-index: 100; display: flex; user-select: none; pointer-events: none; }
+.wb-space { flex: 1; }
+.wb-btn, .wb-edge { pointer-events: auto; }
+.wb-btn {
+  width: 46px; height: 32px; padding: 0; border: 0; display: grid; place-items: center; cursor: default;
+  background: transparent; color: rgba(243,236,224,.72); transition: background .15s, color .15s;
+}
+.wb-btn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.wb-btn:hover, .wb-btn:focus-visible { background: rgba(255,255,255,.09); color: #fff; outline: none; }
+.wb-btn:active { background: rgba(255,255,255,.05); }
+.wb-close:hover, .wb-close:focus-visible { background: var(--acc2); }
+.wb-close:active { background: #b44f24; }
+.wb-btn .i-restore, body.maxed .wb-btn .i-max { display: none; }
+body.maxed .wb-btn .i-restore { display: block; }
+/* The top edge sizes the window (the system's own edges are left, right and bottom). */
+.wb-edge { position: absolute; left: 0; right: 0; top: 0; height: 4px; cursor: ns-resize; }
+.wb-edge.l { right: auto; width: 8px; cursor: nwse-resize; }
+.wb-edge.r { left: auto; width: 8px; cursor: nesw-resize; }
+body.maxed .wb-edge { display: none; }
+body.plain .wb-btn { color: #444; }
+body.plain .wb-btn:hover, body.plain .wb-btn:focus-visible { background: rgba(0,0,0,.08); color: #111; }
+body.plain .wb-close:hover, body.plain .wb-close:focus-visible { background: var(--acc2); color: #fff; }
+
+/* ---------- sprites ---------- */
+.spr { position: relative; display: inline-block; flex: none; }
+.spr > span { position: absolute; background-repeat: no-repeat; }
+
+/* ---------- background: one world, the games' own maps blended (board 41, SPEC 2) ---------- */
+#stage { background: #050608; }
+#bgroot, #ui { position: absolute; inset: 0; }
+/* Own stacking layers, so nothing in the background rises above the UI. */
+/* The background covers the window: scaled as a whole (--cov, at least 1) about the stage's
+   centre, so the world picture, its dim and hole, the panels and the shade stay locked together. */
+#bgroot { overflow: hidden; z-index: 0; transform: scale(var(--cov, 1)); transform-origin: 50% 50%; }
+#ui { z-index: 1; }
+/* The launch card's own layer: render() never rebuilds it, so it animates once. */
+#lcroot { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+#lcroot > * { pointer-events: auto; }
+.bgset { position: absolute; inset: 0; z-index: 0; transition: filter .6s ease, transform .6s ease; }
+.bgp { position: absolute; top: 0; height: 720px; overflow: hidden; transition: filter .6s ease; }
+/* A single campaign picked on Home: the other maps dim (shot 33). */
+.bgp.dimmed { filter: brightness(.35) saturate(.25); }
+/* Each panel fades into the next, so the maps read as one land. */
+.bgp.n2.p0 { -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 82%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 82%, transparent 100%); }
+.bgp.n2.p1 { -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 24%); mask-image: linear-gradient(90deg, transparent 0%, #000 24%); }
+.bgp.n3.p0 { -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 86%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 86%, transparent 100%); }
+.bgp.n3.p1 { -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 22%, #000 78%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0%, #000 22%, #000 78%, transparent 100%); }
+.bgp.n3.p2 { -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 24%); mask-image: linear-gradient(90deg, transparent 0%, #000 24%); }
+.kb { position: absolute; animation: kb 40s ease-in-out infinite alternate; transform-origin: 50% 45%; }
+@keyframes kb { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.07) translate(-1.6%, -1.1%); } }
+/* The shading over the maps, under the UI: dark behind the menu, the dock and the top bar. */
+.shade {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(11,16,24,.88) 0%, rgba(11,16,24,.55) 34%, rgba(11,16,24,0) 52%),
+    linear-gradient(0deg, rgba(11,16,24,.96) 0%, rgba(11,16,24,.6) 30%, rgba(11,16,24,0) 48%),
+    linear-gradient(180deg, rgba(11,16,24,.75) 0%, rgba(11,16,24,0) 14%);
+}
+/* The blur fades the picture's own edge toward the bare window; 2% larger (7 px past each edge
+   of the 720 px stage, about 3.5 blur radii) keeps real picture under #bgroot's clip. */
+#stage.dim .bgset { filter: brightness(.4) blur(2px); transform: scale(1.02); }
+/* TASK-701 (designer w9e): the in-game world map itself, unmodified: no shade, no strip, no
+   band. .w-world cancels #bgroot's cover scale, so .w-img's matrix is in stage pixels; .w-img is
+   the 3396 x 3396 square (c units), the overview under the 1:1 picture, the mist over both. */
+.w-world { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform: scale(calc(1 / var(--cov, 1))); transform-origin: 640px 360px; }
+.w-img { position: absolute; left: 0; top: 0; width: 3396px; height: 3396px; transform-origin: 0 0; }
+.w-img img { position: absolute; left: 0; top: 0; width: 3396px; height: 3396px; user-select: none; }
+.w-full:not([src]) { visibility: hidden; }
+.w-mist { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.wm-c1 { animation: wmdrift 90s linear infinite alternate; }
+.wm-c2 { animation: wmdrift 140s linear infinite alternate-reverse; }
+@keyframes wmdrift { from { transform: translate(-120px, 0); } to { transform: translate(120px, 40px); } }
+/* TASK-710 (t710 spec 1.3): the player's own games' map clouds over each missing region, clipped to its coast
+   (inline clip-path), above the mist, under every control; transform-only drift (app.js skyStart). */
+.wm-sky { position: absolute; left: 0; top: 0; width: 3396px; height: 3396px; pointer-events: none; contain: strict; }
+.w-img img.wm-cl { position: absolute; left: 0; top: 0; width: auto; height: auto; transform-origin: 0 0; opacity: var(--o); will-change: transform; pointer-events: none; }
+#stage.w9 .wm-sky { transition: opacity .6s ease-out; }
+#stage.w9 .wm-sky.pre { opacity: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- text ---------- */
+.ink, .gbtn .label, h1, h2, .tab-title, .tname {
+  text-shadow: 0 2px 0 #2a1808, 1px 0 0 #2a1808, -1px 0 0 #2a1808, 0 -1px 0 #2a1808, 0 0 6px rgba(0,0,0,.6);
+}
+h1, h2 { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; }
+
+/* ---------- top bar (board 41, SPEC 6): the same on every screen ---------- */
+:root { --acc: #e9a63c; --acc2: #d9622f; --ink: #f3ece0; --mute: rgba(243,236,224,.55); --line: rgba(255,255,255,.07); --card: rgba(14,15,19,.72);
+  --gold: #f6d79b; --ring: #f2b84b; --night: #0b1018; --body: #e6e0d4; --soft: #c9c2b4; }
+/* The nav ends 160 px from the right, or further when the window buttons need it (--wb-clear). */
+.topbar {
+  position: absolute; left: 0; right: 0; top: 0; height: 72px; z-index: 5; display: flex; align-items: center;
+  padding: 0 max(160px, var(--wb-clear, 160px)) 0 40px; font-family: "Segoe UI", system-ui, sans-serif;
+  pointer-events: none;   /* board 71: KR1's marker sits under the bar's empty middle */
+}
+.topbar > * { pointer-events: auto; }
+.tb-logo {
+  display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 8px 0 0; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  color: var(--gold); font: 800 18px "Segoe UI", system-ui, sans-serif; letter-spacing: 1px; text-transform: uppercase; text-shadow: 0 1px 8px rgba(0,0,0,.8);
+}
+.mark {
+  width: 22px; height: 22px; margin: 0 4px; border-radius: 6px; transform: rotate(45deg); flex: none;
+  background: linear-gradient(135deg, #ffcf6a, var(--acc2)); box-shadow: 0 0 16px rgba(255,160,60,.45);
+}
+/* Rally logo #3, the waving pennant (owner 2026-12-24): 128 px art drawn at 32 px; a url() in CSS
+   resolves beside this file, so the page and the ui harness both find it. The glow is a
+   drop-shadow, which follows the pennant's outline (a box-shadow would light a square). */
+.tb-mark {
+  width: 32px; height: 32px; flex: none; background: url(rally_logo.png) center / contain no-repeat;
+  filter: drop-shadow(0 1px 2px rgba(11,16,24,.9)) drop-shadow(0 0 6px rgba(255,160,60,.35));
+}
+.tb-nav { margin-left: auto; display: flex; gap: 8px; }
+.tb-link {
+  position: relative; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; cursor: pointer; white-space: nowrap;
+  color: var(--body); font: 500 15px "Segoe UI", system-ui, sans-serif; text-shadow: 0 1px 6px rgba(0,0,0,.8); transition: background .2s, color .2s;
+}
+.tb-link:hover { background: rgba(255,255,255,.08); color: #fff; }
+.tb-link.on { color: var(--gold); box-shadow: inset 0 -2px 0 var(--ring); border-radius: 8px 8px 0 0; }
+.nav-dot { position: absolute; right: 2px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 8px var(--acc); }
+.ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.topbar :focus-visible, .home :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+/* ---------- Changelog column, under the top bar ---------- */
+.main { position: absolute; left: 120px; right: 120px; top: 72px; bottom: 0; padding: 8px 0 0; font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+.main.enter, .home.enter { animation: slidein .45s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes slidein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Home (board 41, SPEC 1-5) ---------- */
+.home { position: absolute; inset: 0; font-family: "Segoe UI", system-ui, sans-serif; color: var(--body); }
+/* Board 71 (SPEC 3): left 40, top 96, 520 wide, 14 px between the rows. */
+.hm-menu { position: absolute; left: 40px; top: 96px; width: 520px; z-index: 3; }
+.hm-seal { display: flex; align-items: center; gap: 14px; height: 64px; }
+.hm-rec {
+  display: inline-flex; align-self: flex-start; align-items: center; height: 24px; padding: 0 10px; border-radius: 12px;
+  border: 1px solid var(--ring); background: rgba(242,184,75,.18); color: var(--gold); font-size: 12px; font-weight: 700;
+}
+.hm-title {
+  margin: 14px 0 0; font: 400 66px/68px GameTitle, "Segoe UI Black", "Arial Black", sans-serif; color: var(--gold); text-transform: uppercase;
+  text-shadow: 0 3px 12px rgba(0,0,0,.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hm-menu.game .hm-title { margin-top: 8px; }
+.hm-status { display: flex; align-items: center; height: 20px; font-size: 13px; color: var(--body); text-shadow: 0 1px 6px rgba(0,0,0,.9); white-space: nowrap; overflow: hidden; }
+.hm-pitch { margin: 14px 0 0; max-width: 480px; font-size: 16px; line-height: 26px; color: #f1ece2; text-shadow: 0 1px 4px #000; }
+.hm-btns { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+/* ===== A. The main go button: Forged Obsidian & Burnished Gold (owner w25e, option 2) ===== */
+.hm-host, .hm-play {
+  flex: none; position: relative; isolation: isolate; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
+  gap: 14px; height: 60px; padding: 0 34px; border-radius: 4px; cursor: pointer; white-space: nowrap;
+  font: 400 20px/1 GameTitle, "Segoe UI Black", "Arial Black", sans-serif; letter-spacing: 1px; text-transform: uppercase;
+  color: #f2c860; text-shadow: 0 -1px 0 #000, 0 2px 0 #000, 0 1px 0 rgba(255,220,150,.18);
+  border: 2px solid transparent;
+  background:
+    linear-gradient(180deg, #2a231c 0%, #1f1a15 45%, #15120e 80%, #0e0c0a 100%) padding-box,
+    linear-gradient(180deg, #f3d488 0%, #b8862c 35%, #6a4612 55%, #c89a3e 80%, #7a5418 100%) border-box;
+  /* the second, inner gold line sits 3 px inside the rim */
+  box-shadow: inset 0 0 0 3px #0e0c0a, inset 0 0 0 4px #a87c2c, inset 0 6px 8px rgba(255,220,150,.06), inset 0 -6px 10px rgba(0,0,0,.6),
+    0 0 0 1px #000, 0 4px 0 #050403, 0 10px 22px rgba(0,0,0,.65);
+  transition: transform .14s cubic-bezier(.2,.7,.2,1), box-shadow .2s, color .2s, text-shadow .2s;
+}
+.hm-host > *, .hm-play > * { position: relative; z-index: 2; }
+.hm-host .hm-tri, .hm-play .hm-tri { transition: transform .14s cubic-bezier(.2,.7,.2,1); }
+/* Gold shimmer: parked off the left edge, a crisp gold band with a bright core crosses the plate once on hover. */
+.hm-host::after, .hm-play::after {
+  content: ""; position: absolute; top: -2px; bottom: -2px; left: 0; width: 45%; z-index: 1; pointer-events: none; opacity: 0;
+  background: linear-gradient(105deg, rgba(255,220,140,0) 0%, rgba(255,210,120,.3) 38%, rgba(255,240,190,.62) 50%, rgba(255,210,120,.3) 62%, rgba(255,220,140,0) 100%);
+  transform: translateX(-130%) skewX(-20deg); will-change: transform;
+}
+.hm-host:hover:not([disabled]), .hm-play:hover:not([disabled]) {
+  transform: translateY(-2px); color: #ffd877;
+  text-shadow: 0 -1px 0 #000, 0 2px 0 #000, 0 0 12px rgba(255,190,80,.55);
+  box-shadow: inset 0 0 0 3px #0e0c0a, inset 0 0 0 4px #e0aa48, inset 0 6px 8px rgba(255,220,150,.1), inset 0 -6px 10px rgba(0,0,0,.55),
+    0 0 0 1px #000, 0 6px 0 #050403, 0 0 0 3px rgba(240,180,70,.3), 0 0 28px 6px rgba(255,160,50,.45), 0 14px 26px rgba(0,0,0,.6);
+}
+.hm-host:hover:not([disabled]) .hm-tri, .hm-play:hover:not([disabled]) .hm-tri { transform: translateX(4px); }
+.hm-host:hover:not([disabled])::after, .hm-play:hover:not([disabled])::after { animation: cta-sheen .8s cubic-bezier(.3,.6,.3,1) 1 both; }
+@keyframes cta-sheen { from { transform: translateX(-130%) skewX(-20deg); opacity: 1; } to { transform: translateX(330%) skewX(-20deg); opacity: 1; } }
+.hm-host:active:not([disabled]), .hm-play:active:not([disabled]) {
+  transform: translateY(2px); transition-duration: .06s;
+  box-shadow: inset 0 0 0 3px #0e0c0a, inset 0 0 0 4px #a87c2c, inset 0 3px 8px rgba(0,0,0,.8), 0 0 0 1px #000, 0 1px 0 #050403, 0 4px 10px rgba(0,0,0,.5);
+}
+.hm-host:focus-visible, .hm-play:focus-visible { outline: 3px solid #ffd877; outline-offset: 3px; }
+.hm-host[disabled], .hm-play[disabled] {
+  cursor: not-allowed; color: #bdb4a4; text-shadow: none; transform: none;
+  background: #352d22 padding-box, #4a4034 border-box; box-shadow: 0 6px 18px rgba(0,0,0,.4);
+}
+.hm-host[disabled]::after, .hm-play[disabled]::after { display: none; }
+/* Co-op page: the same button, sized for the wood panel. */
+.hm-host.cg-cta { height: 46px; padding: 0 22px; gap: 10px; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) {
+  .hm-host, .hm-play, .hm-host .hm-tri, .hm-play .hm-tri { transition: none; }
+  .hm-host:hover:not([disabled]), .hm-play:hover:not([disabled]), .hm-host:active:not([disabled]), .hm-play:active:not([disabled]),
+  .hm-host:hover:not([disabled]) .hm-tri, .hm-play:hover:not([disabled]) .hm-tri { transform: none; }
+  .hm-host::after, .hm-play::after { display: none; animation: none; }
+}
+.hm-tri { width: 10px; height: 12px; flex: none; fill: currentColor; }
+.hm-why { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; font-size: 14px; color: var(--gold); text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+.hm-why .section-note { flex-basis: 100%; margin: 0; }
+.hm-link {
+  margin-top: 12px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--gold);
+  font: 600 14px "Segoe UI", system-ui, sans-serif; text-decoration: underline; text-underline-offset: 3px;
+}
+.hm-upd { margin-top: 16px; padding: 16px; border-radius: 12px; background: rgba(11,16,24,.9); border: 1px solid rgba(255,255,255,.12); }
+.hm-upd b { display: block; font-size: 15px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-upd small { display: block; margin-top: 8px; font-size: 13px; line-height: 18px; color: var(--soft); }
+.hm-bar { position: relative; height: 8px; margin-top: 12px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,.12); }
+.hm-bar i {
+  position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; border-radius: 4px;
+  background: linear-gradient(90deg, #f2b84b 0%, #e9925a 50%, #8ed07a 100%); animation: bootbar 1.7s cubic-bezier(.45,.05,.55,.95) infinite;
+}
+/* The way back from a single campaign to One Kingdom (shot 33). */
+.hm-back {
+  display: flex; align-items: center; gap: 16px; width: 100%; margin-top: 24px; padding: 12px 16px; border-radius: 12px; cursor: pointer; text-align: left;
+  border: 1px dashed rgba(242,184,75,.6); background: rgba(11,16,24,.88); color: var(--body); font-family: "Segoe UI", system-ui, sans-serif; transition: border-color .2s;
+}
+.hm-back:hover { border-color: var(--ring); }
+.hm-back-t { flex: 1; min-width: 0; }
+.hm-back b { display: block; font-size: 15px; color: #fff; overflow-wrap: anywhere; }
+.hm-back small { display: block; margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--soft); overflow-wrap: anywhere; }
+.hm-back i { font-style: normal; font-size: 24px; color: var(--gold); }
+/* The seal: wedges of the maps (clip-path, from app.js), gold seams and ring, the Rally mark. */
+.seal { position: relative; flex: none; display: inline-block; border-radius: 50%; overflow: hidden; background: var(--night); box-shadow: 0 4px 16px rgba(0,0,0,.6); }
+.sl-w { position: absolute; inset: 0; overflow: hidden; }
+.seal svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.seal line { stroke: var(--gold); stroke-width: 2; }
+.seal::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--ring); }
+.sl-mid {
+  position: absolute; left: 50%; top: 50%; width: 36%; height: 36%; transform: translate(-50%, -50%);
+  display: grid; place-items: center; border-radius: 50%; background: var(--night); border: 2px solid var(--gold);
+}
+.sl-mid .mark { width: 40%; height: 40%; margin: 0; box-shadow: none; }
+/* A hero portrait, cut round with a gold ring. */
+.port { position: relative; flex: none; display: inline-block; border-radius: 50%; overflow: hidden; background: var(--night); box-shadow: 0 0 0 2px var(--ring); }
+.port > .spr { position: absolute; left: 0; top: 0; }
+/* Map markers and the road between them. */
+.mk-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.mk-road { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; }
+.mk-road path { fill: none; stroke-linecap: round; }
+.mk-road .u { stroke: rgba(0,0,0,.55); stroke-width: 10; }
+.mk-road .t { stroke: var(--gold); stroke-width: 4; stroke-dasharray: 2 12; }
+.mk {
+  position: absolute; display: flex; flex-direction: column; align-items: center; padding: 0; border: 0; border-radius: 23px;
+  background: none; cursor: pointer; pointer-events: auto; color: #fff; font-family: "Segoe UI", system-ui, sans-serif;
+}
+.mk-pill {
+  display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 16px 0 4px; border-radius: 23px;
+  background: rgba(11,16,24,.9); border: 1px solid rgba(255,255,255,.25); box-shadow: 0 6px 18px rgba(0,0,0,.45); transition: border-color .2s;
+}
+.mk.on .mk-pill, .mk:hover .mk-pill { border-color: var(--ring); }
+.mk-name { max-width: 180px; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-ptr { width: 0; height: 0; border: 6px solid transparent; border-top-color: rgba(11,16,24,.9); }
+.mk-cap { padding: 4px 12px; border-radius: 6px; background: rgba(11,16,24,.85); color: var(--body); font-size: 12px; white-space: nowrap; }
+/* The single-campaign cards (designer w9 section 3): 158 x 124, 12 apart, bottom left over the
+   bay under Host / Join (stage x 40..538, y 500..624). */
+.dock { position: absolute; left: 40px; right: auto; bottom: 96px; height: 124px; z-index: 3; display: flex; gap: 12px; }
+.dk-tile {
+  position: relative; flex: none; width: 158px; height: 124px; padding: 0; border-radius: 12px; overflow: hidden; cursor: pointer; text-align: left; color: #fff;
+  font-family: "Segoe UI", system-ui, sans-serif; background: #111; border: 1px solid rgba(255,255,255,.16); transition: border-color .2s, box-shadow .2s, transform .15s;
+}
+.dk-tile:hover { border-color: rgba(242,184,75,.7); }
+button.dk-tile:hover { transform: translateY(-2px); }
+button.dk-tile:hover .dk-art .rl-map { filter: brightness(.85); }
+button.dk-tile:active { transform: translateY(1px); }
+.dk-tile.on { border: 2px solid var(--ring); box-shadow: 0 0 24px rgba(242,184,75,.25); }
+.dk-tile::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(0deg, rgba(6,8,6,.95) 0%, rgba(6,8,6,.5) 55%, rgba(6,8,6,.1) 100%);
+}
+.dk-art { position: absolute; inset: 0; }
+.dk-art .rl-map { filter: brightness(.7); }
+/* A game not on this PC: the dark hatched fill, never a picture in its place. */
+.dk-tile.gone { background: repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 8px, rgba(255,255,255,0) 8px 16px), var(--night); }
+.dk-tile.gone { cursor: default; }
+.dk-name, .dk-sub, .dk-plate, .dk-tile .ghostbtn { position: absolute; z-index: 1; }
+.dk-name { left: 14px; right: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; text-shadow: 0 2px 8px rgba(0,0,0,.9); }
+.dk-sub { left: 14px; right: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+.dk-tile .dk-name { left: 12px; right: 12px; bottom: 56px; font: 400 17px/20px GameTitle, "Segoe UI Black", "Arial Black", sans-serif; color: #f4f1ea; }
+.dk-plate { left: 12px; bottom: 28px; }
+.dk-tile .dk-sub { left: 12px; right: 12px; bottom: 8px; font-size: 12px; line-height: 16px; color: #c2bcb0; }
+.dk-tile.gone .dk-name { bottom: 84px; color: var(--soft); }
+.dk-tile.gone .dk-sub { bottom: 62px; }
+.dk-tile .ghostbtn { left: 12px; bottom: 12px; max-width: calc(100% - 24px); }
+/* Co-op progress on a game's own stars plate (TASK-554): the count left of the plate's star. */
+.st-plate { position: relative; display: block; }
+.st-count {
+  position: absolute; left: 19%; right: 29%; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center;
+  font: 400 12px/1 GameTitle, "Segoe UI", system-ui, sans-serif; color: #fbe7b0; text-shadow: 0 1px 2px rgba(0,0,0,.95); white-space: nowrap;
+}
+.mk-plate { margin: 2px 0 4px; }
+/* Owner 2026-12-22: the status foot sits bottom right (24 / 16 px in), no bar or box; on the world
+   map it takes --ink-sm. No overflow clip: it would cut the text's halo, and the longest line
+   (about 560 px) can't reach the Origins pin (x 430 or less) or the cards (y 624 or less). */
+.hm-foot {
+  position: absolute; left: auto; right: 24px; bottom: 16px; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: 12px;
+  text-align: right; font-size: 12px; line-height: 16px; color: var(--body); text-shadow: 0 1px 3px #000; white-space: nowrap;
+}
+.home ~ .toast { left: 920px; bottom: 46px; }
+/* ---------- TASK-701: Home on the world map (#stage.w9) ---------- */
+/* Owner 2026-12-22 (51b42141 shots): text floats on the map with no box or pill behind it, a
+   crisp 8-way #0b1018 outline and a soft dark halo (--ink-sm 12-18 px, --ink-lg the titles).
+   Only controls and the why-chip keep a pill. The map everywhere else is untouched. */
+#stage.w9 {
+  --ink-sm: 1px 0 0 #0b1018, -1px 0 0 #0b1018, 0 1px 0 #0b1018, 0 -1px 0 #0b1018,
+    1px 1px 0 #0b1018, -1px 1px 0 #0b1018, 1px -1px 0 #0b1018, -1px -1px 0 #0b1018,
+    0 0 3px rgba(11,16,24,.95), 0 1px 8px rgba(11,16,24,.85), 0 0 14px rgba(11,16,24,.6);
+  --ink-lg: 2px 0 0 #0b1018, -2px 0 0 #0b1018, 0 2px 0 #0b1018, 0 -2px 0 #0b1018,
+    2px 2px 0 #0b1018, -2px 2px 0 #0b1018, 2px -2px 0 #0b1018, -2px -2px 0 #0b1018,
+    0 4px 0 #0b1018, 0 0 8px rgba(11,16,24,.9), 0 4px 16px rgba(11,16,24,.75), 0 0 22px rgba(11,16,24,.5);
+}
+/* The title keeps its ellipsis (overflow: hidden), so its box grows by the halo (16 / 24 px) and
+   a matching negative margin keeps the text where it was; the halo is never cut into a box edge. */
+#stage.w9 .hm-title { padding: 16px 24px; margin: -2px -24px -16px; max-width: calc(100% + 48px); text-shadow: var(--ink-lg); }
+#stage.w9 .hm-menu.game .hm-title { margin-top: -8px; }
+#stage.w9 .hm-pitch { font-weight: 500; text-shadow: var(--ink-sm); }
+#stage.w9 .hm-status { overflow: visible; text-shadow: var(--ink-sm); }
+#stage.w9 .tb-logo { text-shadow: var(--ink-sm); }
+#stage.w9 .tb-logo:hover { color: #fff3cf; }
+#stage.w9 .tb-logo .tb-mark { filter: drop-shadow(0 1px 2px rgba(11,16,24,.9)) drop-shadow(0 0 6px rgba(255,160,60,.35)); }
+/* v5b (owner): off Home the RALLY logo pulses warm gold, ~0.85 s a cycle (the way back to Home); still under reduced motion */
+.tb-logo.tb-home-glow { animation: tbglow .85s ease-in-out infinite; }
+.tb-logo.tb-home-glow .tb-mark { animation: tbmark .85s ease-in-out infinite; animation-delay: inherit; }
+@keyframes tbglow {
+  0%, 100% { color: var(--gold); text-shadow: var(--ink-sm), 0 0 6px rgba(255,196,64,.35); }
+  50% { color: #ffe08a; text-shadow: var(--ink-sm), 0 0 10px rgba(255,204,72,.95), 0 0 22px rgba(255,180,40,.7); }
+}
+@keyframes tbmark {
+  0%, 100% { filter: drop-shadow(0 1px 2px rgba(11,16,24,.9)) drop-shadow(0 0 5px rgba(255,190,60,.45)); }
+  50% { filter: drop-shadow(0 1px 2px rgba(11,16,24,.9)) drop-shadow(0 0 9px rgba(255,206,80,.95)); }
+}
+#stage.w9 .hm-foot, #stage.w9 .hm-foot .dlink { font-weight: 600; text-shadow: var(--ink-sm); }
+/* Controls that keep their own night patch (not text): the link. The top nav floats (owner v4). */
+#stage.w9 .hm-link {
+  width: fit-content; border-radius: 14px; background-color: rgba(11,16,24,var(--a));
+  box-shadow: 0 0 0 6px rgba(11,16,24,var(--a)), 0 0 22px 16px rgba(11,16,24,calc(var(--a) * .8));
+  padding-inline: 8px; margin-inline: -8px;
+  text-shadow: 1px 0 0 #0b1018, -1px 0 0 #0b1018, 0 1px 0 #0b1018, 0 -1px 0 #0b1018, 0 2px 3px rgba(0,0,0,.8);
+}
+#stage.w9 .hm-link { --a: .70; }
+/* Owner v4 (2026-12-22): the top nav floats on the map like RALLY and ONE KINGDOM: no patch, --ink-sm on
+   every link, a gold underline with a night rim for the page you're on, a pale one on hover. */
+#stage.w9 .tb-link { font-weight: 600; color: var(--body); background: none; border-radius: 6px; text-shadow: var(--ink-sm); }
+#stage.w9 .tb-link::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 3px; border-radius: 2px;
+  background: var(--body); box-shadow: 0 0 0 1px #0b1018, 0 1px 4px rgba(11,16,24,.9);
+  transform: scaleX(0); opacity: 0; transition: transform .16s ease-out, opacity .16s ease-out; pointer-events: none;
+}
+#stage.w9 .tb-link:hover { background: none; color: #fff; }
+#stage.w9 .tb-link:hover::after { transform: scaleX(1); opacity: .9; }
+#stage.w9 .tb-link:active { transform: translateY(1px); color: #fff3cf; }
+#stage.w9 .tb-link.on { color: var(--gold); box-shadow: none; border-radius: 6px; }
+#stage.w9 .tb-link.on::after {
+  transform: scaleX(1); opacity: 1; background: var(--ring);
+  box-shadow: 0 0 0 1px #0b1018, 0 1px 4px rgba(11,16,24,.9), 0 0 10px rgba(242,184,75,.45);
+}
+#stage.w9 .tb-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; box-shadow: 0 0 0 1px #0b1018, 0 0 0 5px rgba(11,16,24,.85); }
+#stage.w9 .nav-dot { box-shadow: 0 0 0 1.5px #0b1018, 0 0 8px var(--acc); }
+#stage.w9 .hm-rec { background: rgba(11,16,24,.78); }
+/* R4 + v4b (owner 2026-12-22): the why-line's status text floats like the pitch (no box, --ink-sm outline), so it
+   never reads as a button; only the co-op button is a 30 px pill. Flush left with Host (x 40). */
+#stage.w9 .hm-why > span {
+  display: inline-flex; align-items: center; min-height: 30px; padding: 0; border: 0; border-radius: 0;
+  color: var(--gold); background: none; box-shadow: none; text-shadow: var(--ink-sm);
+}
+#stage.w9 .hm-why > .ghostbtn { height: 30px; padding: 0 12px; color: var(--ink); background: rgba(11,16,24,.82); border-color: rgba(244,241,234,.22); box-shadow: 0 2px 8px rgba(0,0,0,.35); text-shadow: none; }
+#stage.w9 .hm-why > .ghostbtn:hover, #stage.w9 .hm-why > .ghostbtn:focus-visible { background: #1c2230; border-color: var(--ring); }
+#stage.w9 .hm-why > .ghostbtn[disabled] { opacity: 1; color: #bdb4a4; background: rgba(11,16,24,.82); border: 1px dashed rgba(244,241,234,.32); }
+/* TASK-710 (t710 spec 3.4): Home's one boxless rules line, after the why-line, flush left with Host (x 40);
+   --ink-sm outline like the nav, the name in gold, the nav's underline on hover and its gold ring on focus. */
+.hm-rules {
+  position: relative; display: inline-flex; align-items: center; height: 32px; margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--body); font: 600 14px "Segoe UI", system-ui, sans-serif; text-shadow: var(--ink-sm); white-space: nowrap;
+}
+.hm-rules b { margin-left: .3em; color: var(--gold); font-weight: 600; }
+.hm-rules i { margin-left: .4em; font-style: normal; }
+.hm-rules::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 3px; height: 3px; border-radius: 2px;
+  background: var(--body); box-shadow: 0 0 0 1px #0b1018, 0 1px 4px rgba(11,16,24,.9);
+  transform: scaleX(0); opacity: 0; transition: transform .16s ease-out, opacity .16s ease-out; pointer-events: none;
+}
+/* v5b (owner): a crisp gold hover, so the line reads as a link to Settings, Rules */
+.hm-rules:hover { color: #ffe08a; text-shadow: var(--ink-sm), 0 0 8px rgba(255,200,72,.55); }
+.hm-rules:hover b { color: #ffe9a8; }
+.hm-rules:hover::after { transform: scaleX(1); opacity: .95; background: var(--gold); }
+/* the Rules row Home's rules line opened, highlighted for a moment */
+.srow.rs-rules { border-radius: 8px; transition: background-color .3s ease-out, box-shadow .3s ease-out; }
+.srow.rs-rules.rs-hl { background: rgba(255,207,106,.16); box-shadow: 0 0 0 2px var(--gold), 0 0 16px rgba(255,200,72,.5); }
+.home .hm-rules:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; box-shadow: 0 0 0 1px #0b1018, 0 0 0 5px rgba(11,16,24,.85); border-radius: 6px; }
+/* Settings, Rally, Rules: the two wood buttons as one radio group */
+.rs-pick { display: inline-flex; gap: 8px; }
+/* "One Kingdom Rebalanced" is too long for one line on the wood button: two lines, never shrunk to 9 px. */
+.rs-pick .gbtn .label { white-space: normal; font-size: 13px; line-height: 1.05; }
+.rs-pick .gbtn .label > span { display: block; max-width: 72%; text-align: center; }
+body.w9 .wb-btn { background-color: rgba(11,16,24,.70); }
+body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34; }
+/* Zoomed onto a game: the pins and road fade out (220 ms) and leave the Tab order. */
+.mk-layer { transition: opacity .22s linear, visibility 0s linear 0s; }
+#stage.wz .mk-layer { opacity: 0; visibility: hidden; transition: opacity .22s linear, visibility 0s linear .22s; }
+/* Origins' side pin (w9e section 5): plate and caption left of the pill, the road meets its right. */
+.mk.side { display: grid; grid-template-columns: auto auto; grid-template-areas: "plate pill" "cap pill"; align-items: center; column-gap: 8px; row-gap: 2px; }
+.mk.side .mk-pill { grid-area: pill; }
+.mk.side .mk-ptr { display: none; }
+.mk.side .mk-plate { grid-area: plate; justify-self: end; margin: 0; }
+.mk.side .mk-cap { grid-area: cap; justify-self: end; padding: 2px 10px; line-height: 16px; }
+.mk.side:not(:has(.mk-plate)) .mk-cap { grid-row: 1 / 3; }
+.mk-chev { display: none; width: 8px; height: 8px; margin: -4px 0 0 -4px; border: solid var(--gold); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.mk.edge .mk-chev { display: inline-block; }
+/* A game not on this PC (w9 section 7): dashed pill, hatched portrait, no lift. */
+.mk.gone { cursor: default; }
+.mk.gone .mk-pill { border: 1px dashed rgba(244,241,234,.45); background: rgba(11,16,24,.9); }
+.mk.gone:hover .mk-pill, .mk.gone:focus-visible .mk-pill { border-color: var(--ring); }
+.mk.gone .mk-name { color: #b9b2a2; }
+.port.gone { box-shadow: 0 0 0 1px rgba(244,241,234,.45); background: repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 4px, rgba(255,255,255,0) 4px 8px), #121820; }
+.tag {
+  display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 5px;
+  font-size: 10px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase;
+  color: #ffc98a; background: rgba(233,166,60,.12); border: 1px solid rgba(233,166,60,.28);
+}
+.tag.ok { color: #8fe39a; background: rgba(80,200,110,.1); border-color: rgba(80,200,110,.3); }
+.tag.warn { color: #ffd66a; background: rgba(255,207,74,.1); border-color: rgba(255,207,74,.3); }
+.tag.bad { color: #ff9a8a; background: rgba(230,90,70,.12); border-color: rgba(230,90,70,.35); }
+.tag.off { color: rgba(243,236,224,.55); background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.1); }
+.tag.accent { color: #fff; background: linear-gradient(100deg, var(--acc), var(--acc2)); border-color: transparent; }
+.ghostbtn {
+  flex: none; white-space: nowrap; height: 36px; padding: 0 16px; border-radius: 8px; cursor: pointer; color: var(--ink);
+  border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); font: 600 13px "Segoe UI", system-ui, sans-serif; transition: background .2s, border-color .2s;
+}
+.ghostbtn:hover, .ghostbtn:focus-visible { background: rgba(255,255,255,.09); border-color: rgba(255,255,255,.24); outline: none; }
+.ghostbtn[disabled] { opacity: .45; cursor: not-allowed; }
+.playbtn {
+  width: 280px; height: 60px; border: 0; border-radius: 7px; cursor: pointer;
+  font: 700 17px "Segoe UI", system-ui, sans-serif; letter-spacing: 2px; color: #fff;
+  background: linear-gradient(100deg, #e9a63c 0%, #d9622f 55%, #b8344a 100%);
+  box-shadow: 0 6px 24px rgba(217,98,47,.35), inset 0 1px 0 rgba(255,255,255,.25);
+  transition: filter .2s, transform .15s, box-shadow .2s;
+}
+.playbtn:hover, .playbtn:focus-visible { filter: brightness(1.12); box-shadow: 0 8px 30px rgba(217,98,47,.5), inset 0 1px 0 rgba(255,255,255,.3); outline: none; }
+.playbtn:active { transform: translateY(1px); }
+.pillbtn {
+  flex: none; white-space: nowrap; height: 42px; padding: 0 24px; border-radius: 7px; cursor: pointer; color: #fff;
+  border: 1px solid rgba(255,214,150,.35); font: 600 15px "Segoe UI", system-ui, sans-serif;
+  background: linear-gradient(100deg, rgba(196,120,52,.92), rgba(120,52,96,.92));
+  box-shadow: 0 4px 18px rgba(0,0,0,.35); transition: filter .2s;
+}
+.pillbtn:hover, .pillbtn:focus-visible { filter: brightness(1.15); outline: none; }
+.pillbtn[disabled], .playbtn[disabled] { cursor: not-allowed; filter: grayscale(.8) brightness(.6); }
+.pillbtn.sm { height: 28px; padding: 0 14px; font-size: 12px; }
+.playbtn.sm { width: 112px; height: 36px; border-radius: 8px; font-size: 13px; letter-spacing: 1.4px; }
+
+
+/* ---------- launch card: split, art on the left, real steps on the right ---------- */
+.lc-backdrop { position: absolute; inset: calc(-1 * var(--by, 0px)) calc(-1 * var(--bx, 0px)); z-index: 20; background: rgba(3,3,5,.72); backdrop-filter: blur(3px); animation: fadein .3s ease both; }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+.lc-card {
+  position: absolute; z-index: 21; left: 50%; top: 50%; width: 760px; height: 400px; margin: -200px 0 0 -275px;
+  display: flex; border-radius: 16px; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink);
+  background: #0b0c10; border: 1px solid rgba(255,255,255,.08);
+  box-shadow: 0 30px 90px rgba(0,0,0,.7), 0 0 80px rgba(217,98,47,.12);
+  animation: popin .4s cubic-bezier(.2,.7,.2,1) both;
+}
+@keyframes popin { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+.lc-art { position: relative; width: 360px; height: 400px; flex: none; overflow: hidden; }
+.lc-art-in { position: absolute; animation: kb 30s ease-in-out infinite alternate; }
+.lc-art-fade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(11,12,16,0) 55%, #0b0c10 100%), linear-gradient(0deg, rgba(11,12,16,.85) 0, rgba(11,12,16,0) 40%); }
+.lc-game { position: absolute; left: 22px; bottom: 18px; font-size: 18px; font-weight: 600; color: #fff; text-shadow: 0 2px 10px #000; }
+.lc-body { flex: 1; padding: 34px 34px 24px; display: flex; flex-direction: column; align-items: center;
+  background: radial-gradient(ellipse 90% 60% at 50% 0, rgba(217,98,47,.16), rgba(0,0,0,0) 70%); }
+.lc-ring { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+.lc-ring.spin { border: 3px solid rgba(255,255,255,.08); border-top-color: var(--acc); border-right-color: var(--acc2); animation: spin .9s linear infinite; }
+.lc-ring.done { color: #0b0c10; background: #8fe39a; box-shadow: 0 0 20px rgba(143,227,154,.4); }
+.lc-ring.fail { color: #fff; background: #cd4833; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.lc-title { margin-top: 14px; font-size: 21px; font-weight: 700; color: #fff; }
+.lc-sub { margin-top: 3px; font-size: 13px; color: var(--mute); }
+/* Progress bars (TASK-302): a dark inset track with a gold rim, a gold fill with a moving sheen. */
+.lc-bar, .boot-bar {
+  position: relative; width: 100%; height: 10px; margin-top: 20px; border-radius: 6px; overflow: hidden;
+  background: linear-gradient(180deg, #0a0705, #1a120a); border: 1px solid rgba(233,166,60,.35);
+  box-shadow: inset 0 1px 3px rgba(0,0,0,.8), 0 0 0 1px rgba(0,0,0,.4);
+}
+.lc-bar i { position: relative; display: block; height: 100%; border-radius: 5px; overflow: hidden; transition: width .5s ease;
+  background: linear-gradient(180deg, #ffd98a 0, var(--acc) 45%, var(--acc2) 100%); box-shadow: 0 0 12px rgba(233,166,60,.6); }
+.lc-bar i::after, .boot-bar i::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 50%;
+  background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,244,214,.55), rgba(255,255,255,0)); animation: sheen 1.8s ease-in-out infinite;
+}
+@keyframes sheen { from { left: -60%; } to { left: 110%; } }
+.boot-bar i { position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; border-radius: 5px; overflow: hidden;
+  background: linear-gradient(180deg, #ffd98a 0, var(--acc) 45%, var(--acc2) 100%); box-shadow: 0 0 12px rgba(233,166,60,.7);
+  animation: bootbar 1.7s cubic-bezier(.45,.05,.55,.95) infinite; }
+@keyframes bootbar { from { left: -40%; } to { left: 100%; } }
+
+/* ---------- startup screen (TASK-302): before any game art is read ---------- */
+/* The whole window, past the stage (--bx, --by); the card and the foot stay centred in it. */
+.boot { position: absolute; inset: calc(-1 * var(--by, 0px)) calc(-1 * var(--bx, 0px)); overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink);
+  background: radial-gradient(ellipse 70% 60% at 50% 42%, #22170c 0, #0d0906 58%, #050608 100%); }
+.boot-glow { position: absolute; left: 50%; top: 42%; width: 820px; height: 460px; margin: -230px 0 0 -410px; border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(233,166,60,.17), rgba(217,98,47,.05) 45%, rgba(0,0,0,0) 70%);
+  animation: glow 4s ease-in-out infinite alternate; }
+@keyframes glow { from { opacity: .55; } to { opacity: 1; } }
+.boot-card {
+  position: absolute; left: 50%; top: 46%; width: 540px; margin-left: -270px; transform: translateY(-50%); padding: 34px 42px 30px; text-align: center;
+  border-radius: 16px; background: linear-gradient(180deg, rgba(34,24,13,.94), rgba(14,10,7,.96)); border: 1px solid rgba(233,166,60,.3);
+  box-shadow: 0 30px 80px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,220,160,.09), 0 0 60px rgba(217,98,47,.08);
+}
+.boot-brand { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.boot-mark { width: 44px; height: 44px; flex: none; background: url(rally_logo.png) center / contain no-repeat;
+  filter: drop-shadow(0 1px 2px rgba(11,16,24,.9)) drop-shadow(0 0 10px rgba(255,160,60,.4)); }
+.boot-title { font-size: 27px; font-weight: 600; color: #fff; letter-spacing: .2px; }
+.boot-title span { background: linear-gradient(100deg, #ffcf6a, var(--acc2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.boot-step { margin-top: 26px; font-size: 15px; font-weight: 600; color: #ffe2b0; }
+.boot-bar { margin-top: 14px; }
+.boot-sub { margin-top: 12px; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
+.boot-sub.warn { color: #ffb4a6; }
+.boot-foot { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 11.5px; color: rgba(243,236,224,.42); }
+
+/* The Discord link (shown only when the launcher has one set). */
+.dlink { flex: none; padding: 0; border: 0; background: none; cursor: pointer; font: 600 11.5px "Segoe UI", system-ui, sans-serif;
+  color: #9fb0ff; text-decoration: underline; text-underline-offset: 2px; }
+.dlink:hover, .dlink:focus-visible { color: #c8d1ff; outline: none; }
+/* Home's ring beats the two outline:none rules above (dock tiles, Install co-op, the Discord link). */
+.home .ghostbtn:focus-visible, .home .dlink:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.book .dlink { font: 600 1em "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; color: #33438f; }
+.lc-pct { margin-top: 6px; font-size: 11px; color: var(--mute); }
+.lc-console {
+  width: 100%; flex: 1; margin-top: 16px; padding: 12px 14px; border-radius: 8px; overflow: hidden;
+  background: rgba(0,0,0,.45); border: 1px solid var(--line); font: 12.5px/1.65 Consolas, "Cascadia Mono", monospace; color: rgba(243,236,224,.72);
+}
+.lc-line { animation: fadein .3s ease both; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-line.ok { color: #8fe39a; }
+.lc-line.bad { color: #ff9a8a; white-space: normal; }
+.lc-body .ghostbtn { margin-top: 12px; }
+
+/* ---------- One Kingdom (TASK-384): a map cropped to a box (seal, dock, launch card) ---------- */
+.rl-map { position: absolute; left: 50%; top: 50%; filter: saturate(.9) brightness(.85); }
+/* The card: the maps stacked, gaps closing with the bar (--g), one flash on the seams at 100%. */
+.lr-stack { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--g, 24px); transition: gap .5s ease; }
+.lr-b { position: relative; flex: 1; overflow: hidden; }
+.lr-b.gone { background: #0d0e12; }
+.lr-b + .lr-b::before { content: ""; position: absolute; z-index: 1; left: 0; right: 0; top: 0; height: 4px; background: rgba(255,255,255,.4); opacity: 0; }
+.lr-stack.joined .lr-b + .lr-b::before { animation: rflash .3s ease-out; }
+@keyframes rflash { from { opacity: 1; } to { opacity: 0; } }
+
+/* ---------- Changelog: a list, one item per version, text only ---------- */
+.main.changelog { display: flex; flex-direction: column; }
+/* The title, then the status line and its buttons; the update question gets a line of its own. */
+.clog-head { display: flex; align-items: flex-start; gap: 22px; }
+.clog-head h2 { flex: none; margin: 0; font: 600 28px "Segoe UI", system-ui, sans-serif; text-shadow: none; color: #fff; }
+.clog-status { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 37px; font-size: 13px; color: var(--mute); }
+.clog-status .upd-note { flex-basis: 100%; max-width: none; }
+/* Update to a newer release (Changelog head, Settings, Launcher). */
+.upd-note { font-size: 12.5px; color: var(--ink); max-width: 420px; line-height: 1.35; }
+.upd-note.warn { color: #ffcf8a; }
+.upd-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.clog-status .ghostbtn { height: 28px; font-size: 12px; }
+.settings-panel .upd-note { flex-basis: 100%; max-width: none; }
+.plain-ui .upd-note { color: #333; }
+.plain-ui .upd-note.warn { color: #8a4b00; }
+.plain-ui .pcheck { display: block; margin-top: 6px; font-size: 14px; }
+.clog-list { flex: 1; margin: 20px 0 0; padding: 0 10px 24px 0; overflow-y: auto; }
+.clog-list::-webkit-scrollbar { width: 6px; }
+.clog-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 3px; }
+.clog-item { display: flex; gap: 16px; padding: 14px 4px 16px; border-bottom: 1px solid var(--line); }
+/* Only when the page slides in, not on every redraw (an update check answering, Check now). */
+.main.enter .clog-item { animation: slidein .4s ease both; }
+.clog-ico { width: 34px; height: 34px; flex: none; border-radius: 9px; display: grid; place-items: center; color: #ffcf8a; background: rgba(233,166,60,.1); border: 1px solid rgba(233,166,60,.2); }
+.clog-body { flex: 1; min-width: 0; }
+.clog-item.big .clog-body {
+  padding: 14px 20px 12px; margin: -4px 0 0; border-radius: 12px; border: 1px solid rgba(255,207,106,.5);
+  background: linear-gradient(160deg, rgba(64,40,12,.8), rgba(16,14,14,.7) 60%);
+  box-shadow: 0 10px 40px rgba(233,166,60,.12);
+}
+.clog-item.big .clog-ico { color: #fff; background: linear-gradient(135deg, var(--acc), var(--acc2)); border: 0; box-shadow: 0 0 18px rgba(233,166,60,.4); }
+.clog-top { display: flex; align-items: center; gap: 8px; }
+.clog-ver { font-weight: 700; font-size: 15px; color: #fff; margin-right: 4px; }
+/* Big headlines in the game's own hero-name lettering (read from the install), else a bold system font. */
+.clog-headline {
+  margin: 8px 0 2px; font-family: GameTitle, "Segoe UI Black", "Arial Black", sans-serif; font-size: 36px; letter-spacing: 1px;
+  background: linear-gradient(180deg, #fff1b8 0%, #ffcf4a 45%, #e8792c 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  -webkit-text-stroke: 1.5px #3a1d08; filter: drop-shadow(0 3px 0 #2a1406) drop-shadow(0 0 12px rgba(255,170,60,.35));
+}
+.clog-both { margin-top: 4px; font-size: 13px; font-weight: 600; color: #ffd68a; }
+.clog-sec { margin-top: 6px; font-size: 13.5px; color: rgba(243,236,224,.86); }
+.clog-sec b { font-size: 10.5px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--mute); }
+.clog-sec ul { margin: 2px 0 0; padding-left: 18px; }
+.clog-sec li { line-height: 1.5; overflow-wrap: anywhere; }
+.clog-meta { margin-top: 6px; font-size: 11.5px; color: rgba(243,236,224,.42); }
+.clog-empty { font-size: 14px; color: var(--mute); padding: 8px 2px; }
+.plain-ui .clog-item { border-bottom-color: #bcbcbc; }
+.plain-ui .clog-item.big .clog-body { background: #e2e2e2; border-color: #a9a9a9; box-shadow: none; }
+.plain-ui .clog-list { position: static; margin-top: 12px; max-height: 560px; overflow-y: auto; }
+.plain-ui .clog-ver, .plain-ui .clog-sec, .plain-ui .clog-meta { color: #333; }
+.plain-ui .clog-ico { color: #636363; background: #e2e2e2; border-color: #bcbcbc; }
+/* The dark theme's pale tags and labels vanish on the plain grey page. */
+.plain-ui .tag { color: #555; background: #e6e6e6; border-color: #b3b3b3; }
+.plain-ui .tag.ok { color: #2e6a38; background: #dcebdf; border-color: #8fb897; }
+.plain-ui .tag.warn { color: #7a5600; background: #efe5c8; border-color: #c4ad6c; }
+.plain-ui .tag.bad { color: #8a2a1c; background: #f0dcd8; border-color: #c48a80; }
+.plain-ui .tag.off { color: #6f6f6f; }
+.plain-ui .tag.accent { color: #fff; background: #b06128; border-color: transparent; }
+.plain-ui .clog-sec b { color: #666; }
+.plain-ui .clog-both { color: #8a4b00; }
+.plain-ui .clog-headline { -webkit-text-stroke: 0; filter: none; color: #555; background: none; font-family: "Segoe UI Black", "Arial Black", sans-serif; }
+
+/* ---------- game buttons ---------- */
+.gbtn {
+  position: relative; border: 0; padding: 0; background: none; cursor: pointer;
+  color: inherit; font: inherit; flex: none;
+}
+.gbtn .spr { position: absolute; left: 0; top: 0; transition: opacity .12s; }
+.gbtn .h { opacity: 0; }
+.gbtn:hover .h, .gbtn:focus-visible .h, .gbtn.active .h { opacity: 1; }
+.gbtn:hover .n, .gbtn:focus-visible .n, .gbtn.active .n { opacity: 0; }
+.gbtn .label {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 19px; padding-bottom: 3px; white-space: nowrap; overflow: hidden;
+}
+.gbtn.sm .label { font-size: 15px; }
+.gbtn:active { transform: translateY(1px); }
+.gbtn:focus-visible { outline: 2px solid #ffe28a; outline-offset: 2px; border-radius: 8px; }
+.gbtn[disabled] { cursor: not-allowed; filter: grayscale(1) brightness(.7); }
+.gbtn[disabled]:hover .h { opacity: 0; }
+.gbtn[disabled]:hover .n { opacity: 1; }
+/* Addons is coming soon (owner 2026-12-24): its tab is greyed with a badge, the page's controls are off. */
+.gbtn.soon .spr, .gbtn.soon .label { filter: grayscale(1) brightness(.7); }
+.gbtn.soon .label { opacity: .75; }
+.soon-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 9px; background: #2a2f3a; border: 1px solid rgba(244,241,234,.5);
+  color: #f4f1ea; font: 700 10px/14px "Segoe UI", system-ui, sans-serif; letter-spacing: .4px; text-transform: uppercase; white-space: nowrap;
+}
+.gbtn.soon .soon-badge { position: absolute; right: -6px; top: -7px; pointer-events: none; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.addons-soon > .soon-badge { margin-bottom: 6px; }
+
+.close-x { position: absolute; border: 0; background: none; padding: 0; cursor: pointer; }
+.close-x .h { position: absolute; left: 0; top: 0; opacity: 0; }
+.close-x:hover .h { opacity: 1; }
+
+/* ---------- screens ---------- */
+/* The game-panel pages are laid out for the full stage; scaled and centred under the top bar. */
+.screen { position: absolute; left: 106px; top: 76px; width: 1280px; height: 636px; transform: scale(.835); transform-origin: 0 0; }
+.panelbox { position: absolute; }
+.panelbox > .spr { position: absolute; left: 0; top: 0; }
+.panelbox > .content { position: absolute; }
+/* The plaque titles in the game's own lettering: GameTitle (ObelixPro, read from the player's install at
+   run time, never shipped), carved gold-cream with a dark outline like the in-game panels (w25a-09). */
+.tab-title {
+  position: absolute; left: 0; right: 0; text-align: center;
+  font-family: GameTitle, "Segoe UI Black", "Arial Black", sans-serif; font-weight: 400; line-height: 1;
+  text-transform: uppercase; letter-spacing: .5px; white-space: nowrap;
+  background: linear-gradient(180deg, #fff6d6 0%, #ffe390 48%, #e9a947 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(1px 0 0 #2a1406) drop-shadow(-1px 0 0 #2a1406) drop-shadow(0 1px 0 #2a1406) drop-shadow(0 -1px 0 #2a1406) drop-shadow(0 2px 1px rgba(0,0,0,.75));
+}
+/* Origins' plaque is a light parchment scroll: dark ink, a soft light emboss, no gold. */
+.chrome-kro .tab-title, .tile-kro .tab-title {
+  background: none; color: #3d2a10; -webkit-text-fill-color: #3d2a10;
+  filter: drop-shadow(0 1px 0 rgba(255,244,214,.6));
+}
+.plain-ui .tab-title { background: none; color: #333; -webkit-text-fill-color: #333; filter: none; font-family: "Segoe UI Black", "Arial Black", sans-serif; }
+
+.status .dot, .srow .dot, .hm-status .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.dot.ok { background: #7fd36a; box-shadow: 0 0 6px #7fd36a; }
+.dot.warn { background: #ffcf4a; box-shadow: 0 0 6px #ffcf4a; }
+.dot.off { background: #b9b2a5; }
+.linkish { background: none; border: 0; padding: 0; color: #ffe8a8; text-decoration: underline; cursor: pointer; font: inherit; }
+
+/* Co-op */
+.coop-panels { position: absolute; left: 0; right: 0; top: 8px; display: flex; justify-content: center; gap: 36px; }
+.coop-panels > .panelbox { position: relative; }
+/* .content boxes on the game panels are placed by app.js (PANEL_IN, PANEL_WIDE_IN). */
+.players { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 10px; }
+.player { width: 92px; text-align: center; font-size: 13px; font-weight: 700; }
+.player > .spr { display: block; margin: 0 auto 3px; }
+.slot-empty {
+  width: 87px; height: 87px; margin: 0 auto 3px; border-radius: 10px; border: 3px dashed rgba(255,244,214,.55);
+  display: flex; align-items: center; justify-content: center; font-size: 30px; opacity: .8;
+}
+.field-row { display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; }
+.field-row label { width: 70px; font-weight: 700; font-size: 15px; }
+.over { position: relative; display: inline-block; }
+.over > select, .over > input, .over > .val {
+  position: absolute; left: 10px; top: 0; bottom: 0; right: 10px; background: transparent; border: 0;
+  color: #fff4d6; font: 700 15px "Segoe UI", system-ui, sans-serif; outline: none;
+}
+.over > select { right: 34px; appearance: none; -webkit-appearance: none; cursor: pointer; padding-left: 2px; }
+.over > select option { background: #2a1d10; color: #fff4d6; }
+.over > .val { display: flex; align-items: center; letter-spacing: 1px; }
+.over > input::placeholder { color: rgba(255,244,214,.55); }
+.over:focus-within { outline: 2px solid #ffe28a; outline-offset: 1px; border-radius: 8px; }
+.note { font-size: 13px; opacity: .92; line-height: 1.35; }
+/* ===== B. Co-op page: the in-game how-to (works now) and the launcher's own menus (coming soon) ===== */
+.cg { display: flex; flex-direction: column; }
+.cg-kick { font: 700 11px/14px "Segoe UI", system-ui, sans-serif; letter-spacing: .6px; text-transform: uppercase; color: #ffe8a8; margin: 0 0 8px; }
+.chrome-kro .cg-kick { color: #fff0c4; }
+.cg-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.cg-step { display: grid; grid-template-columns: 24px 206px 1fr; align-items: center; column-gap: 10px; min-height: 40px; }
+.cg-num {
+  width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font: 800 13px/1 "Segoe UI", system-ui, sans-serif; color: #2a1406;
+  background: linear-gradient(180deg, #ffe7a0, #f2b84b 60%, #d9952a); border: 1px solid #5c3208; box-shadow: 0 1px 0 #6b3a0c;
+}
+.cg-art { display: flex; align-items: center; gap: 4px; }
+.cg-txt { font-size: 13px; line-height: 17px; color: #fff4d6; }
+.cg-txt b { color: #ffe08a; font-weight: 800; white-space: nowrap; }
+/* Pictures of the game's own lobby buttons: wood art, not buttons. */
+.cg-pic { position: relative; display: inline-block; flex: none; }
+.cg-pic > .spr { display: block; }
+.cg-pic .label {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-bottom: 2px;
+  font: 800 10px/1 "Segoe UI", system-ui, sans-serif; color: #fff4d6; text-transform: uppercase; white-space: nowrap;
+}
+.cg-to { flex: none; font: 800 18px/1 "Segoe UI", system-ui, sans-serif; font-style: normal; color: #ffe08a; text-shadow: 0 1px 0 #2a1808, 0 0 4px rgba(0,0,0,.8); }
+/* The slots screen's CO-OP save, drawn as a small stone tablet with a hero portrait. */
+.cg-save {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 50px; padding: 0 8px 0 5px; border-radius: 8px;
+  background: linear-gradient(180deg, #8a6a43, #5d4126); border: 2px solid #2a1808; box-shadow: inset 0 1px 0 rgba(255,236,190,.45), 0 2px 0 rgba(0,0,0,.45);
+}
+.cg-save > .spr { border-radius: 6px; overflow: hidden; }
+.cg-save b { font: 400 14px/1 GameTitle, "Segoe UI Black", "Arial Black", sans-serif; color: #ffe390; text-shadow: 0 1px 0 #2a1406, 1px 0 0 #2a1406, -1px 0 0 #2a1406, 0 -1px 0 #2a1406; }
+/* The mod's own MULTIPLAYER map button (Allied Gauntlets, no game pixels), label in its plaque box. */
+.cg-mp { position: relative; flex: none; width: 104px; height: 85px; }
+.cg-mp-art { position: absolute; inset: 0; background: url(mp_btn_guide.png) 0 0 / 100% 100% no-repeat; }
+.cg-mp b {
+  position: absolute; left: 23px; top: 55.7px; width: 58px; height: 13.8px; display: flex; align-items: center; justify-content: center;
+  font: 400 7.4px/1 GameTitle, "Segoe UI Black", "Arial Black", sans-serif; color: #fff4d6; text-transform: uppercase; white-space: nowrap;
+  text-shadow: 0 1px 0 #2a1406, 1px 0 0 #2a1406, -1px 0 0 #2a1406, 0 -1px 0 #2a1406;
+}
+/* The game's ID box: grey, white digits, the typing caret. The digits are an example, never a real ID. */
+.cg-code {
+  flex: none; display: inline-flex; align-items: center; width: 110px; height: 24px; padding: 0 6px; border-radius: 3px; box-sizing: border-box;
+  background: rgba(40,40,40,.86); border: 1px solid rgba(0,0,0,.6); color: #fff; font: 600 10px/1 Consolas, "Cascadia Mono", monospace; letter-spacing: .2px; white-space: nowrap; overflow: hidden;
+}
+.cg-code i { font-style: normal; opacity: .8; }
+.cg-why { margin: 8px 0 0; font-size: 13px; line-height: 17px; color: #ffcf4a; }
+.cg-acts { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
+/* Coming soon in the launcher: the Add-ons tab's look (greyed art, the badge on the corner). */
+.gbtn.soon[disabled] { filter: none; }
+.campaign.soon .plate > .spr, .campaign.soon .plate > .label { filter: grayscale(1) brightness(.75); }
+.campaign.soon .plate > .label { opacity: .8; }
+.campaign.soon .plate > .soon-badge { position: absolute; right: 6px; top: -9px; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.coop-panels .actions { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 12px; }
+.campaign { position: absolute; left: 50%; top: 476px; transform: translateX(-50%); text-align: center; }
+.campaign .plate { position: relative; margin: 0 auto; }
+.campaign .plate > .spr { position: absolute; left: 0; top: 0; }
+.campaign .label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; padding-right: 40px; }
+.campaign .caption { margin-top: 6px; font-size: 13px; opacity: .9; }
+
+/* Settings */
+.side { position: absolute; left: 150px; top: 40px; display: flex; flex-direction: column; gap: 8px; }
+.settings-panel { left: 400px; top: 4px; }
+.srow { display: flex; align-items: center; min-height: 40px; gap: 12px; }
+.srow > .k { flex: none; width: 180px; font-weight: 700; font-size: 15px; }
+.srow > .k small { display: block; font-weight: 400; font-size: 11.5px; opacity: .85; }
+.section-note { font-size: 12.5px; opacity: .9; margin: 6px 0 2px; line-height: 1.35; }
+.warn-note { color: #ffe08a; font-weight: 600; }
+/* Settings, Rally: a tighter rhythm so every row and note sits inside the wood, above the bottom border;
+   a busy, error or running note scrolls inside the wood instead of over the frame. The box reaches
+   4/8 px past the content edges (padding gives them back) so ink outlines and the Rules highlight
+   aren't cut by the scroll clip (w25a-09). */
+.rally-tab { position: absolute; inset: -3px -8px 0 -4px; padding: 3px 8px 4px 4px; overflow-x: hidden; overflow-y: auto; }
+.rally-tab::-webkit-scrollbar { width: 6px; }
+.rally-tab::-webkit-scrollbar-thumb { background: rgba(255,244,214,.3); border-radius: 3px; }
+.rally-tab .srow { min-height: 36px; }
+.rally-tab .section-note { margin: 5px 0 0; }
+.rally-tab .rs-rules + .section-note { margin-top: 8px; }
+.rally-tab .mod-only { margin-bottom: 2px; }
+.rally-tab .st-val small { display: block; font-size: 11.5px; font-weight: 400; opacity: .85; }
+.mod-only { font-size: 12px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #ffe08a; margin-bottom: 4px; }
+.slider { position: relative; display: inline-block; }
+.slider input { position: absolute; inset: -6px 0; width: 100%; opacity: 0; cursor: pointer; margin: 0; }
+.slider .fillclip { position: absolute; overflow: hidden; }
+.pct { width: 44px; text-align: right; font-weight: 700; }
+.save-row { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; align-items: center; }
+.games-list .srow { align-items: flex-start; padding: 6px 0; border-bottom: 1px solid rgba(255,244,214,.18); }
+.games-list .path { font-size: 12px; opacity: .85; overflow-wrap: anywhere; }
+/* Games tab: the name and its folder take the row, the button keeps to the right. */
+.games-list.paths .srow > .k { flex: 1; width: auto; min-width: 0; }
+.games-list.paths .srow > div:last-child { flex: none; }
+/* Addons tab: the list fills the room above the buttons (the save-row) and scrolls in it. */
+.addons-tab { position: absolute; inset: 0 0 58px 0; display: flex; flex-direction: column; }
+.addons-tab > * { flex: none; }
+.addons-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding-right: 8px; }
+.addons-list::-webkit-scrollbar { width: 6px; }
+.addons-list::-webkit-scrollbar-thumb { background: rgba(255,244,214,.3); border-radius: 3px; }
+.addons-list .k { overflow-wrap: anywhere; }
+.addons-list .kind { flex: 1; font-size: 13px; line-height: 1.35; }
+.addons-list .sw { flex: none; }
+.addons-list .ask { color: #ffe08a; }
+.addons-list .ask-row { display: flex; gap: 8px; margin-top: 4px; }
+
+/* About */
+/* Each page is a fixed box on the art's clean parchment (app.js BOOK_LEFT / BOOK_RIGHT); sizes are
+   in em, so fitBook() can step the whole page down until it fits. */
+.book { top: 0; }
+.book .page { position: absolute; overflow: hidden; overflow-wrap: anywhere; color: #4a3218; font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; font-size: 15px; }
+.book .page h2 { margin: 0 0 .3em; font-size: 1.75em; line-height: 1.15; text-shadow: none; color: #5a2e10; }
+.book .page h3 { margin: .8em 0 .25em; font-size: 1.13em; line-height: 1.2; color: #5a2e10; }
+.book .page h3.first { margin-top: 0; }
+.book .page p, .book .page li { font-size: 1em; line-height: 1.42; margin: 0 0 .4em; }
+.book .page ul { margin: 0; padding-left: 1.2em; }
+/* The book art's name plate (bottom of the left page): the launcher version sits in it. */
+.book .plate { position: absolute; display: flex; align-items: center; justify-content: center; color: #5a2e10;
+  font: italic 600 15px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; }
+.book .page p.fine { margin-top: .8em; font-size: .84em; color: rgba(74,50,24,.72); }
+
+/* Modal */
+/* Above the sidebar (z-index 5), like the launch card: the whole window waits for the answer. */
+.backdrop { position: absolute; inset: calc(-1 * var(--by, 0px)) calc(-1 * var(--bx, 0px)); z-index: 6; background: rgba(0,0,0,.55); }
+.modal { left: 50%; top: 50%; z-index: 7; }
+.steps { list-style: none; margin: 4px 0 0; padding: 0; }
+.steps li { font-size: 15px; padding: 3px 0; }
+.steps li::before { content: "○"; display: inline-block; width: 24px; color: #e9dcb8; }
+.steps li.done::before { content: "✔"; color: #8fe07a; }
+.steps li.now::before { content: "➜"; color: #ffd75e; }
+.modal .actions { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 14px; }
+
+/* The world map build (TASK-646): a small card under the top bar, right, with the same gold bar;
+   never blocks clicks and keeps clear of Home's tiles and footer. */
+.wb { position: absolute; z-index: 7; right: 18px; top: 64px; width: 260px; padding: 9px 13px 11px;
+  background: rgba(20,12,4,.88); border: 1px solid #b89a5a; border-radius: 10px; pointer-events: none; animation: fadein .3s ease both; }
+.wb-t { font-size: 12px; font-weight: 600; color: #fff; }
+.wb-bar { position: relative; height: 8px; margin-top: 8px; border-radius: 5px; overflow: hidden;
+  background: linear-gradient(180deg, #0a0705, #1a120a); border: 1px solid rgba(233,166,60,.35); }
+.wb-bar i { display: block; height: 100%; border-radius: 4px; transition: width .4s ease;
+  background: linear-gradient(180deg, #ffd98a 0, var(--acc) 45%, var(--acc2) 100%); }
+
+.toast {
+  position: absolute; z-index: 8; left: 50%; bottom: 46px; transform: translateX(-50%);
+  background: rgba(20,12,4,.88); border: 1px solid #b89a5a; border-radius: 10px;
+  padding: 10px 18px; font-weight: 600; font-size: 15px; pointer-events: none;
+}
+
+/* ---------- no game installed: deliberately plain ---------- */
+body.plain { background: #8a8a8a; }
+.plain-ui { position: absolute; inset: 0; background: #d4d4d4; color: #444; font: 15px "Segoe UI", system-ui, sans-serif; }
+/* The grey page and its top strip reach the window's edges past the stage (--bx, --by). */
+.plain-ui::before, .plain-ui .ptop::before { content: ""; position: absolute; z-index: -1; left: calc(-1 * var(--bx, 0px)); right: calc(-1 * var(--bx, 0px)); top: calc(-1 * var(--by, 0px)); }
+.plain-ui::before { bottom: calc(-1 * var(--by, 0px)); background: #d4d4d4; }
+.plain-ui .ptop::before { bottom: -1px; background: #c9c9c9; border-bottom: 1px solid #b5b5b5; }
+.plain-ui .ptop { position: relative; height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 max(170px, var(--wb-clear, 170px)) 0 24px; border-bottom: 1px solid #b5b5b5; background: #c9c9c9; }
+.plain-ui .ptop b { font-size: 18px; color: #555; }
+.plain-ui .pnav button { font: inherit; padding: 6px 14px; margin-left: 4px; border: 1px solid #a8a8a8; background: #e2e2e2; color: #555; border-radius: 3px; cursor: pointer; }
+.plain-ui .pnav button.active { background: #f2f2f2; color: #222; border-color: #888; }
+.plain-ui .pbody { padding: 36px 48px; }
+.plain-ui h2 { font: 600 22px "Segoe UI", system-ui, sans-serif; color: #444; margin: 0 0 6px; text-shadow: none; }
+.plain-ui .ptiles { display: flex; gap: 24px; margin: 28px 0; }
+.plain-ui .ptile { width: 360px; height: 220px; border: 2px dashed #a9a9a9; border-radius: 4px; padding: 16px; color: #8d8d8d; display: flex; flex-direction: column; }
+.plain-ui .ptile .pthumb { flex: 1; background: #c4c4c4; margin: 10px 0; display: flex; align-items: center; justify-content: center; font-weight: 600; letter-spacing: 1px; color: #515151; }
+.plain-ui button.p { font: inherit; padding: 7px 16px; border: 1px solid #9a9a9a; background: #ececec; color: #333; border-radius: 3px; cursor: pointer; }
+.plain-ui button.p[disabled] { color: #606060; background: #dcdcdc; border-color: #bdbdbd; cursor: not-allowed; }
+.plain-ui .how { margin-top: 12px; max-width: 760px; font-size: 14px; line-height: 1.5; background: #e4e4e4; border: 1px solid #bcbcbc; padding: 12px 16px; }
+.plain-ui a, .plain-ui .plink { color: #3a5a8a; text-decoration: underline; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
+
+@media (prefers-reduced-motion: reduce) {
+  .kb, .lc-art-in, .main.enter, .home.enter, .main.enter .clog-item, .lc-line, .lc-backdrop, .lc-card { animation: none; }
+  .lc-ring.spin { animation: none; border-color: var(--acc); }
+  .lc-bar i { transition: none; }
+  .bgset, .bgp { transition: none; }
+  .boot-glow, .lc-bar i::after, .boot-bar i::after { animation: none; }
+  .boot-bar i, .hm-bar i { animation: none; left: 0; width: 55%; }
+  .tb-link, #stage.w9 .tb-link::after, .hm-host, .hm-play, .hm-back, .mk-pill, .dk-tile, .mk-layer, #stage.wz .mk-layer { transition: none; }
+  .wm-c1, .wm-c2 { animation: none; }
+  #stage.w9 .wm-sky, .hm-rules::after, .srow.rs-rules { transition: none; }
+  #stage .tb-logo.tb-home-glow { animation: none; color: #ffe08a; text-shadow: var(--ink-sm), 0 0 10px rgba(255,204,72,.8); }
+  #stage .tb-logo.tb-home-glow .tb-mark { animation: none; filter: drop-shadow(0 1px 2px rgba(11,16,24,.9)) drop-shadow(0 0 8px rgba(255,206,80,.85)); }
+  button.dk-tile:hover, button.dk-tile:active { transform: none; }
+  .lr-stack { transition: none; }
+  .lr-stack.joined .lr-b + .lr-b::before { animation: none; }
+}
