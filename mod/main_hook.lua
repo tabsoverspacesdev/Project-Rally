@@ -1,5 +1,4 @@
 -- main_hook.lua — Monkey-patch love.update/love.draw for multiplayer
--- Phase 4: Lockstep networking with relay server
 --
 -- Usage: require("mod.main_hook"):install()
 --
@@ -44,32 +43,29 @@ M.local_player_id = 1       -- This client's player ID (1 or 2)
 M.net_tick = 0              -- Current network tick
 M.NET_TICK_INTERVAL = 6     -- Game ticks per network tick (tick = 1/60 s, so 100 ms)
 
--- Fixed step rate (TASK-250): 60 sim steps per real second on every
--- machine in a co-op level. Each frame adds its real dt (times
--- lockstep.step_rate, 1 on the host) to an accumulator and runs as many
--- simulation:do_tick() steps as it owes; the game's own one step per frame
--- (simulation:update) is switched off by store.to. Bounds so a slow PC can't
--- spiral: dt is clamped, the debt is capped, the steps stop at a time budget.
+-- Fixed step rate: 60 sim steps per real second on every machine in a co-op
+-- level. Each frame adds its real dt (times lockstep.step_rate, 1 on the
+-- host) to an accumulator and runs as many simulation:do_tick() steps as it
+-- owes; the game's own one step per frame is switched off by store.to. Bounds
+-- so a slow PC can't spiral: dt is clamped, the debt is capped, the steps stop
+-- at a time budget.
 M.MAX_FRAME_DT = 0.25       -- s of real time one frame may add
 M.MAX_STEPS_PER_FRAME = 30  -- 0.25 s at 2x (catch-up)
 M.STEP_BUDGET_S = 0.1       -- no further step once a frame's steps took this long
 M.STEP_SNAP_S = 0.002       -- a step runs when the debt is within this of one step
 M.STEP_SHARE_MAX = 0.8      -- steps over this share of a frame's dt: no catch-up next frame
--- S254-1: main_hook's own bounds on lockstep's rate. Exactly 0 (the start
--- hold) or [RATE_MIN, 2], RATE_MIN never under STEP_RATE_FLOOR; anything else
--- is 1. Zero rate for more than ZERO_RATE_MAX_S of wall time in a row: 1 until
--- the level is left.
-M.STEP_RATE_FLOOR = 0.8     -- the S238-1 bound (at most 20 % slower)
+-- main_hook's own bounds on lockstep's rate. Exactly 0 (the start hold) or
+-- [RATE_MIN, 2], RATE_MIN never under STEP_RATE_FLOOR; anything else is 1.
+-- Zero rate for more than ZERO_RATE_MAX_S of wall time in a row: 1 until the
+-- level is left.
+M.STEP_RATE_FLOOR = 0.8     -- at most 20 % slower
 M.ZERO_RATE_MAX_S = 2.5     -- lockstep's hold is at most 2 s
 M.STEPS_LOG_S = 30          -- one STEPS info line per this many s of stepping time
 M._step_acc = 0             -- s of sim time owed
--- TASK-254: on the host, the time a frame over MAX_FRAME_DT loses is kept as
--- debt, at most HOST_DEBT_MAX_S, and paid into the accumulator as far as its
--- cap leaves room, so it runs inside the same per-frame step cap and time
--- budget. The host then still averages 60 steps per real second after a
--- hitch. When every frame is slow the debt stops at the cap and the step cap
--- and budget still bound each frame. The client keeps none: its catch-up
--- (lockstep.step_rate) covers its own lost time.
+-- On the host, the time a frame over MAX_FRAME_DT loses is kept as debt, at
+-- most HOST_DEBT_MAX_S, and paid into the accumulator as far as its cap leaves
+-- room, so the host still averages 60 steps per real second after a hitch.
+-- The client keeps none: its catch-up (lockstep.step_rate) covers its lost time.
 M.HOST_DEBT_MAX_S = 1.0
 M._host_debt = 0            -- s of host time lost by long frames, still owed
 M._debt_kept = 0            -- this level: s added to the debt
@@ -81,7 +77,7 @@ M.force_extra_tick = false
 -- step after a frame's first, while store.tick is the tick reached so far.
 M.before_extra_tick = nil
 M.extra_ticks_run = 0       -- Steps after a frame's first since the mod loaded (autotest reads it)
--- Autotest switch (TASK-218, mod/autotest/runner.lua): the host's run is over
+-- Autotest switch: the host's run is over
 -- and it waits for a slow client; its sim holds at its end tick (store.paused,
 -- as the synced start holds it) so its lead stops growing. lockstep.update and
 -- the rest of love.update still run (packets, alive, hash intake).
@@ -121,7 +117,7 @@ local function log_error(fmt, ...)
 end
 
 --------------------------------------------------------------------------------
--- Sync start readiness (TASK-027)
+-- Sync start readiness
 --
 -- Per round (armed in on_enter_game): _sync_start_ready_pids[pid] = true once
 -- a level_loaded with this round_id arrives from connected peer <pid> (set by
@@ -152,14 +148,14 @@ end
 
 -- Whether the peer watch reported <pid> silent (lockstep._peer_silent, no
 -- packet for PEER_SILENCE_S). No transport drops a gone peer from
--- connected_players (lockstep.lua "Peer watch"), so this is how a peer
--- that left shows up during the synced start (TASK-031).
+-- connected_players, so this is how a peer that left shows up during the
+-- synced start.
 local function sync_start_peer_silent(pid)
   local silent = lockstep and lockstep._peer_silent
   return type(silent) == "table" and silent[pid] == true
 end
 
--- Whether any peer (not us) is still connected (TASK-031 case 1). With no
+-- Whether any peer (not us) is still connected. With no
 -- connected_players table the answer is unknown: treated as yes (keep waiting).
 local function sync_start_any_peer()
   local players = lockstep and lockstep.connected_players
@@ -335,13 +331,13 @@ end
 -- Called when entering gameplay
 function M.on_enter_game(game)
   log("on_enter_game: level=%s", tostring(game.simulation.store.level_name))
-  -- TASK-704: free the KR1, Frontiers and Origins room atlases together.
+  -- Free the KR1, Frontiers and Origins hero room atlases together.
   pcall(function()
     local h = require("mod.content.xgame_heroes")
     local n = h.release_room_atlas()
     if n and n > 0 then log("room atlases released: %d", n) end
   end)
-  -- TASK-647: the low 2 GB at the level's start ([MEM], world_cache).
+  -- Memory line at the level's start.
   pcall(function()
     require("mod.coop.world_cache").level_line("start", string.format("%s:%s",
       tostring(rawget(_G, "KR_GAME") or "kr1"), tostring(game.simulation.store.level_idx)))
@@ -363,14 +359,14 @@ function M.on_enter_game(game)
   M.local_commands = {}
   M.remote_commands = {}
   M.last_net_tick_ts = 0
-  M._sync_start_off = false   -- TASK-031 M-4: a new level, a new round
+  M._sync_start_off = false   -- a new level, a new round
 
   -- Initialize lockstep with game references
   load_dependencies()
   if lockstep then
     lockstep.init(M.store, M.simulation)
   end
-  -- W16B: rebalance level start (after level init, heroes queued).
+  -- Rebalance level start (after level init, heroes queued).
   pcall(function() require("mod.coop.rebal_wire").level_start(M.store, "enter") end)
 
   -- Inject deterministic random seed if multiplayer is enabled
@@ -394,7 +390,7 @@ function M.on_enter_game(game)
       M._sync_start_last_send_frame = nil
       M._sync_start_timeout_logged = false
       M._sync_start_gave_up_logged = false
-      M._sync_start_since = nil        -- TASK-031 M-4: wall time of our first send
+      M._sync_start_since = nil        -- wall time of our first send
       M._sync_start_withhold = nil     -- test flag, read on the first waiting frame
       M._sync_start_notice = nil
       M._sync_start_host_quit = false  -- the host's quit_level came this round
@@ -420,11 +416,11 @@ end
 -- Called when leaving gameplay
 function M.on_leave_game()
   log("on_leave_game")
-  -- TASK-647: and at its end (won, lost, quit, restart), before it unloads.
+  -- Memory line at its end (won, lost, quit, restart), before it unloads.
   pcall(function() require("mod.coop.world_cache").level_line("end") end)
-  pcall(function() require("mod.coop.rebal_wire").level_end() end)   -- W16B
+  pcall(function() require("mod.coop.rebal_wire").level_end() end)
   M.net_tick = 0
-  -- TASK-031 M-4: a called-off round, or a wait the level was left in
+  -- A called-off round, or a wait the level was left in
   -- (the host's quit_level), ends with the level; its line went with the
   -- level's window.
   if M._sync_start_off or M._waiting_for_sync_start then
@@ -485,9 +481,6 @@ end
 
 -- Process commands for the current tick
 local function process_tick_commands()
-  -- In lockstep mode, we'd wait for remote commands here
-  -- For now (local replay), just execute local commands immediately
-
   -- Log commands for replay
   for _, cmd in ipairs(M.local_commands) do
     table.insert(M.command_log, {
@@ -497,13 +490,9 @@ local function process_tick_commands()
       player = M.local_player_id,
     })
   end
-
-  -- Execute commands (Phase 2: will call into commands.lua)
-  -- For now, let the game handle them naturally
 end
 
--- True while pause_sync holds a co-op pause (TASK-014 contract:
--- pause_sync.is_mp_paused()). If the module or function is missing, or the
+-- True while pause_sync holds a co-op pause. If the module or function is missing, or the
 -- call errors, returns false so the force-unpause below behaves as before.
 local function mp_pause_active()
   local pause_sync = package.loaded["mod.hooks.pause_sync"]
@@ -552,7 +541,7 @@ local function clear_client_damage_queue()
   end
 end
 
--- True when main_hook can run the fixed-rate steps itself (TASK-250). If not
+-- True when main_hook can run the fixed-rate steps itself. If not
 -- (a piece missing), the game keeps its own one step per frame.
 local function step_mode_ready()
   if not lockstep then return false end
@@ -591,10 +580,10 @@ local function step_refusal(store)
 end
 
 -- lockstep.step_rate(frame_dt, over_budget): 1 on the host; on the client
--- the whole rate (TASK-250, TASK-254): 0 in the start hold, RATE_MIN (0.8)
--- up to 2 for pacing and catch-up. over_budget (S250-2): the last frame hit
--- the step budget or a cap. Absent, erroring or outside 0 / [RATE_MIN, 2]
--- means 1 (S254-1), and so does a zero rate held past ZERO_RATE_MAX_S.
+-- 0 in the start hold, RATE_MIN (0.8) up to 2 for pacing and catch-up.
+-- over_budget: the last frame hit the step budget or a cap. Absent, erroring
+-- or outside 0 / [RATE_MIN, 2] means 1, and so does a zero rate held past
+-- ZERO_RATE_MAX_S.
 local function zero_rate_allowed()
   if M._zero_rate_capped then return false end
   local t = now_s()
@@ -626,7 +615,7 @@ local function frame_step_rate(frame_dt, over_budget)
   return res
 end
 
--- STEPS lines (TASK-250). Only stepping frames count (in a level, store not
+-- STEPS lines. Only stepping frames count (in a level, store not
 -- paused); the rate is steps over their summed (clamped) dt. One window line
 -- per STEPS_LOG_S of stepping time: frames, steps, steps-per-frame histogram
 -- (0 / 1 / 2 / 3-6 / 7+), max, budget cuts, cap hits, step ms. One level
@@ -685,12 +674,11 @@ local function flush_steps_stats()
   end
 end
 
--- One frame of fixed-rate steps (TASK-250). Each step goes through the
+-- One frame of fixed-rate steps. Each step goes through the
 -- (host_authority-wrapped) simulation:do_tick() and its own boundary check.
 -- Not in a pcall: a half-run step must reach the crash handler, not be
 -- swallowed. store.to is set so the game's own simulation:update (which
--- adds dt to store.to and steps only past TICK_LENGTH, all/simulation.lua
--- :79-94) never steps this frame; it still advances store.ts.
+-- steps only once store.to passes TICK_LENGTH) never steps this frame.
 local function run_frame_steps(dt)
   local store = M.store
   local tl = tonumber(store.tick_length)
@@ -722,7 +710,7 @@ local function run_frame_steps(dt)
     end
   end
   store.to = -(tonumber(dt) or 0)
-  local fs = M.frame_split    -- TASK-655: autotest FRAME SPLIT, nil otherwise
+  local fs = M.frame_split    -- autotest FRAME SPLIT, nil otherwise
   local t0, n, cut, s_sum, s_max = now_s(), 0, false, 0, 0
   while M._step_acc >= tl - M.STEP_SNAP_S and n < M.MAX_STEPS_PER_FRAME do
     if step_refusal(store) then break end
@@ -755,18 +743,18 @@ local function run_frame_steps(dt)
   if fs then fs.cur.sim = fs.cur.sim + s_sum end
   local capped = dt_capped
       or (n >= M.MAX_STEPS_PER_FRAME and M._step_acc >= tl - M.STEP_SNAP_S)
-  -- S250-2: also over when the steps took more than STEP_SHARE_MAX of the
+  -- Also over when the steps took more than STEP_SHARE_MAX of the
   -- frame's dt, so a catch-up rate can't settle into a cycle at the budget.
   M._steps_over = cut or capped or s_sum > M.STEP_SHARE_MAX * frame_dt
   if stepping then note_frame_steps(n, frame_dt, cut, capped, s_sum, s_max) end
 end
 
 --------------------------------------------------------------------------------
--- Sync start timeout (TASK-031 M-4, docs/design/sync-start-timeout.md)
+-- Sync start timeout
 --
 -- Counted in wall-clock seconds from this side's first level_loaded send.
 -- Host: at SYNC_START_TIMEOUT_S it calls the round off. game_hooks.quit_now
--- (a forced exit, no vote; TASK-327c) sends quit_level to every peer and leaves
+-- (a forced exit, no vote) sends quit_level to every peer and leaves
 -- for the map; each client's quit_level handler tells us (M.on_quit_level)
 -- and leaves too. Client: it never starts alone; with no word from the host
 -- by SYNC_START_CLIENT_TIMEOUT_S it leaves for the map by itself, sending
@@ -796,7 +784,7 @@ local function get_game_gui()
 end
 
 -- The game's own love.update; timed into the FRAME SPLIT line when the
--- autotest has it on (TASK-655), else just the call.
+-- autotest has it on, else just the call.
 local function run_original_update(dt)
   local fs = M.frame_split
   if not fs then return M._original_love_update(dt) end
@@ -920,7 +908,7 @@ local function end_sync_start_wait(notice)
 end
 
 -- Host (tell_peers): game_hooks.quit_now, which sends quit_level to every
--- peer and leaves without a quit vote (TASK-327c). Client: what the quit_level handler
+-- peer and leaves without a quit vote. Client: what the quit_level handler
 -- does (command_exec), on this machine only.
 local function leave_level_for_map(tell_peers)
   local gg = get_game_gui()
@@ -931,7 +919,7 @@ local function leave_level_for_map(tell_peers)
   rawset(_G, "_mp_reset_hooks_pending", true)
   local ok, err
   if tell_peers then
-    -- A forced exit, never a quit vote (TASK-327c, design V1).
+    -- A forced exit, never a quit vote.
     local gh = package.loaded["mod.hooks.game_hooks"]
     if type(gh) ~= "table" or type(gh.quit_now) ~= "function" then
       log_error("SYNC START: no game_hooks.quit_now; the peers are not told")
@@ -953,12 +941,10 @@ local function leave_level_for_map(tell_peers)
   if not ok then log_error("SYNC START: leaving for the map failed: %s", tostring(err)) end
 end
 
--- TASK-426 (fuse.md 4c H6, 4b load failure). Host: peer pid refused the
--- start of round f.round_id (command_exec checked the packet: f.round_id,
--- f.why, f.level such as "Frontiers 3"). Kept until the wait for that round
--- runs (it may come while this side is still loading); a round older than
--- the one now under way is ignored with a debug line (a peer can send any
--- number of them, and info lines go to the peer: S426-1).
+-- Host: peer pid refused the start of round f.round_id (a load failure;
+-- f.level such as "Frontiers 3"). Kept until the wait for that round runs (it
+-- may come while this side is still loading); an older round is ignored with
+-- a debug line, since a peer can send any number and info lines go to the peer.
 function M.on_start_refused(pid, f)
   if not (lockstep and lockstep.is_host) then return false end
   local cur = lockstep._sync_round_id or 0
@@ -1002,9 +988,9 @@ local function sync_start_check_timeout()
   local round = M._sync_start_round_id or 0
   if lockstep.is_host then
     local missing = sync_start_missing_peers()
-    -- TASK-031: a missing peer the peer watch reported silent has left; it
-    -- will never load, so the round is called off now (as at the timeout,
-    -- design rule 3), with a reason that says so.
+    -- A missing peer the peer watch reported silent has left; it
+    -- will never load, so the round is called off now (as at the timeout),
+    -- with a reason that says so.
     local gone = {}
     for _, pid in ipairs(missing) do
       if sync_start_peer_silent(pid) then gone[#gone + 1] = pid end
@@ -1058,7 +1044,7 @@ end
 -- client still waiting in the synced start, the host's quit_level is the
 -- host calling the round off. The round can no longer start (ready tables
 -- dropped), but the wait itself ends only when the level is left
--- (on_leave_game, S031M4-1): if the handler's leave fails, the 45 s
+-- (on_leave_game): if the handler's leave fails, the 45 s
 -- fallback still runs.
 function M.on_quit_level(from_pid)
   if not M._waiting_for_sync_start or not lockstep or lockstep.is_host then return end
@@ -1067,7 +1053,7 @@ function M.on_quit_level(from_pid)
   log("SYNC START: host called off round %d", M._sync_start_round_id or 0)
   M._sync_start_ready_pids, M._sync_start_replied_pids = nil, nil
   -- One neutral line: a timeout call-off and a pause-menu quit arrive as the
-  -- same quit_level (WARDEN-169 note b).
+  -- same quit_level.
   M._sync_start_notice = "The host called off the start. Back to the map."
 end
 
@@ -1080,11 +1066,11 @@ local function sync_start_host_gone()
   return players[SYNC_HOST_PID] ~= true or sync_start_peer_silent(SYNC_HOST_PID)
 end
 
--- Client, the host left during the wait (TASK-031). The client never starts
--- alone (design rule 4: the host is the only source of enemies), so the
--- round is dropped and the level left for the map, unless the director is
--- already on its way (lockstep's host_left_to_map ran this frame). As with
--- a call-off, the wait ends in on_leave_game (S031M4-1): if the leave fails,
+-- Client, the host left during the wait. The client never starts alone (the
+-- host is the only source of enemies), so the round is dropped and the level
+-- left for the map, unless the director is already on its way (lockstep's
+-- host_left_to_map ran this frame). As with a call-off, the wait ends in
+-- on_leave_game: if the leave fails,
 -- the 45 s fallback still runs. Once per round.
 local function sync_start_host_left()
   if M._sync_start_host_left then return end
@@ -1130,15 +1116,15 @@ local function update_frame(dt)
     end
   end)
 
-  -- The hop's Onward screen rechecks (TASK-297); onward_update logs its own
+  -- The hop's Onward screen rechecks; onward_update logs its own
   -- errors and does nothing while the screen is closed.
   local hop = package.loaded["mod.coop.hop"]
   if hop and hop._onward then pcall(hop.onward_update) end
 
-  -- The world map on the map screen (TASK-647); its update never throws.
+  -- The world map on the map screen; its update never throws.
   local wm_ok, world_map = pcall(require, "mod.coop.world_map")
   if wm_ok and type(world_map) == "table" then world_map.update(dt) end
-  -- TASK-659 S2: the clouds of a move between games (prepare, update, the
+  -- The clouds of a move between games (prepare, update, the
   -- covered move's in), only with --mp-world-map.
   if wm_ok and type(world_map) == "table" and type(world_map.enabled) == "function"
       and world_map.enabled() == true then
@@ -1174,10 +1160,10 @@ local function update_frame(dt)
 
   show_sync_start_notice()
   expire_alone_line()
-  -- TASK-387c (fuse.md 4c): heroes sent ahead, and the 4 s hero line.
+  -- Heroes sent ahead, and the 4 s hero line.
   pcall(function() require("mod.coop.hero_picks").frame() end)
 
-  -- TASK-031 M-4: the round was called off; held paused until the level is left.
+  -- The round was called off; held paused until the level is left.
   if M._sync_start_off and M.store then
     hold_level_paused(dt)
     return
@@ -1200,7 +1186,7 @@ local function update_frame(dt)
       return
     end
 
-    -- TASK-426 (fuse.md 4c H6): a peer refused this round's start.
+    -- A peer refused this round's start.
     if lockstep.is_host and sync_start_take_refusal() then
       hold_level_paused(dt)
       return
@@ -1220,13 +1206,13 @@ local function update_frame(dt)
     local alone = false
     if M._sync_start_local_ready and not all_ready then
       if not lockstep.is_host and sync_start_host_gone() then
-        -- TASK-031: the host left; never start without it.
+        -- The host left; never start without it.
         sync_start_host_left()
         if sync_start_check_timeout() then
           hold_level_paused(dt)
           return
         end
-      -- TASK-031 case 1: every peer left before it confirmed; nobody is
+      -- Every peer left before it confirmed; nobody is
       -- left to wait for, so the wait ends here instead of for good.
       -- Not after the host called the round off (its leave failed): the
       -- 45 s fallback below takes this side to the map instead.
@@ -1261,7 +1247,7 @@ local function update_frame(dt)
       end)
       -- Unpause for cinematic
       M.store.paused = false
-      -- W16B: rebalance banner (HUD is built by now; not at on_enter_game).
+      -- Rebalance banner (HUD is built by now; not at on_enter_game).
       pcall(function() require("mod.coop.rebal_wire").banner(M.store, lockstep.is_host) end)
       log("SYNC START: all players ready — starting cinematic! seed=%d", seed)
       rawset(_G, "_mp_last_ping", "ALL PLAYERS LOADED — GO!")
@@ -1324,8 +1310,8 @@ local function update_frame(dt)
   -- by host-authority spawning (host sends entity data with correct
   -- random outcomes already baked in).
 
-  -- Fixed-rate steps (TASK-250) before the game's update, the way the old
-  -- order ran the tick before game_gui:update. Without every piece, the game
+  -- Fixed-rate steps before the game's update, so the tick runs before
+  -- game_gui:update. Without every piece, the game
   -- keeps its own one step per frame.
   if step_mode_ready() then
     run_frame_steps(dt)
@@ -1360,10 +1346,10 @@ local function update_frame(dt)
   end
 end
 
--- TASK-655: with the autotest's FRAME SPLIT on (M.frame_split), a frame
--- starts here and the whole update is timed; off, just update_frame.
+-- With the autotest's FRAME SPLIT on (M.frame_split), a frame starts here
+-- and the whole update is timed; off, just update_frame.
 local function hooked_love_update(dt)
-  -- TASK-659: the [WORLDMOVE] probe while a world map move runs, nil otherwise.
+  -- The [WORLDMOVE] probe while a world map move runs, nil otherwise.
   local wmv = M.world_move
   if wmv then pcall(wmv.frame, now_s()) end
   local fs = M.frame_split
@@ -1379,7 +1365,7 @@ end
 --------------------------------------------------------------------------------
 
 local function hooked_love_draw()
-  local fs = M.frame_split    -- TASK-655: autotest FRAME SPLIT, nil otherwise
+  local fs = M.frame_split    -- autotest FRAME SPLIT, nil otherwise
   local t0 = fs and now_s()
   -- Apply cinematic camera zoom BEFORE game renders
   pcall(function()
@@ -1399,7 +1385,7 @@ local function hooked_love_draw()
       hero_spawn.restore_cinematic_camera()
     end
   end)
-  -- TASK-659 S2: the clouds of a move between games over everything. Not in
+  -- The clouds of a move between games over everything. Not in
   -- a pcall: their draw pushes, pcalls its drawing and pops itself.
   local clouds_draw = M.world_clouds
   if clouds_draw then clouds_draw() end
@@ -1492,10 +1478,9 @@ function M.uninstall()
   return true
 end
 
--- TASK-647: true while love.update runs hooked_love_update (update_frame
--- calls the world map each frame). Off, the present() overlay
--- (tools/stub/overlay.lua) calls it instead: before the lobby, main_hook is
--- installed only on host or join (lobby.lua load_dependencies, init:connect).
+-- True while love.update runs hooked_love_update (update_frame calls the
+-- world map each frame). Off, the present() overlay calls it instead: main_hook
+-- is installed only on host or join.
 function M.frame_hook_on()
   return M.installed == true and M._original_love_update ~= nil
 end

@@ -1,30 +1,15 @@
--- ui/shop_pages.lua: the paged Gnome Shop on the world map (TASK-718, W17A).
+-- ui/shop_pages.lua: the paged Gnome Shop on the world map.
 --
--- One Kingdom only (fuse.is_classic fails closed to One Kingdom; in Classic
--- this module adds nothing and takes back anything it added):
---   * the Shop button at the native slot sw-780, sh-90
---     (mapButtons-notxt_0013/0014, MAP_BUTTON_SHOP, screen_map.lua:643-674),
---     with the bobbing mapGem badge while the purse can buy something;
---   * the gem pill: the native premium map_counters_view on KR1/KRF
---     (map_counters_view.lua, premium = true), a gem-only 9-slice pill under
---     the StarsBanner on Origins; hidden while the shop is up when the crest
---     would clash with it (4:3);
---   * the modal, built from the game's own shop frames in the layout of
---     kui_templates/shop_view.lua, with two pages: "Linirea & Frontiers" (the
---     six shared items, the running game's gui_shop art) and "Origins" (the
---     six Origins items, packed shop_kro_custom frames kro_inaps_*_0007..0012;
---     only with Origins in the session ring and that atlas registered).
---     Paging chrome as hero_pages: options_difArrows arrows, captions, crest
---     and pips. Keys: Left/Right page, Up/Down item, Enter Buy, Esc close.
+-- One Kingdom only; in Classic this module adds nothing and takes back
+-- anything it added. It adds the Shop map button with its gem badge, the gem
+-- pill, and a two-page modal ("Linirea & Frontiers", "Origins") built from
+-- the game's own shop frames in the layout of kui_templates/shop_view.lua.
 --
--- Buying: one personal purse (shop_gems.gems), shop_gems.buy(slot, id), then
--- save_sync.note_gems / note_bag. Price >= BIG_SPEND needs a second press
--- within CONFIRM_S ("Buy for 999?"). Too poor: the red price, the game's arm
--- and "need more" bubble. There is no real-money button (SH-R15). Every art
--- lookup and build is guarded (SH-R14): a page that fails to build is left
--- out, logged once. Driven by map_button.update every frame; never throws.
+-- Price >= BIG_SPEND needs a second press within CONFIRM_S. There is no
+-- real-money button. Every art lookup and build is guarded: a page that
+-- fails to build is left out, logged once. Never throws.
 --
--- Contract with the modules this calls (other owners, W17A):
+-- Contract with the modules this calls:
 --   mod.coop.shop_gems: gems(slot) -> whole number; bag_count(slot, id) -> whole;
 --     buy(slot, id) -> true | false, why
 --   mod.coop.save_sync: note_gems(gems), note_bag(bag table)  (optional)
@@ -70,11 +55,8 @@ M.PILL_SHADOW = { 37, 36, 30, 255 }
 M.VIEW_W, M.VIEW_H, M.OY = 1024, 768, 130
 M.FRAME, M.BG = "shop_view_frame", "inaps_BG"
 M.BACKDROP = { 0, 0, 0, 160 }
--- W31A-01 (QA w30a-03 M1): GGPanelHeader styles by the live KR_GAME
--- (gg_views_custom.lua:394-470), so on the Origins map "SHOP" got the olive
--- h_popup look, 2.58:1 on the classic plate. The header always gets the
--- KR1/Frontiers branch: "h" 24, bands + glow (shader colours 0-1, the
--- game's fc()), parchment text #E8D8B0 (8.31:1 on the plate's #383838).
+-- GGPanelHeader styles by the live KR_GAME, which gives an unreadable olive
+-- look on the Origins map; the header always gets the KR1/Frontiers branch.
 M.HEADER_ID = "mp_shop_header"
 M.HEADER_FONT, M.HEADER_SIZE = "h", 24
 M.HEADER_TEXT = { 232, 216, 176, 255 }
@@ -131,19 +113,12 @@ M.INITIAL_SLOT = 3
 M.FOCUS = { 5, 4, 3, 1, 6, 2 }
 M.BAG_POS = { { 0, 0 }, { 2, 56 }, { 4, 104 }, { 0, 155 }, { 2, 209 }, { 2, 256 } }
 M.ITEM_W, M.ITEM_H, M.GLOW_SCALE = 292, 284, 1.8
--- w23b-02, per page. The vanilla glow frames hold a small trimmed outline
--- (shop_views.lua:350 scales it 1.8); Origins' mod glow frames are drawn at
--- icon size, so 1.8 threw the selected item's glow far past the shop frame.
+-- Per page. Vanilla glow frames are small trimmed outlines scaled 1.8;
+-- Origins' glow frames are already icon size.
 M.GLOW_SCALES = { kro = 1 }
--- w24b-01 (owner shot): Origins' art fills its whole 292x284 canvas (opaque
--- ~175-245 x 207-238 px) where vanilla icons are small trimmed art, so at 1x
--- the six crowded the counter, the Rod sat on the Timewarp crystal and three
--- tags hung past the bottom border. Per slot: scale, place on the counter and
--- hit rect (the art's opaque box, canvas px). Measured on the real alpha with
--- PIL: 10+ units between any two items, everything on the wood (x -390..385,
--- y <= 318; glows y <= 325), clear of BUY, the board and the gnome's face and
--- pipe. Draw order is the template's again (Rod first: Wrath and Timewarp,
--- in front, own the corners their hit rects share with it).
+-- Origins' art fills its whole 292x284 canvas where vanilla icons are small
+-- trimmed art, so each slot gets its own scale, place and hit rect (the
+-- art's opaque box, canvas px).
 M.PAGE_ITEM_SCALE = { kro = { 0.6, 0.6, 0.56, 0.55, 0.56, 0.55 } }
 M.PAGE_SLOT_POS = { kro = { { 81, 244 }, { 206, 156 }, { -51, 258 }, { -190, 249 },
   { -324, 250 }, { 303, 250 } } }
@@ -244,7 +219,7 @@ local function play(sound)
   if S and type(S.queue) == "function" then pcall(S.queue, S, sound) end
 end
 
--- True when the loaded atlases hold frame name (SH-R14: never throws).
+-- True when the loaded atlases hold frame name (never throws).
 local function has_frame(name)
   local ok, yes = pcall(function()
     local I = loaded("klove.image_db")
@@ -305,6 +280,18 @@ local function running_game()
   return type(g) == "string" and g or "kr1"
 end
 M.running_game = running_game
+
+-- A co-op shop session (shop_gems.session_shop_on): One Kingdom with the
+-- Frontiers module, or native Frontiers co-op. Off in Frontiers solo play
+-- (the game's own shop stays), Linirea + Origins and native Origins. A
+-- shop_gems without the helper: on, as before it existed.
+function M.session_shop()
+  local sg = need("mod.coop.shop_gems")
+  local f = sg and sg.session_shop_on
+  if type(f) ~= "function" then return true end
+  local ok, on = pcall(f, nil)
+  return ok and on == true
+end
 
 local function origins_in_session()
   if running_game() == M.ORIGINS then return true end
@@ -410,15 +397,9 @@ local function item_desc(row)
   return tr(string.format("INAPP_DESCRIPTION_%04i", row.idx)) or ""
 end
 
--- w22b-03 (w22a-05 TASK-718 low): the board's description in one font and
--- size for every item on every page, in each exe. GGLabel's fit_size shrank
--- each text on its own (a longer one, the Hearts note, came out smaller).
--- The size is the smallest the label's own fit (GGLabel:_fit_text, the
--- exe's real "body" font) gives over all 12 descriptions, from DESC_SIZE
--- down, never under DESC_MIN; fit_size (the template's) stays as the safety
--- for a text that still does not fit at DESC_MIN. The label starts at the
--- template's DESC_SIZE; _fit_text refits on each new text or size itself
--- (its _fitted_* cache, gg_views.lua:120). Returns the size, or nil.
+-- One description size for every item: fit_size alone shrinks each text on
+-- its own. The smallest GGLabel:_fit_text size over all 12 descriptions,
+-- from DESC_SIZE down, never under DESC_MIN. Returns the size, or nil.
 M.DESC_FONT, M.DESC_SIZE, M.DESC_MIN = "body", 16, 12
 local function uniform_desc_size(label)
   if type(label) ~= "table" or type(label._fit_text) ~= "function" then return nil end
@@ -1079,7 +1060,7 @@ local function default_page(ring)
 end
 
 function M.open()
-  if M.classic() then return false end
+  if M.classic() or not M.session_shop() then return false end
   local sm = find_screen_map()
   if not (sm and sm.window) or modal_up() then return false end
   local ring = M.ring()
@@ -1318,6 +1299,11 @@ local function step()
       reset()
       note("classic", "SHOP off: Classic Co-op")
     end
+    return
+  end
+  if not M.session_shop() then
+    if M._window or M._native_btn then reset() end
+    note("session", "SHOP off: not a co-op shop session")
     return
   end
   local sm = find_screen_map()

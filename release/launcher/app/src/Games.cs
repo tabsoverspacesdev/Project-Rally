@@ -1,5 +1,4 @@
 // Finding the supported games on this PC.
-// Steps and traps: docs/research/game-detection-and-porting.md, section 1.
 //   1. Steam root from HKCU\Software\Valve\Steam SteamPath (fallback HKLM InstallPath).
 //   2. Library folders from <root>\steamapps\libraryfolders.vdf.
 //   3. <lib>\steamapps\appmanifest_<appid>.acf gives installdir, StateFlags, buildid.
@@ -32,9 +31,9 @@ namespace CoopLauncher
             new GameSpec { Key = "kr1", Title = "Kingdom Rush", AppId = 246420, ExeName = "Kingdom Rush.exe",
                 AssetRoot = "kr1-desktop", SaveIdentity = "kingdom_rush", CoopReady = true },
             new GameSpec { Key = "krf", Title = "Kingdom Rush Frontiers", AppId = 458710, ExeName = "Kingdom Rush Frontiers.exe",
-                AssetRoot = "kr2-desktop", SaveIdentity = "kingdom_rush_frontiers" },
+                AssetRoot = "kr2-desktop", SaveIdentity = "kingdom_rush_frontiers", CoopReady = true },
             new GameSpec { Key = "kro", Title = "Kingdom Rush Origins", AppId = 816340, ExeName = "Kingdom Rush Origins.exe",
-                AssetRoot = "kr3-desktop", SaveIdentity = "kingdom_rush_origins" },
+                AssetRoot = "kr3-desktop", SaveIdentity = "kingdom_rush_origins", CoopReady = true },
         };
 
         public static GameSpec ByKey(string key)
@@ -64,7 +63,7 @@ namespace CoopLauncher
         public bool Located;        // picked by hand rather than found through Steam
         public long ExeSize;
         public DateTime ExeTimeUtc;
-        public string CoopState;    // KR1 only: ok | none | gameupd
+        public string CoopState;    // every CoopReady game (all three since 0.0.2): ok | none | gameupd
         public string Problem;      // why the exe failed the check, or null
 
         public bool Usable { get { return Problem == null; } }

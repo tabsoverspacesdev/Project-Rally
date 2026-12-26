@@ -1,48 +1,18 @@
--- ui/kr1_hero_skills.lua: the KR1 hero room's skill panel (TASK-702, owner
--- approved Option B: docs/design/kr1-persistent-hero-skill-panel.md R2, R3,
--- R5; look docs/design/unified-hero-room-ui.md section 2).
+-- ui/kr1_hero_skills.lua: the KR1 hero room's skill panel.
 --
--- What it shows: Frontiers' and Origins' HeroSkills panel
--- (all-desktop/screen_map.lua:5745-6341) built again from the game's own
--- views with the same frames and offsets, on KR1's own wood (heroroom_bg),
--- in the description box's text column (its bio and special text hide while
--- the panel shows). 5 tiles in hr_order: 1-2 the hero's two KR1 signatures
--- (cost 3/4/5), 3-5 Vitality, Might, Swift Return (cost 1/1/2): 36 points
--- for all 15 ranks, KR1's own table at level 10. With them: the points
--- counter, rank pips, "+" on hover, cost chips, Reset, the game's tooltip,
--- and the level badge with the XP bar on KR1's curve, under the thumbs.
--- KR1's hero list, portraits, names, stat dots and Select/Done stay KR1's.
--- Icons: the room's own numbered names (heroroom_upgradeIcons00<hr_icon>
--- and _disabled, the content's icon_frame_name): the 3 traits from the mod's
--- PNGs (content.load_trait_icons, once per session), the 26 signatures cut
--- from the hero's own go_hero_<x> atlas page (KR1's files, once per hero;
--- the _disabled twin is the same cut in grey, as the game's are), each fit
--- whole and centred in one square box inside the hover ring.
---
--- Data: the content side's mod.content.kr1_hero_skills (HERO_SKILLS, and
--- skill_budget when it has one), checked against R3 before anything shows.
--- Art: every panel frame from one room atlas: Frontiers' brown set (bare
--- names in Frontiers, else krf__), else Origins' olive one (bare in Origins,
--- else kro__) only when Frontiers' can't be loaded; fused rooms load through
--- xgame_heroes.room_kit (KR1's own atlas has none of them). No text
--- stand-ins: a missing frame, a bad skill list or an unreadable save hides
--- the panel (one log line) and the room stays as KR1 made it.
--- Saves: a buy or Reset is written at once, through opts.save when given,
--- else the game's slot writer (storage:save_slot) for the running game's own
--- room, or save_sync.page_save for KR1's room shown in another game and for
--- a joiner on KR1's map (no own slot). The peer's hero stays read-only.
--- Map star: the hero button's points star (screen_map.lua:564-594, skipped
--- for KR1 at :588) shows the selected KR1 hero's free points.
---
--- Game views only (KImageView, KImageButton, KLabel, GGLabel, GGButton), drawn
--- by the map window; the tooltip box copies HeroToolTip:_draw_self (:5727).
+-- Frontiers' and Origins' HeroSkills panel (all-desktop/screen_map.lua
+-- :5745-6341) rebuilt from the game's own views on KR1's wood: tiles 1-2 are
+-- the hero's KR1 signatures, 3-5 the shared traits. KR1's own atlas has none
+-- of the panel frames, so they come from Frontiers' room set (Origins' only
+-- when Frontiers' can't be loaded). A missing frame, bad skill list or
+-- unreadable save hides the panel and the room stays as KR1 made it.
 -- No push/pop. Never throws out of attach, update or refresh_star.
 local M = {}
 
 local log = require("mod.logger").get("KR1_SKILLS")
 
 --------------------------------------------------------------------------------
--- Rules (R1-R3)
+-- Rules
 --------------------------------------------------------------------------------
 
 M.CONTENT = "mod.content.kr1_hero_skills"
@@ -66,10 +36,8 @@ M.TEXT_MAX = 200                     -- a tooltip string from the content side
 -- Tags tried for the panel's frames, as one set: all of them or none.
 M.SOURCES = { "", "krf__", "kro__" }
 M.ROOM_GAMES = { "kr2", "kr3" }      -- rooms loaded (once each) when no set is loaded
--- w26b-03 (w26a-03 Major 1): the panel sits on KR1's brown wood, so it takes
--- Frontiers' set (KR1 has none). Origins' set (olive panel, green SKILLS
--- tab: bare names in Origins, kro__ elsewhere) only when Frontiers' can't
--- be loaded.
+-- Frontiers' brown set matches KR1's wood; Origins' olive set only when
+-- Frontiers' can't be loaded.
 M.OLIVE_GAME, M.OLIVE_TAG = "kr3", "kro__"
 M.LOAD_ROOMS = true
 M.F = {
@@ -90,26 +58,15 @@ M.ICON_NUMBER = "heroroom_upgradeIcons00%02i"
 M.DISABLED = "_disabled"
 M.ICON_TAGS = { "", "kr1__" }        -- a content icon name: as given, then these, then src
 M.ICON_MAX = 999                     -- hr_icon numbers (KR1's are 901..929)
--- The skill icons the panel registers itself (see the header).
+-- The skill icons the panel registers itself.
 M.ICON_GROUP = "mp_kr1_skill_icons-1.000000"  -- own image_db group: no atlas unload drops it
 M.ICON_IMAGE = "mp_kr1_skill_icon_"  -- .. frame name: its db_images key
 M.ICON_IN_RING = 0.85                -- box side / the hover ring's smaller side
 M.ICON_UP_MAX = 2                    -- a small frame (Bolin's 24x16 mine) grows at most 2x
 M.CUT_MAX = 1024                     -- a signature frame's largest side, px
--- w26b-03 (w26a-03 Major 2): signature frames cut instead of the content's
--- (hero -> skill key -> frame in the same go_hero_<x> atlas). Thor's
--- thunderclap frame thor_lightening_layer2_0012 is a 23x289 glow hairline,
--- about 3 px wide in the box: the slot looked empty. layer1_0007 is the
--- same clap's dome, 151x135 (mod_hero_thor_thunderclap_explosion,
--- game_animations.lua:5376; in the fullhd and ipad tables).
--- w28b-03 (w28a-04 Minors): the content's flat ground decals (an ellipse in
--- the box) give way to the cast frame of the same skill, same atlas, own key
--- in both tables: Gerald's courage ring 46x18 -> his courage pose
--- (hero_gerald_courage 80-132), Malik's smash ring 148x76 -> his hammer
--- impact (hero_malik_smash 80-106), Ignus' frenzy ring 109x55 -> his frenzy
--- pose (86-94), Magnus' rain streak 33x87 -> the drop's burst
--- (magnus_arcane_rain_drop 1-17), Hacksaw's blurred blade 27x14 -> its
--- spiked hit (hacksaw_sawblade_hit 1-7).
+-- Signature frames cut instead of the content's (hero -> skill key -> frame
+-- in the same go_hero_<x> atlas): the content's frames for these are thin
+-- glows or flat ground decals that read as an empty slot at icon size.
 M.ICON_FRAMES = {
   hero_gerald = { courage = "hero_barracks_0095" },
   hero_malik = { smash = "hero_reinforce_0096" },
@@ -124,10 +81,8 @@ M.KR1X_TABLE_MAX = 1024 * 1024       -- a go_hero_<x>.lua (2026: 197,121 bytes)
 M.KR1X_PAGE_MAX = 16 * 1024 * 1024   -- a go_hero_<x> page (xgame's whole-page cap)
 M.GREY = { 0.3, 0.59, 0.11 }         -- the _disabled twin: luma weights
 M.GREY_LIGHT = 0.7                   -- and its darkening
--- W31A-01 (QA w30a-03, TASK-665 Low): slots 1-2 were bare in-game sprites
--- next to three framed trait squares. A signature cut now sits in the
--- traits' own square frame, drawn per pixel at the traits' 64 px profile
--- (sampled from kr1_trait_art): FRAME_RIM outer line, FRAME_LIGHT (top,
+-- A signature cut sits in the traits' own square frame, drawn per pixel at
+-- the traits' 64 px profile: FRAME_RIM outer line, FRAME_LIGHT (top,
 -- left) or FRAME_DARK (bottom, right) bevel, FRAME_INNER line, then
 -- FRAME_FILL (centre) to FRAME_EDGE (sides). The cut fills FRAME_ART of
 -- the square's side. Corners cut FRAME_CORNER deep, as the traits'.
@@ -182,9 +137,8 @@ M.BADGE_PARTS = { badge = { 0, 0 }, number = { -70, 0 }, badge_back = { 0, 20 },
 M.NUMBER_SCALE = 0.5
 -- The tooltip (HeroToolTip :5659-5743).
 M.TIP = { w = 300, h = 78, tip_w = 15, tip_h = 23, coin_right = 51, alpha = 0.9, gap = 6 }
--- w22b-03 (w22a-05 TASK-702 low): the wood's bottom border, back-local. A
--- tooltip whose box would cross wood height - this goes above its icon,
--- its point down (it hung below the frame at y 277-300 of 360).
+-- The wood's bottom border, back-local. A tooltip whose box would cross
+-- wood height - this goes above its icon, its point down.
 M.TIP_FRAME_INSET = 40
 M.TIP_BOX = { 20, 16, 13, 224 }
 M.TIP_TITLE_COLOR = { 255, 255, 255, 255 }
@@ -219,8 +173,8 @@ local function note(why)
   if why then log.info("KR1 ROOM panel off: %s", why) end
 end
 
--- TASK-710 G3: true only when fuse says Classic Co-op (KR1's room as it
--- shipped: no panel, no star, no hooks). Fails closed: no fuse is okr.
+-- True only when fuse says Classic Co-op (KR1's room as it shipped: no
+-- panel, no star, no hooks).
 local function classic()
   local fuse = package.loaded["mod.coop.fuse"]
   if type(fuse) ~= "table" or type(fuse.is_classic) ~= "function" then return false end
@@ -341,7 +295,7 @@ local function entry_of(e, key)
     title = title, desc = desc }
 end
 
--- The content's budget, when it has one, must be R2's at every level.
+-- The content's budget, when it has one, must be M.POINTS at every level.
 local function budget_agrees(c)
   if type(c.skill_budget) ~= "function" then return true end
   for L = 1, M.LEVEL_MAX do
@@ -352,7 +306,7 @@ local function budget_agrees(c)
 end
 
 -- The hero's 5 skills in hr_order (a fresh list), or nil and why. Checked
--- against R3: 5 skills, hr_order 1-5 once each, signatures 3/4/5, traits
+-- against the rules: 5 skills, hr_order 1-5 once each, signatures 3/4/5, traits
 -- 1/1/2 under their mod keys, 36 for all ranks = the table at level 10.
 function M.skills_of(hero_name)
   local c = content()
@@ -454,10 +408,9 @@ local function xp_of(status, opts)
   return xp
 end
 
--- w26b-03 (w26a-04 Run 14): while joined, a KR1 hero's xp from this
--- session's levels waits in this side's own record (X= lines, merged at the
--- session end), not in the map's save, so the room read a level-10 Alleria
--- as level 2 with 0 points. The record's xp (save_sync.pending_xp "kr1")
+-- While joined, a KR1 hero's xp from this session's levels waits in this
+-- side's own record (merged at the session end), not in the map's save.
+-- The record's xp (save_sync.pending_xp "kr1")
 -- counts in the room as the host's start counts it (hero_picks home_xp);
 -- the save's xp is not written. nil when not joined or none.
 local function session_xp(hero_name)
@@ -523,7 +476,7 @@ function M.buy_skill(hero_name, status, key, opts)
   return true, rank
 end
 
--- Reset (R2, free): every rank to 0, saved at once. Returns true and the
+-- Reset (free): every rank to 0, saved at once. Returns true and the
 -- points refunded, or false and why (nothing to refund, read-only, a failed
 -- save: ranks back as they were).
 function M.reset_skills(hero_name, status, opts)
@@ -550,7 +503,7 @@ end
 -- Where the panel may show, and where it writes
 --------------------------------------------------------------------------------
 
--- A save the mod manages (R1): KR1's room shown in another game (its page
+-- A save the mod manages: KR1's room shown in another game (its page
 -- save), or the running KR1 map on the co-op slot or in a joined session.
 -- Solo slots stay vanilla.
 function M.managed(game)
@@ -585,7 +538,7 @@ local function page_writer(ss, game, user_data, why_none, joined)
 end
 
 -- The default writer for a room of game showing user_data, or nil and why:
--- page_save for another game's room and for a joiner (no own slot, TASK-477),
+-- page_save for another game's room and for a joiner (no own slot),
 -- else the running game's slot.
 function M.writer(game, user_data)
   if type(user_data) ~= "table" then return nil, "no save table" end
@@ -674,7 +627,7 @@ end
 -- running game's own, but not Origins'), loading a fused room for it; else
 -- Origins' when that is all there is. A game whose load failed is asked once
 -- per session; one that loaded is asked again once its frames are gone
--- (TASK-704's release_room_atlas frees them at every battle start).
+-- (release_room_atlas frees them at every battle start).
 local function ensure_source()
   local src = find_source(false)
   if src then return src end
@@ -808,10 +761,9 @@ local function cut_frame(lv, page, f)
 end
 
 -- Where KR1's go_hero_<x> files are read: KR1's own folder when KR1 runs;
--- in Frontiers and Origins the KR1 exe mounted at kr1x/ (content/xgame,
--- TASK-604/666: those tables and pages are on its allowlist; the table runs
--- with an empty env). R18_V4 w20-04: without this the KR1 page there had
--- no panel. {dir, load(file) -> table, page_ok(path)}, or nil and why.
+-- in Frontiers and Origins the KR1 exe mounted at kr1x/ (content/xgame:
+-- those tables and pages are on its allowlist; the table runs with an empty
+-- env). {dir, load(file) -> table, page_ok(path)}, or nil and why.
 local function art_files(lv, dir)
   if running_game() == M.GAME then
     return { dir = dir, load = function(file) return lv.filesystem.load(file)() end,
@@ -1601,7 +1553,7 @@ local function on_show(view, hero_name)
   if not ok then note("room hook: " .. short(err)) end
 end
 
--- KR1's room as a page in Frontiers or Origins (ui/hero_pages, TASK-665):
+-- KR1's room as a page in Frontiers or Origins (ui/hero_pages):
 -- its class is the page env's, never the hooked _G one, so the page calls
 -- this after each show_hero. ud is the page's KR1 save, rows its hero rows;
 -- opts.save(status) -> true writes that save, opts.read_only. Returns the

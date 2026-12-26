@@ -1,25 +1,17 @@
--- coop/rebal_towers.lua - the ReBBBorn tower values on live templates
--- (docs/design/multiplayer-2p-to-6p-rebalance-plan.md section 3.1).
+-- coop/rebal_towers.lua - the rebalanced tower values on live templates.
 --
--- One Kingdom Rebalanced co-op only (R9/R10, S712A-2/-5). The gate is the
--- level's latched descriptor, mod.net.rebal_sync.active().rs, fixed from
--- level start to level end; fuse and classic_rules are never read. No
--- descriptor (solo, map, no session), rs "classic", or a ctx.latched_rs that
--- differs from the descriptor's: nothing is applied and every value already
--- applied is put back.
+-- One Kingdom Rebalanced co-op only. The gate is the level's latched
+-- descriptor (rebal_sync.active().rs), fixed from level start to level end;
+-- without an okr descriptor nothing is applied and every applied value is
+-- put back.
 --
--- Ported copies (Grand Rally): xgame_loader puts a port's template that
--- clashes with the running game's in as base .. "__" .. src (TASK-641
--- tagged_template, "bolt_necromancer__krf") and a content set's live_names
--- one as src .. "__" .. base (TASK-446); src is kr1, krf or kro. Such a
--- live copy gets the row of base from its own source part only (never the
--- running game's row), is snapshotted under its live name and restored too.
+-- Ported copies: a port that clashes with the running game's template lives
+-- as base .. "__" .. src or src .. "__" .. base (src is kr1, krf or kro). It
+-- gets the row of base from its own source part only, never the running
+-- game's row.
 --
--- Data: mod.content.rebal_towers_{basic,kr1,krf,kro}, each loaded once with
--- pcall(require) (a missing module is logged once and counts as empty).
--- Their sheet-shaped M.TOWERS rows are the importer's input (spec section 5:
--- "a new data table plus an importer in tools/") and are not read here; the
--- runtime reads the template-path tables:
+-- Data: mod.content.rebal_towers_{basic,kr1,krf,kro}. Their sheet-shaped
+-- M.TOWERS rows are importer input only; the runtime reads:
 --   PATCH = { [template] = { ["tower.price"] = 70,
 --                            ["attacks.list.1.cooldown"] = 0.8, ... } }
 --     A path is dot-separated; an all-digit segment is an array index.
@@ -59,7 +51,7 @@ M.SOURCES = { "kr1", "krf", "kro" }
 M.MODULE_PREFIX = "mod.content.rebal_towers_"
 M.SYNC_MODULE = "mod.net.rebal_sync"
 M.OKR = "okr"
--- Derived sheet columns (3.1 item 3): never imported.
+-- Derived sheet columns: never imported.
 M.DERIVED = { dps = true, dps_per_100g = true, ehp = true, total = true, subtotal = true,
   total_price = true }
 
@@ -117,7 +109,7 @@ local function load_part(part)
   return data
 end
 
--- The sheet's tree Totals against the sum of the parts' prices (3.1 item 3).
+-- The sheet's tree Totals against the sum of the parts' prices.
 local function check_trees(part, data, towers)
   if type(data.TREES) ~= "table" then return end
   for i, tree in ipairs(data.TREES) do
@@ -223,7 +215,7 @@ local function ported_of(name)
   return nil
 end
 
--- The level's latched ruleset (R9/R10): rs, or nil and why it is not there.
+-- The level's latched ruleset: rs, or nil and why it is not there.
 -- Only rebal_sync's descriptor counts; fuse and classic_rules are not read.
 local function latched(ctx)
   local ok, rsync = pcall(require, M.SYNC_MODULE)
@@ -367,7 +359,7 @@ end
 
 -- Every data template present in E (boot / level start), and every ported
 -- copy of one. Returns fields written. The summary is info on the first pass
--- over an entities table and debug on a re-apply (R20).
+-- over an entities table and debug on a re-apply.
 function M.apply_all(E, ctx)
   local ok, n = pcall(function()
     if refuse_inactive(E, "apply_all", ctx) then return 0 end

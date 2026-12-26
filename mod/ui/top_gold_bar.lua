@@ -1,8 +1,7 @@
--- ui/top_gold_bar.lua: the split-gold top bar for 2 to 6 players (TASK-713)
+-- ui/top_gold_bar.lua: the split-gold top bar for 2 to 6 players.
 --
--- Spec: the split-gold top bar design spec, sections 1 and 3.
--- The game's own top_left plate (HudCountersView, all-desktop/game_gui.lua:
--- 3569) grows to the right inside its gold well: it is drawn as three quads
+-- The game's own top_left plate (HudCountersView) grows to the right inside
+-- its gold well: it is drawn as three quads
 -- of its own frame, the left part [0, col), the column col stretched by dx,
 -- and the rest moved by dx (col 193 of the fullhd canvas, 158 of the ipad
 -- one; every well column equals its neighbour). The plate children right of
@@ -15,7 +14,7 @@
 -- The plate's _draw_self runs inside KView:draw's own push/pop; ours has no
 -- push/pop and pcalls its drawing, so a failure can't leak a push.
 --
--- Wiring (SE / NE, not designer files): install{players, gold, local_pid,
+-- Wiring: install{players, gold, local_pid,
 -- ping} once, update() every frame in a level, set_sender(fn(to, amount)),
 -- on_donate(from, to, amount) when the host confirms a gift, on_refused(from,
 -- to), destroy(). Until install() gets a players list of 2 or more, the
@@ -42,8 +41,7 @@ local TAB_INSET, TAB_H = 4, 3
 local TEXT_X = 7
 local LINE1_CY, LINE1_H = 66, 22
 local LINE2_CY, LINE2_H = 84, 16
--- Line 2 is two columns that never overlap (W31A-01, QA w30a-03: the 711p
--- client read "YOU34MS"): the badge in [TEXT_X, +BADGE_W), a LINE2_GAP
+-- Line 2 is two columns that never overlap: the badge in [TEXT_X, +BADGE_W), a LINE2_GAP
 -- gap (about 0.5 em at size 9), then the ms right-aligned in the rest. Both
 -- are fit_lines = 1, so a long text ("199ms", ">999ms", size 10.5) shrinks
 -- inside its column. BADGE_W holds "YOU" at size 9 (18.3 GUI = 25.7 px).
@@ -57,7 +55,7 @@ local SMALL_WINDOW_H = 900         -- below this line 2 grows (spec section 1)
 local FLOAT_Y, FLOAT_DRIFT = 100, 24
 local FLOAT_SCALE, FLOAT_TIME = 0.8, 1.5
 local MAX_SHOWN_MS = 999
-local COINS_SOUND = "GUICoins"     -- the early-wave reward's sound, game_gui.lua:1540
+local COINS_SOUND = "GUICoins"     -- the early-wave reward's sound
 
 local OWN_GOLD = { 255, 255, 255, 255 }
 local TEAM_GOLD = { 230, 224, 212, 255 }

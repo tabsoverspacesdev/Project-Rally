@@ -1,16 +1,12 @@
--- rebal_enemies.lua (W16A-11, design: docs/design/multiplayer-2p-to-6p-rebalance-plan.md
--- 3.3, 3.5, 3.6, 3.7). One Kingdom Rebalanced enemy side, host only:
---   scale_enemy_hp      enemy max HP x H(N), boss x B(N), Impossible x 1.15 more
---   apply_boss_upgrades the 3.5 per-boss list, own kit only, at most 2
---   check_pack_breaker  Q6, off until the owner turns it on
---   check_spell_ward    Q6, off until the owner turns it on
--- Every call is a no-op unless this level's latched ruleset is okr (W16B,
--- S712A-2/5: rebal_sync.active().rs, never the live classic_rules/fuse pick,
--- so solo play with no descriptor and Classic Co-op stay vanilla), at N <= 1,
--- on a joiner (the host spawns; joiners get HP through the host spawn and HP
--- correction path) and when mod/content/rebal_scaling.lua is missing.
--- Nothing here is wired into a hook yet; callers pass N and the entity, and
--- call reset_level() at each level start (boss info line cap, S712A-13).
+-- rebal_enemies.lua - One Kingdom Rebalanced enemy side, host only:
+--   scale_enemy_hp      enemy max HP x H(N), boss x B(N), Impossible extra
+--   apply_boss_upgrades the per-boss list, own kit only, at most 2
+--   check_pack_breaker  optional, off unless the data table enables it
+--   check_spell_ward    optional, off unless the data table enables it
+-- Every call is a no-op unless this level's latched ruleset is okr (never
+-- the live pick, so solo and Classic stay vanilla), at N <= 1, on a joiner
+-- (joiners get HP through the host spawn and HP correction path) and when
+-- mod/content/rebal_scaling.lua is missing.
 
 local M = {}
 
@@ -18,17 +14,17 @@ local log = require("mod.logger").get("REBAL")
 
 M.SCALED_KEY = "_mp_rebal_hp_scaled"
 M.BOSS_KEY = "_mp_rebal_boss_upgraded"
-M.MAX_BOSS_UPGRADES = 2      -- 3.5: hard cap, whatever the data says
-M.PACK_MIN_HEROES = 3        -- 3.6: never happens at 2P
+M.MAX_BOSS_UPGRADES = 2      -- hard cap, whatever the data says
+M.PACK_MIN_HEROES = 3        -- never happens at 2P
 M.PACK_EVERY = 3             -- every third crowded swing hits all
 M.WARD_SECONDS = 3
 M.WARD_MULT = 0.5
-M.IMPOSSIBLE_FALLBACK = 1.15 -- 3.7, if the data table lacks it
+M.IMPOSSIBLE_FALLBACK = 1.15 -- if the data table lacks it
 M.DEFAULT_COOLDOWN_MULT = 0.8
 -- Safe range of the applied HP multiplier (H or B, Impossible included).
 M.MULT_MIN = 0.5
 M.MULT_MAX = 5.0
--- Boss info lines per level (R20); the rest go to debug.
+-- Boss info lines per level; the rest go to debug.
 M.BOSS_INFO_MAX = 8
 local F_BOSS_DEFAULT = 32     -- constants.lua:208
 local F_MINIBOSS_DEFAULT = 64 -- constants.lua:209
@@ -138,10 +134,9 @@ local function flag_has(flags, f)
   return M.band(flags, f) ~= 0
 end
 
--- Boss: the game's F_BOSS vis flag (constants.lua:208; the base template
--- "boss" sets it, templates.lua:1333-1337) without F_MINIBOSS (:209). No game
--- has enemy.is_boss (W16A-21); it is only read as a fallback when a table
--- carries it, like the eb_ template prefix for a boss with no vis flags.
+-- Boss: the game's F_BOSS vis flag without F_MINIBOSS. No game sets
+-- enemy.is_boss; it and the eb_ template prefix are fallbacks for a boss
+-- with no vis flags.
 function M.is_boss(e)
   if type(e) ~= "table" then return false end
   local vis = e.vis
@@ -156,8 +151,8 @@ function M.is_boss(e)
   return type(e.template_name) == "string" and e.template_name:sub(1, 3) == "eb_"
 end
 
--- KRO multi-phase bosses (drow_queen, spider: health.hp_max_rounds, KRO GT
--- :13679, :14055) keep a per-round HP list, per difficulty in the template.
+-- KRO multi-phase bosses (drow_queen, spider) keep a per-round HP list in
+-- health.hp_max_rounds, per difficulty in the template.
 -- Every whole positive number in it, one or two levels deep, goes x mult so
 -- a later phase never drops back to vanilla HP. Count of entries scaled.
 local function scale_rounds(h, mult)
@@ -177,7 +172,7 @@ local function scale_rounds(h, mult)
   return n
 end
 
--- Max HP and HP x B(N) for bosses, else x H(N); x 1.15 more on Impossible;
+-- Max HP and HP x B(N) for bosses, else x H(N); more on Impossible;
 -- the result clamped to MULT_MIN..MULT_MAX. A boss's hp_max_rounds goes x the
 -- same B(N). opts: { impossible?, ruleset? }. Returns applied (bool), and the
 -- multiplier or the reason it did nothing. The SCALED_KEY stamp means a second
@@ -276,7 +271,7 @@ local function up_phase(boss, entry)
   return string.format("phase %s=%s", path, tostring(v))
 end
 
--- The 3.5 list (rebal_scaling.BOSS_UPGRADES[template]), in a fixed order:
+-- rebal_scaling.BOSS_UPGRADES[template], in a fixed order:
 -- cooldown, summon, phase; at most 2 land. Returns how many landed and their
 -- log texts. A boss is upgraded once (BOSS_KEY). opts: { ruleset? }.
 function M.apply_boss_upgrades(boss, n, opts)
@@ -313,7 +308,7 @@ function M.apply_boss_upgrades(boss, n, opts)
   return #done, done
 end
 
--- Q6 gate: the owner's flag, Rebalanced, host, and a boss on the 3.5 list.
+-- Optional-rule gate: the data flag, Rebalanced, host, and a listed boss.
 local function q6_on(s, key, boss)
   if not s or type(s.OPTIONAL_Q6) ~= "table" or s.OPTIONAL_Q6[key] ~= true then return false end
   if not M.is_active() or not is_host() then return false end
@@ -322,7 +317,7 @@ local function q6_on(s, key, boss)
     and type(s.BOSS_UPGRADES[boss.template_name]) == "table"
 end
 
--- Q6 Pack Breaker, called once per boss swing with the heroes in reach.
+-- Pack Breaker, called once per boss swing with the heroes in reach.
 -- With 3+ heroes crowding, every third crowded swing returns true and the
 -- heroes to hit; fewer heroes reset the count.
 function M.check_pack_breaker(boss, heroes_near)
@@ -339,7 +334,7 @@ function M.check_pack_breaker(boss, heroes_near)
   return true, heroes_near
 end
 
--- Q6 Spell Ward, called when a Hero Spell or shared power hits the boss at
+-- Spell Ward, called when a Hero Spell or shared power hits the boss at
 -- time `now` (seconds). Returns the damage multiplier for that hit: a hit
 -- outside a ward is full and opens a WARD_SECONDS ward; hits inside it are
 -- x WARD_MULT and don't extend it, so taking turns keeps full damage.

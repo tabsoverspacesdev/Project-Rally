@@ -1,24 +1,21 @@
--- Co-op mod boot stub (TASK-198). Source: tools/stub/main.lua in the repo.
+-- Co-op mod boot stub.
 --
 -- tools/inject_mod.py packs this file as the exe's main.lua, packs
 -- tools/stub/overlay.lua as mod/boot/overlay.lua, and moves the game's own
 -- main.lua bytecode, byte for byte, to mod/_game_main.lua. Love's boot runs
 -- this with require("main") and calls love.load only after it returns, so the
--- mod is up before the game loads. Order (docs/GAME_INTERNALS.md "Stub installer"):
+-- mod is up before the game loads. Order:
 --   1. the game's main.lua top level (package.path, love.run, the handlers);
---   2. the present() overlay (the same text the old text-patch mode inserts),
---      BEFORE the mod starts, so the autotest frame hook that _kr_mp:start()
---      installs wraps the overlay;
+--   2. the present() overlay, BEFORE the mod starts, so the autotest frame
+--      hook that _kr_mp:start() installs wraps the overlay;
 --   3. the mod (_kr_mp);
---   4. love.keypressed / love.textinput wrapped so the mod sees input first,
---      like the lines the text-patch mode put at the top of their bodies.
+--   4. love.keypressed / love.textinput wrapped so the mod sees input first.
 -- Love looks up love.graphics.present and the input handlers on every call, so
 -- wrapping them here behaves like editing main.lua's text.
 
--- TASK-259: a file in the game's save folder can come before the exe's own
--- (setIdentity without the append flag). Each file this stub loads must
--- resolve to where this main.lua does, the exe; mod/init.lua then guards
--- every later mod file.
+-- A file in the game's save folder can shadow the exe's own (setIdentity
+-- without the append flag), so each file this stub loads must resolve to the
+-- exe; mod/init.lua then guards every later mod file.
 local function from_exe(path)
   local rd = love.filesystem.getRealDirectory
   if not rd then return true end
@@ -34,19 +31,14 @@ end
 local game_main = load_from_exe("mod/_game_main.lua")
 game_main()
 
--- TASK-323: never show the game's settings window (all-desktop/screen_settings);
--- the launcher owns those settings. love.load opens it unless
--- main.params.skip_settings_dialog is set (tools/game_src/main.lua:363-367),
--- which desktop never sets on its own. main.lua calls MU.apply_params through
--- the shared module table (:161, :320), so this wrap, made after its top level
--- and before Love calls love.load, sets the flag after the original runs; :363
--- then calls load_director(). main.lua and main_utils are the same in KR1, KRF
--- and KRO. Nothing is written: settings.lua is still only read (:302).
--- main_utils._mp_keep_settings_dialog keeps the dialog: mod/init.lua sets it
--- for an autotest launch whose save files are not redirected before
--- love.load, and this stub when the mod did not start (below) or when the
--- command line holds KEEP_DIALOG_ARG (rig.py normal: a plain launch that
--- must not run director:init, which writes the player's global.lua).
+-- Never show the game's settings window; the launcher owns those settings.
+-- love.load opens it unless main.params.skip_settings_dialog is set, and
+-- main.lua calls MU.apply_params through the shared module table, so wrapping
+-- it here (after main's top level, before love.load) sets the flag in time.
+-- main_utils._mp_keep_settings_dialog keeps the dialog: set for an autotest
+-- launch whose saves are not redirected yet, when the mod did not start, or
+-- with KEEP_DIALOG_ARG (a plain launch must not run director:init, which
+-- writes the player's global.lua).
 local KEEP_DIALOG_ARG = "--mp-keep-settings-dialog"
 pcall(function()
   local mu = require("main_utils")
@@ -69,7 +61,7 @@ end)
 
 load_from_exe("mod/boot/overlay.lua")()
 
--- MP Mod: Initialize (global so overlay can access it)
+-- Global so the overlay can reach it.
 _kr_mp = nil
 local mod_ok = pcall(function()
   local f = io.open("_mp_mod_loaded.txt", "w")
@@ -89,8 +81,7 @@ local mod_ok = pcall(function()
   _kr_mp = require("mod.init")
   _kr_mp:start()
 end)
--- TASK-323: no mod (refused, failed to load or to start), so no autotest
--- save redirect either: keep the game's own settings dialog.
+-- No mod means no autotest save redirect either: keep the settings dialog.
 if not mod_ok or _kr_mp == nil then
   pcall(function() require("main_utils")._mp_keep_settings_dialog = true end)
 end
@@ -98,7 +89,6 @@ end
 local game_keypressed = love.keypressed
 if game_keypressed then
   love.keypressed = function(key, scancode, isrepeat)
-    -- MP Mod: Handle multiplayer keys
     if _kr_mp then
       if _kr_mp:handle_key(key) then return end
     end
@@ -109,7 +99,6 @@ end
 local game_textinput = love.textinput
 if game_textinput then
   love.textinput = function(t)
-    -- MP Mod: Handle text input for lobby
     if _kr_mp and _kr_mp.handle_textinput then
       if _kr_mp:handle_textinput(t) then return end
     end

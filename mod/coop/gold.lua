@@ -1,32 +1,16 @@
--- coop/gold.lua — Shared gold pool system for multiplayer
---
--- In co-op mode, both players share a single gold pool. This module tracks
--- spending per player for display purposes and provides helpers for the UI.
---
--- Design: The game's store.player_gold is already shared - both players see
--- and spend from the same pool. This module adds:
--- - Per-player spending tracking
--- - Gold change notifications for UI
--- - Optional split pool mode (if hogging becomes a problem)
---
--- TASK-713: per-player wallets on top of the pool (see "Wallets" below).
--- store.player_gold stays the pool, which the host corrects and the state
--- hash reads; the wallets always add up to it.
+-- Shared gold pool for co-op, with per-player wallets on top of it.
+-- store.player_gold stays the pool, which the host corrects and the state hash
+-- reads; the wallets always add up to it.
 
 local M = {}
 
 local util = require("mod.util")
 
---------------------------------------------------------------------------------
--- Configuration
---------------------------------------------------------------------------------
-
-M.enabled = false           -- Gold tracking active
+M.enabled = false
 M.mode = "shared"           -- "shared" or "split"
-M.local_player_id = 1       -- This client's player ID
+M.local_player_id = 1
 
--- Spending tracking
-M.player_spent = {          -- Gold spent by each player this level
+M.player_spent = {
   [1] = 0,
   [2] = 0,
 }
@@ -36,22 +20,22 @@ M.player_earned = {         -- Gold earned by each player (for split mode)
   [2] = 0,
 }
 
--- TASK-713: the attempt's players in pid order (fixed per attempt), the
--- sell refunds each one booked, and the gold each one got by gift (given is
--- negative). Slots exist for these players only.
+-- The attempt's players in pid order (fixed per attempt), the sell refunds
+-- each one booked, and the gold each one got by gift (given is negative).
+-- Slots exist for these players only.
 M.MAX_WALLETS = 8
 M.GIVE_MAX = 1000000        -- the most one gift moves (a sane bound, not a rule)
 M.DONATE_INFO_MAX = 50      -- [DONATE] lines per attempt at info, the rest at debug
 M.players = { 1, 2 }
 M.player_refund = { [1] = 0, [2] = 0 }
 M.player_moved = { [1] = 0, [2] = 0 }
--- G-3: per plot (holder_id), the gold each player paid into its tower.spent
+-- Per plot (holder_id), the gold each player paid into its tower.spent
 -- since the plot was last empty: holder_id -> {pid = gold}.
 M.plot_paid = {}
--- TASK-712 3.4: the seat position (1..N) the next remainder gold goes to.
+-- The seat position (1..N) the next remainder gold goes to.
 M.rem_ptr = 1
--- TASK-712 3.4: the gold that buys a T1 archer in all three games (rebbb:11, 28, 48).
--- S712A-13: one source, rebal_scaling.FIRST_TOWER_FLOOR; 70 when it can't load.
+-- The gold that buys a T1 archer in all three games. One source,
+-- rebal_scaling.FIRST_TOWER_FLOOR; 70 when it can't load.
 M.FIRST_TOWER_GOLD = 70
 do
   local ok, rs = pcall(require, "mod.content.rebal_scaling")
@@ -60,11 +44,11 @@ do
     M.FIRST_TOWER_GOLD = v
   end
 end
--- S712A-1: the attempt began with 2+ seats (set_players), and the debt (a
--- negative wallet) each leaver took out, kept for their rejoin.
+-- The attempt began with 2+ seats (set_players), and the debt (a negative
+-- wallet) each leaver took out, kept for their rejoin.
 M._started_multi = false
 M._leaver_debt = {}
--- R20: [GOLD_LEAVER] / [GOLD_REJOIN] lines per attempt at info, the rest at debug.
+-- [GOLD_LEAVER] / [GOLD_REJOIN] lines per attempt at info, the rest at debug.
 M.LEAVER_INFO_MAX = 16
 M._leaver_n = 0
 M._sell_n = 0               -- [SELL_SPLIT] lines this attempt (info up to DONATE_INFO_MAX)
@@ -72,39 +56,27 @@ M._split_logged = true      -- the attempt's [GOLD_SPLIT] line is written
 M._donate_n = 0
 M._bar = nil                -- mod.ui.top_gold_bar, false when the build has none
 
--- Last known gold value (for change detection)
 M.last_gold = 0
 
--- TASK-644: the level's one total line is written (true until a level starts).
+-- The level's one total line is written (true until a level starts).
 M._total_logged = true
 
--- Recent transactions for display
 M.recent_transactions = {}  -- {player_id, amount, time, type}
 M.TRANSACTION_DISPLAY_TIME = 3.0  -- Seconds to show recent transactions
 
---------------------------------------------------------------------------------
--- Logging
---------------------------------------------------------------------------------
-
--- Centralized logger: writes "[GOLD HH:MM:SS] ..." to the (per-role) MP log
 local _logger = require("mod.logger").get("GOLD")
 local function log(fmt, ...)
   pcall(_logger.info, fmt, ...)
 end
--- Per spend (info lines also go to the peer, TASK-644).
+-- Per spend (info lines also go to the peer).
 local function log_debug(fmt, ...)
   pcall(_logger.debug, fmt, ...)
 end
 
---------------------------------------------------------------------------------
--- Gold Tracking
---------------------------------------------------------------------------------
-
--- Record a gold expenditure by a player (TASK-644): called by the spend
--- handlers in command_exec when the command runs, on host and joiner alike,
--- with the player who issued it and the price the command costs. Books
--- nothing for a player id that has no slot or an amount that is not a
--- finite number above 0.
+-- Record a gold expenditure by a player: called by the spend handlers in
+-- command_exec when the command runs, on host and joiner alike, with the
+-- player who issued it and the price the command costs. Books nothing for a
+-- player id that has no slot or an amount that is not a finite number above 0.
 function M.record_spend(player_id, amount, item_type)
   if not M.enabled then return end
   if M.player_spent[player_id] == nil or type(amount) ~= "number"
@@ -113,7 +85,6 @@ function M.record_spend(player_id, amount, item_type)
   end
   M.player_spent[player_id] = M.player_spent[player_id] + amount
 
-  -- Add to recent transactions
   table.insert(M.recent_transactions, {
     player_id = player_id,
     amount = -amount,
@@ -125,9 +96,9 @@ function M.record_spend(player_id, amount, item_type)
     player_id, amount, item_type or "unknown", M.player_spent[player_id])
 end
 
--- Record gold earned by a player (for split mode or tracking). S712A-11: books
--- nothing for a pid with no wallet or an amount that is not a finite number
--- above 0, and logs at debug (one line per kill must not reach the peer).
+-- Record gold earned by a player. Books nothing for a pid with no wallet or an
+-- amount that is not a finite number above 0, and logs at debug (one line per
+-- kill must not reach the peer).
 function M.record_earn(player_id, amount, source)
   if not M.enabled or not M.is_player(player_id) or type(amount) ~= "number"
       or not (amount > 0 and amount < math.huge) then
@@ -135,7 +106,6 @@ function M.record_earn(player_id, amount, source)
   end
   M.player_earned[player_id] = (M.player_earned[player_id] or 0) + amount
 
-  -- Add to recent transactions
   table.insert(M.recent_transactions, {
     player_id = player_id,
     amount = amount,
@@ -147,7 +117,6 @@ function M.record_earn(player_id, amount, source)
     player_id, amount, source or "enemy", M.player_earned[player_id])
 end
 
--- Get current gold from store
 function M.get_current_gold()
   local gold = 0
   pcall(function()
@@ -159,8 +128,7 @@ function M.get_current_gold()
   return gold
 end
 
---------------------------------------------------------------------------------
--- Wallets (TASK-713)
+-- Wallets
 --
 -- Each player's wallet is their even share of the attempt's income E, less
 -- what they spent, plus their sell refunds and gifts. E is the pool plus all
@@ -171,7 +139,6 @@ end
 -- remainder, rem_idx) get 1 more. That depends on E only, never on how the
 -- gold came in lumps, so a joiner that got two kills in one host correction
 -- has the host's wallets once its pool and commands match the host's.
---------------------------------------------------------------------------------
 
 local function is_whole_in(v, lo, hi)
   return type(v) == "number" and v == math.floor(v) and v >= lo and v <= hi
@@ -199,8 +166,8 @@ local function active_players()
       if cp[pid] == true then list[#list + 1] = pid end
     end
   end
-  -- W34B-03 (TASK-711): a joiner is linked to the host only; its seats are
-  -- the host's start's (rebal_wire.seats), every side the same wallets.
+  -- A joiner is linked to the host only; its seats are the host's start's
+  -- (rebal_wire.seats), so every side has the same wallets.
   local rw = package.loaded["mod.coop.rebal_wire"]
   local seats = type(ls) == "table" and ls.is_host ~= true and type(rw) == "table"
     and rw.seats or nil
@@ -237,19 +204,19 @@ function M.set_players(list)
   M.plot_paid = {}
 end
 
--- S712A-1: whether this attempt began with 2+ seats. Then a buyer with no
--- wallet (a leaver not yet back) is refused, never paid from the pool.
+-- Whether this attempt began with 2+ seats. Then a buyer with no wallet (a
+-- leaver not yet back) is refused, never paid from the pool.
 function M.had_multi_seats()
   return M.enabled == true and M._started_multi == true
 end
 
--- G-3: the plot is empty again (command_exec build_tower on a plot with no
+-- The plot is empty again (command_exec build_tower on a plot with no
 -- spent and no pending build, e.g. after a tower was destroyed): drop its record.
 function M.plot_reset(holder_id)
   if holder_id ~= nil then M.plot_paid[holder_id] = nil end
 end
 
--- G-3: pid paid amount into plot holder_id's tower.spent (command_exec
+-- pid paid amount into plot holder_id's tower.spent (command_exec
 -- build_tower and upgrade_power, next to their record_spend), so its sell
 -- refunds the payers. Same checks as record_spend: nothing for a pid with no
 -- wallet, no holder_id, or an amount that is not a finite number above 0.
@@ -269,9 +236,9 @@ local function share(e, pos, n)
   return base + (pos <= e - base * n and 1 or 0)
 end
 
--- TASK-712 3.4: one payout of amount gold over n seats, the remainder from
--- seat pointer: parts[pos] (pos 1..n) is floor(amount/n), plus 1 for the
--- amount % n seats from pointer on, wrapping round; and the next pointer,
+-- One payout of amount gold over n seats, the remainder from seat pointer:
+-- parts[pos] (pos 1..n) is floor(amount/n), plus 1 for the amount % n seats
+-- from pointer on, wrapping round; and the next pointer,
 -- ((pointer - 1 + r) % n) + 1. A pointer outside 1..n counts as 1. nil for
 -- an n that is not a whole number from 1 or an amount that is not finite.
 -- Dealing the same gold in any lumps this way gives what share gives.
@@ -291,12 +258,12 @@ function M.split_payout(amount, n, pointer)
   return parts, ((p - 1 + r) % n) + 1
 end
 
--- TASK-712 3.4 First Tower floor: the pool a level starts with for n
--- players, so every wallet starts with at least FIRST_TOWER_GOLD. Same as
--- each wallet at max(floor(S/n), 70): it only lifts a start below 70*n, never
--- a 2P normal level. initial_gold as given for one player or bad input.
--- S712A-13 / Q5: One Kingdom Rebalanced only (opts.rebalanced == true, the
--- level's latched ruleset); anything else is Classic and keeps the vanilla start.
+-- First Tower floor: the pool a level starts with for n players, so every
+-- wallet starts with at least FIRST_TOWER_GOLD. Same as each wallet at
+-- max(floor(S/n), 70): it only lifts a start below 70*n, never a 2P normal
+-- level. initial_gold as given for one player or bad input. One Kingdom
+-- Rebalanced only (opts.rebalanced == true, the level's latched ruleset);
+-- anything else is Classic and keeps the vanilla start.
 function M.first_tower_floor(initial_gold, n, opts)
   if type(opts) ~= "table" or opts.rebalanced ~= true then return initial_gold end
   if not is_whole_in(n, 2, M.MAX_WALLETS) or type(initial_gold) ~= "number"
@@ -339,17 +306,17 @@ function M.get_wallet(pid, store)
   return (M.get_wallets(store))[pid]
 end
 
--- TASK-712 3.4 leaver (every side, at the same tick, once wired): leaver_pid
--- drops out of the attempt. Their wallet is dealt to the seats left by
--- split_payout, ending where the next income's remainder starts, and they
--- get no further share. Each stayer's moved takes up the difference, so the
--- wallets still add up to the pool. A negative wallet (pool below the
--- shares) is dealt the same way: dropping it would break that sum.
+-- Leaver (every side, at the same tick): leaver_pid drops out of the
+-- attempt. Their wallet is dealt to the seats left by split_payout, ending
+-- where the next income's remainder starts, and they get no further share.
+-- Each stayer's moved takes up the difference, so the wallets still add up to
+-- the pool. A negative wallet (pool below the shares) is dealt the same way:
+-- dropping it would break that sum.
 -- Returns {pid = gold dealt}, or nil when leaver_pid is not one of 2+ players.
--- S712A-10: current_pool is the pool (a number, or a store whose player_gold
--- it reads) and must be finite. Everything is computed and checked first;
--- a refusal changes nothing. A negative wallet is also kept as the leaver's
--- debt {left, parts = {stayer pid = part dealt}}, which their rejoin undoes.
+-- current_pool is the pool (a number, or a store whose player_gold it reads)
+-- and must be finite. Everything is computed and checked first; a refusal
+-- changes nothing. A negative wallet is also kept as the leaver's debt
+-- {left, parts = {stayer pid = part dealt}}, which their rejoin undoes.
 local function pool_of(current_pool)
   local pool = current_pool
   if type(pool) == "table" then pool = tonumber(pool.player_gold) end
@@ -390,8 +357,8 @@ function M.redistribute_leaver(leaver_pid, current_pool)
   M.player_spent[leaver_pid], M.player_earned[leaver_pid] = nil, nil
   M.player_refund[leaver_pid], M.player_moved[leaver_pid] = nil, nil
   for pid, v in pairs(moved) do M.player_moved[pid] = v end
-  -- S16F-1: a part the leaver took of another's debt went out with its
-  -- wallet just now, so that debt's rejoin no longer pays it back.
+  -- A part the leaver took of another's debt went out with its wallet just
+  -- now, so that debt's rejoin no longer pays it back.
   for _, debt in pairs(M._leaver_debt) do debt.parts[leaver_pid] = nil end
   M._leaver_debt[leaver_pid] = left < 0 and { left = left, parts = owed } or nil
   M.rem_ptr = ptr
@@ -400,15 +367,15 @@ function M.redistribute_leaver(leaver_pid, current_pool)
   return dealt
 end
 
--- S712A-1 rejoin (every side, same tick, like the leaver rule): pid takes
--- its seat again (pid order) with a wallet of exactly 0 and every other
--- wallet unchanged: moved offsets take up the new split, so no gold is
--- minted or taken. S16F-1: a debt rejoin is the inverse of the leave: each
--- stayer still seated gets back the part it was dealt and pid's wallet is
--- those parts (the whole debt when all are seated); the sum stays the pool. Future
--- income is split over the seats again. current_pool as for
--- redistribute_leaver. Returns the rejoined wallet, or nil (nothing changed)
--- when gold is off, pid is a player already or not a seat id, or the pool is bad.
+-- Rejoin (every side, same tick, like the leaver rule): pid takes its seat
+-- again (pid order) with a wallet of exactly 0 and every other wallet
+-- unchanged: moved offsets take up the new split, so no gold is minted or
+-- taken. A debt rejoin is the inverse of the leave: each stayer still seated
+-- gets back the part it was dealt and pid's wallet is those parts (the whole
+-- debt when all are seated); the sum stays the pool. Future income is split
+-- over the seats again. current_pool as for redistribute_leaver. Returns the
+-- rejoined wallet, or nil (nothing changed) when gold is off, pid is a player
+-- already or not a seat id, or the pool is bad.
 function M.rejoin(pid, current_pool)
   local pool = pool_of(current_pool)
   if not M.enabled or pool == nil or not is_whole_in(pid, 1, M.MAX_WALLETS)
@@ -421,7 +388,7 @@ function M.rejoin(pid, current_pool)
     players[#players + 1] = p
   end
   if not put then players[#players + 1] = pid end
-  -- S16F-1: a debt rejoin pays each stayer still seated its part back and
+  -- A debt rejoin pays each stayer still seated its part back and
   -- takes those parts as pid's wallet (the whole debt when all are seated).
   local debt, back, target = M._leaver_debt[pid], {}, 0
   if type(debt) == "table" then
@@ -451,22 +418,22 @@ function M.rejoin(pid, current_pool)
   return target
 end
 
--- TASK-717 Gold Bag (+500) and Hand of Midas: the bonus goes to the caster's
--- wallet alone (owner rule 2026-12-23). The caller adds amount to
--- store.player_gold; this books the wallets for it and never writes the pool.
--- store_or_pool is the pool BEFORE that credit (a number, or a store whose
--- player_gold it reads) and must be finite: every side passes the host's
--- stamped value so all compute the same parts. A pool raised by amount gives
--- each seat its split_payout part, the remainder from E % N + 1 (where share
--- puts the next gold; rem_ptr is not moved by income), so moved takes the
--- others' parts back to the caster: caster +amount exactly, every other wallet
--- unchanged, sum == pool. Returns amount, or nil (nothing changed) when gold is
--- off, caster_pid has no wallet (S712A-1), amount is not a whole number
--- 1..BONUS_MAX, the pool is bad or the new pool would pass POOL_MAX.
+-- Gold Bag (+500) and Hand of Midas: the bonus goes to the caster's wallet
+-- alone. The caller adds amount to store.player_gold; this books the wallets
+-- for it and never writes the pool. store_or_pool is the pool BEFORE that
+-- credit (a number, or a store whose player_gold it reads) and must be finite:
+-- every side passes the host's stamped value so all compute the same parts. A
+-- pool raised by amount gives each seat its split_payout part, the remainder
+-- from E % N + 1 (where share puts the next gold; rem_ptr is not moved by
+-- income), so moved takes the others' parts back to the caster: caster +amount
+-- exactly, every other wallet unchanged, sum == pool. Returns amount, or nil
+-- (nothing changed) when gold is off, caster_pid has no wallet, amount is not
+-- a whole number 1..BONUS_MAX, the pool is bad or the new pool would pass
+-- POOL_MAX.
 M.BONUS_MAX = 100000
 M.POOL_MAX = 10000000       -- host_authority.HOST_VALUE_MAX
 M._pay_n = 0                -- [GOLD_PAY] lines this attempt (info up to DONATE_INFO_MAX)
--- W21C-07 (TASK-717 #2): the sources whose [GOLD_PAY] lines go out at info.
+-- The sources whose [GOLD_PAY] lines go out at info.
 M.PAY_INFO_SRC = { item_coins = true, item_midas = true }
 
 -- Wallets w as "a,b,..." in seat order (the [GOLD_PAY] wallets field).
@@ -501,11 +468,11 @@ function M.credit_caster_bonus(caster_pid, amount, store_or_pool, src)
   return amount
 end
 
--- Whether pid can pay cost (TASK-713). With gold on, 2+ players and pid one
--- of them, from pid's own wallet only: a teammate's share never pays, however
--- much the pool holds. Otherwise (pid nil, gold off, one player) from the
--- pool. Pool: store.player_gold if a store is given, else the running
--- level's. A cost that is not a finite number is refused.
+-- Whether pid can pay cost. With gold on, 2+ players and pid one of them, from
+-- pid's own wallet only: a teammate's share never pays, however much the pool
+-- holds. Otherwise (pid nil, gold off, one player) from the pool. Pool:
+-- store.player_gold if a store is given, else the running level's. A cost that
+-- is not a finite number is refused.
 function M.can_afford(pid, cost, store)
   if type(cost) ~= "number" or cost ~= cost or cost == math.huge then return false end
   if M.enabled and #M.players >= 2 and M.is_player(pid) then
@@ -516,8 +483,8 @@ function M.can_afford(pid, cost, store)
   return type(pool) == "number" and pool >= cost
 end
 
--- A sell refund booked to the seller (TASK-713). Books nothing for a pid
--- with no wallet or an amount that is not a finite number above 0.
+-- A sell refund booked to the seller. Books nothing for a pid with no wallet
+-- or an amount that is not a finite number above 0.
 function M.record_refund(player_id, amount, item_type)
   if not M.enabled or not M.is_player(player_id) or type(amount) ~= "number"
       or not (amount > 0 and amount < math.huge) then
@@ -530,8 +497,8 @@ end
 -- The refund the tower system pays when it sells this tower (all/systems.lua:
 -- 639: all of tower.spent before the first wave, else km.round of
 -- refund_factor * spent). command_exec's sell_tower calls it once per sell,
--- before it sets tower.sell. G-3: booked to the players who paid into the
--- plot (plot_paid), not to the seller: payer p gets floor(refund * paid[p] / D)
+-- before it sets tower.sell. Booked to the players who paid into the plot
+-- (plot_paid), not to the seller: payer p gets floor(refund * paid[p] / D)
 -- with D = max(spent, all paid), the gold those floors leave of the payers'
 -- part goes one at a time to the payers in pid order, and the part nobody paid
 -- for (a tower the level gave) goes to the seller, as does all of it with no
@@ -634,7 +601,6 @@ function M.donate(from_pid, to_pid, amount)
   return amount
 end
 
--- Get spending summary
 function M.get_spending_summary()
   return {
     player_1_spent = M.player_spent[1] or 0,
@@ -644,11 +610,6 @@ function M.get_spending_summary()
   }
 end
 
---------------------------------------------------------------------------------
--- Transaction Display
---------------------------------------------------------------------------------
-
--- Clean up old transactions
 function M.cleanup_transactions()
   local now = os.clock()
   local new_list = {}
@@ -662,17 +623,12 @@ function M.cleanup_transactions()
   M.recent_transactions = new_list
 end
 
--- Get recent transactions for display
 function M.get_recent_transactions()
   M.cleanup_transactions()
   return M.recent_transactions
 end
 
---------------------------------------------------------------------------------
--- Gold Change Detection
---------------------------------------------------------------------------------
-
--- W20B-03: the level's start gold as the game set it (sys.level:init,
+-- The level's start gold as the game set it (sys.level:init,
 -- all/systems.lua:88: wave_db:initial_gold()), lifted to the First Tower
 -- floor under Rebalanced as rebal_wire lift_floor does. Every side has it
 -- before an autotest run's planted gold or a host gold correction lands, so
@@ -686,15 +642,15 @@ local function start_pool(n)
   return M.first_tower_floor(v, n, { rebalanced = rok and on == true })
 end
 
--- Update tracking - call each frame. Books nothing (TASK-644): a drop of the
--- shared gold doesn't say who spent it, and on the joiner most drops are the
--- host's gold corrections; the spend handlers book instead.
+-- Update tracking - call each frame. Books nothing: a drop of the shared gold
+-- doesn't say who spent it, and on the joiner most drops are the host's gold
+-- corrections; the spend handlers book instead.
 function M.update()
   if not M.enabled then return end
   M.last_gold = M.get_current_gold()
   M.cleanup_transactions()
-  -- TASK-713: the attempt's one split line, at the first frame in a level,
-  -- of the level's start gold (W20B-03), else of the pool.
+  -- The attempt's one split line, at the first frame in a level, of the level's
+  -- start gold, else of the pool.
   if not M._split_logged and M.in_level() then
     M._split_logged = true
     local n = #M.players
@@ -704,20 +660,14 @@ function M.update()
   end
 end
 
---------------------------------------------------------------------------------
--- UI Helpers
---------------------------------------------------------------------------------
-
--- Get color for player
 function M.get_player_color(player_id)
   if player_id == 1 then
-    return {100, 150, 255}  -- Blue for P1
+    return {100, 150, 255}
   else
-    return {255, 150, 100}  -- Orange/red for P2
+    return {255, 150, 100}
   end
 end
 
--- Format gold amount with sign
 function M.format_gold(amount)
   if amount >= 0 then
     return "+" .. tostring(amount)
@@ -726,24 +676,21 @@ function M.format_gold(amount)
   end
 end
 
--- Cached font for overlay
 M._overlay_font = nil
 
--- Draw gold overlay (call from present hook). A debug box (TASK-311): dev
--- builds and autotest runs only. Players see the shared gold in the game's
--- own HUD counter (store.player_gold is the pool, game_gui hud_counters).
--- True only while a level is running (director's active item is "game"),
--- so the box is hidden on the map, slots and hero room.
+-- True only while a level is running (the director's active item is "game").
 function M.in_level()
   local d = package.loaded["director"]
   local ai = type(d) == "table" and d.active_item or nil
   return type(ai) == "table" and ai.item_name == "game"
 end
 
+-- Debug gold box (call from present hook): dev builds and autotest runs only.
+-- Players see the shared gold in the game's own HUD counter.
 function M.draw_overlay()
   if not M.enabled or not util.dev_overlays_on() then return end
   if not M.in_level() then return end
-  -- TASK-713: the top bar shows the wallets; the old box retires while it is up.
+  -- The top bar shows the wallets; the old box retires while it is up.
   local bar = M.gold_bar()
   if bar and (type(bar.is_active) ~= "function" or bar.is_active()) then return end
 
@@ -756,74 +703,61 @@ function M.draw_overlay()
       M._overlay_font = love.graphics.newFont(12)
     end
 
-    -- Save current font and set ours
     local old_font = love.graphics.getFont()
     love.graphics.setFont(M._overlay_font)
 
-    -- Position in top-right area (below the standard gold display)
     local x = w - 200
     local y = 120
 
-    -- Background
     love.graphics.setColor(0, 0, 0, 160)
     love.graphics.rectangle("fill", x - 5, y - 5, 195, 50)
 
-    -- Title
-    love.graphics.setColor(255, 215, 0, 255)  -- Gold color
+    love.graphics.setColor(255, 215, 0, 255)
     love.graphics.print("CO-OP GOLD", x, y)
 
-    -- P1 spending
     local p1_color = M.get_player_color(1)
     love.graphics.setColor(p1_color[1], p1_color[2], p1_color[3], 255)
     local p1_spent = summary.player_1_spent
     love.graphics.print(p1_spent > 0 and string.format("P1: -%d", p1_spent) or "P1: 0",
       x, y + 15)
 
-    -- P2 spending
     local p2_color = M.get_player_color(2)
     love.graphics.setColor(p2_color[1], p2_color[2], p2_color[3], 255)
     local p2_spent = summary.player_2_spent
     love.graphics.print(p2_spent > 0 and string.format("P2: -%d", p2_spent) or "P2: 0",
       x + 80, y + 15)
 
-    -- Current gold
     love.graphics.setColor(255, 255, 255, 255)
     love.graphics.print(string.format("Pool: %d", summary.current_gold), x, y + 30)
 
-    -- Restore original font
     if old_font then
       love.graphics.setFont(old_font)
     end
 
-    -- Reset color
     love.graphics.setColor(255, 255, 255, 255)
   end)
 end
-
---------------------------------------------------------------------------------
--- Initialization
---------------------------------------------------------------------------------
 
 function M.init(local_player_id)
   M.local_player_id = local_player_id or 1
   M.enabled = true
   M.mode = "shared"
 
-  -- Reset tracking (TASK-713: a slot per connected player)
+  -- Reset tracking (a slot per connected player)
   M.set_players(nil)
   M.recent_transactions = {}
   M.last_gold = M.get_current_gold()
-  -- TASK-644: a connection starts from 0, with no level line owed (an
-  -- offline level entered before it had no totals).
+  -- A connection starts from 0, with no level line owed (an offline level
+  -- entered before it had no totals).
   M._total_logged = true
 
   log("Initialized for player %d (mode: %s)", M.local_player_id, M.mode)
-  -- TASK-311: whether this build shows the debug boxes (status, CO-OP GOLD).
+  -- Whether this build shows the debug boxes (status, CO-OP GOLD).
   log("[UI] dev overlays %s", util.dev_overlays_on() and "on" or "off")
 end
 
 function M.reset_level()
-  -- Reset spending for new level (TASK-713: and the wallets, per player)
+  -- Reset spending for new level (and the wallets, per player)
   M.set_players(nil)
   M.recent_transactions = {}
   M.last_gold = M.get_current_gold()
@@ -831,8 +765,8 @@ function M.reset_level()
   log("Reset for new level")
 end
 
--- The level attempt's one total line (TASK-644): at victory or defeat, at a
--- restart, else at the next level entry. `reason` is a literal from this file.
+-- The level attempt's one total line: at victory or defeat, at a restart,
+-- else at the next level entry. `reason` is a literal from this file.
 function M.log_level_total(reason)
   if M._total_logged or not M.enabled then return end
   M._total_logged = true
@@ -847,9 +781,9 @@ function M.new_attempt(reason)
   pcall(M.log_level_total, reason)
   M.reset_level()
   M._total_logged = false
-  M._split_logged, M._donate_n, M._sell_n = false, 0, 0   -- TASK-713, G-3
-  M._leaver_n = 0                                           -- R20
-  M._pay_n = 0                                              -- TASK-717
+  M._split_logged, M._donate_n, M._sell_n = false, 0, 0
+  M._leaver_n = 0
+  M._pay_n = 0
 end
 
 function M.disable()

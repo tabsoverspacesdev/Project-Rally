@@ -1,35 +1,27 @@
--- Fuse campaign switch (TASK-397, docs/research/fuse-feasibility.md section 1).
+-- Fuse campaign switch.
 -- Makes the running KR1 process read another game's tree (Frontiers mounted
 -- at krf/, Origins at kro/) and back to KR1's:
---   1. KR_GAME and the KR_PATH_* globals that name the game (1.1);
---   2. the three game entries of package.path and Love's require path (1.1);
+--   1. KR_GAME and the KR_PATH_* globals that name the game;
+--   2. the three game entries of package.path and Love's require path;
 --   3. the game's data modules refilled in place, so engine files that hold
---      them in file-level locals see the new values (1.2);
+--      them in file-level locals see the new values;
 --   4. the screens that read KR_GAME / IS_KR* at file load dropped from
---      package.loaded, so the director re-requires them (1.3);
+--      package.loaded, so the director re-requires them;
 --   5. director.item_props, the KUI template paths, the loaded strings and
---      the sound tables (1.4).
--- Two steps around the director's screen change (mod/coop/fuse_proof.lua):
--- M.prepare (1, 2, 4, and 3/5 loaded but not in place) before the director
--- queues the next screen with its loading screen, so the new screen and its
--- atlases come from the new tree; M.commit (3, 5) after the old screen's
--- unload_item, so the old screen, still drawn while the loading screen
--- closes, unloads by its own tables (1.5). M.switch does both at once.
--- M.prepare first checks the One Kingdom set (mod/coop/fuse.lua, TASK-396)
--- and runs the tree check (S397-1): the game must be a key of
--- the literal M.MOUNTS, and every file under its M.TREES must come from the
--- mounted exe, 1 to MAX_TREE_FILES of them; else it refuses.
+--      the sound tables.
+-- Two steps around the director's screen change: M.prepare (1, 2, 4, and 3/5
+-- loaded but not in place) before the director queues the next screen, so the
+-- new screen and its atlases come from the new tree; M.commit (3, 5) after
+-- the old screen's unload_item, so the old screen unloads by its own tables.
+-- M.switch does both at once. M.prepare refuses unless the game is in the One
+-- Kingdom set and every file under its M.TREES comes from the mounted exe.
 -- All-or-nothing: every new module and string table is loaded before any old
--- one changes; a failure in M.prepare puts the globals and paths back and
--- changes nothing. Achievements, remote config, Steam services and the save
--- folder stay KR1's (out of scope, TASK-397).
--- TASK-387: the slot file follows the game. While switched, the storage
--- module's SLOT_FILE_FMT names the campaign's rally save (slot_%d.lua ->
--- rally_krf.lua, an autotest's slot_%d_mp_autotest.lua ->
--- rally_krf_mp_autotest.lua), so every vanilla slot read and write
--- (all/storage.lua:198-320) goes there and KR1's slot files are never
--- opened; back on kr1 the home format returns. M.commit creates a missing
--- rally save from the switched slot template with the home slot's difficulty.
+-- one changes; a failure in M.prepare puts the globals and paths back.
+-- Achievements, remote config, Steam services and the save folder stay KR1's.
+-- The slot file follows the game: while switched, SLOT_FILE_FMT names the
+-- campaign's rally save (slot_%d.lua -> rally_krf.lua), so KR1's slot files
+-- are never opened. M.commit creates a missing rally save from the switched
+-- slot template with the home slot's difficulty.
 local log = require("mod.logger").get("FUSE")
 
 local M = {}
@@ -37,9 +29,9 @@ local M = {}
 M.MOUNTS = { kr1 = "", kr2 = "krf/", kr3 = "kro/" }  -- kr1: KR1's own tree
 M.GLOBALS = { "KR_GAME", "KR_PATH_GAME", "KR_PATH_GAME_TARGET", "KR_PATH_ASSETS_GAME_TARGET" }
 
--- Data tables, same module name in every game (1.2), refilled in place.
--- Left KR1's: achievements_handlers, data.achievements_data (blocker 7),
--- data.remote_config_defaults, data.platform_services_ids (blocker 8).
+-- Data tables, same module name in every game, refilled in place.
+-- Left KR1's: achievements_handlers, data.achievements_data,
+-- data.remote_config_defaults, data.platform_services_ids.
 M.DATA_MODULES = {
   "game_settings", "upgrades", "data.tower_menus_data", "data.slot_template",
   "data.game_debug_data", "map_decos_functions", "data.director_data", "data.iap_data",
@@ -47,35 +39,29 @@ M.DATA_MODULES = {
   "data.map_data",
 }
 -- Refilled at prepare already: the loading screen between the two maps is
--- built at the director's queue (director.lua queue_load_item_named,
--- screen_loading:update_required_textures + init), after prepare set the new
--- game's asset paths and before the commit. It picks its art from
--- data.director_data loading_image_name (screen_loading.lua:17, :32-50), so
--- KR1's table there named loading_grass, an atlas KRF lacks (KImageView
--- set_image, kui.lua:646 nil ss). Only director.lua:41 reads it otherwise,
--- through its own item_props reference (after_commit swaps that).
+-- built at the director's queue, before the commit, and picks its art from
+-- data.director_data; KR1's table names loading_grass, an atlas KRF lacks.
 M.EARLY_MODULES = { "data.director_data" }
 -- Re-required by the engine itself on next use (A:load keeps it unless DEBUG).
 M.DROP_MODULES = { "data.game_animations" }
--- Screens that read KR_GAME / IS_KR* or hold the data above at file load (1.3).
+-- Screens that read KR_GAME / IS_KR* or hold the data above at file load.
 M.SCREEN_MODULES = { "screen_map", "game", "game_gui", "screen_loading", "screen_slots" }
 M.SCREEN_PREFIXES = { "", "all-desktop.", "all." }  -- names the mod looks them up by
 
--- Trees of a game under its mount (1.1); every file in them must come from
--- the mounted exe before a switch (fuse-feasibility.md section 2, item 2).
--- S400-1: Origins' roots are these literals, never kro/ itself.
+-- Trees of a game under its mount; every file in them must come from the
+-- mounted exe before a switch. Origins' roots are these literals, never kro/.
 M.TREES = {
   kr2 = { "krf/kr2", "krf/kr2-desktop", "krf/_assets/kr2-desktop" },
   kr3 = { "kro/kr3", "kro/kr3-desktop", "kro/_assets/kr3-desktop" },
 }
 M.MAX_TREE_FILES = 20000   -- a game's tree is ~1,500 Lua files plus its art
--- Every listed name, files and folders (S659S3-1: planted empty folders or
--- chained junctions). The exes hold 1,284 / 1,521 / 1,522 (kr1/kr2/kr3).
+-- Every listed name, files and folders (caps planted empty folders or chained
+-- junctions). The exes hold 1,284 / 1,521 / 1,522 (kr1/kr2/kr3).
 M.MAX_TREE_ITEMS = 24000
 
 M.home = nil   -- KR1's own global values, kept at the first switch
 
--- TASK-387: rally save names by game; "slot_%d" at the start of the home
+-- Rally save names by game; "slot_%d" at the start of the home
 -- format becomes this name. M.home_fmt: the storage format on kr1, kept at
 -- each prepare that leaves kr1.
 M.RALLY_NAMES = { kr2 = "rally_krf", kr3 = "rally_kro" }
@@ -187,8 +173,8 @@ local function now()
   return os.clock()
 end
 
--- TASK-659 steps: the time since t0 as a step of the running world map
--- move (mod/coop/world_move.lua's steps line); nothing without one.
+-- The time since t0 as a step of the running world map move; nothing
+-- without one.
 local function step(name, t0)
   local wm = package.loaded["mod.coop.world_move"]
   if type(wm) == "table" and wm.move and type(wm.step) == "function" then
@@ -197,9 +183,8 @@ local function step(name, t0)
 end
 
 -- The check that a name comes from game's mounted exe, or nil, reason.
--- Frontiers is mounted at boot (xgame.result); Origins here, on first use
--- (TASK-400: xgame.mount_origins, once per process, which mounts nothing
--- outside a One Kingdom that joined Origins).
+-- Frontiers is mounted at boot; Origins here on first use (once per process,
+-- and only in a One Kingdom that joined Origins).
 local function exe_check(game, xgame)
   if game == "kr3" then
     local res = type(xgame.mount_origins) == "function" and xgame.mount_origins() or nil
@@ -251,7 +236,7 @@ function M.tree_check(game)
   return { files = files, foreign = foreign, ms = math.floor((now() - t0) * 1000 + 0.5) }
 end
 
--- The switch rule (S397-1/2): game is a key of M.TREES, every file under its
+-- The switch rule: game is a key of M.TREES, every file under its
 -- trees comes from the mounted exe, and there are 1 to MAX_TREE_FILES of
 -- them. Logs one line. Returns the counts or nil, reason.
 function M.tree_ok(game)
@@ -278,12 +263,10 @@ end
 
 -- Every new table, before anything changes: {data = {name = new},
 -- strings = {locale = new}} or nil, reason.
--- A data module can require another one at file load: Frontiers'
--- kr2-desktop/data/map_data.lua requires map_decos_functions and indexes
--- deco_fn.m1.unlock (its line 240), which KR1's table lacks. So while the
--- list loads, each module already staged is the one package.loaded hands
--- out (DATA_MODULES lists the required ones first); KR1's tables go back
--- into package.loaded before stage returns, on success and on failure.
+-- A data module can require another one at file load (Frontiers' map_data
+-- indexes map_decos_functions fields KR1's table lacks). So while the list
+-- loads, each module already staged is the one package.loaded hands out;
+-- KR1's tables go back into package.loaded before stage returns.
 local function stage()
   local staged = { data = {}, strings = {} }
   local olds = {}
@@ -328,8 +311,7 @@ local function drop_screens()
   return n
 end
 
--- The game's director: main.handler (main.lua:226-230), else the global
--- all/director.lua defines.
+-- The game's director: main.handler, else the global director.
 function M.director()
   local m = rawget(_G, "main")
   local d = type(m) == "table" and m.handler or nil
@@ -339,9 +321,8 @@ end
 
 -- After the commit: the director's item table, KUI paths, the mod's own
 -- per-game cache. Each guarded; none can undo the switch.
--- S21B-2: the per-game cache goes first, in its own pcall, so a throw in a
--- later step (kdb:init) can never leave the last game's hero list on for the
--- new game's slot (save_sync's check prunes the slot against that list).
+-- The per-game cache goes first, in its own pcall, so a throw in a later step
+-- can never leave the last game's hero list on for the new game's slot.
 local function after_commit(v)
   local function guarded(what, ok, err)
     if not ok then
@@ -373,19 +354,17 @@ local function after_commit(v)
   if type(ss) == "table" and type(ss.install_slot_check) == "function" then
     pcall(ss.install_slot_check)
   end
-  -- TASK-387c: the co-op hooks on screen_map / game_gui (the host's
-  -- start_level, go_to_map, restart, hero room, wave controls) sit on the
-  -- tables just dropped; forget them so the next update hooks the new ones.
+  -- The co-op hooks on screen_map / game_gui sit on the tables just dropped;
+  -- forget them so the next update hooks the new ones.
   local hooks = package.loaded["mod.hooks.game_hooks"]
   if type(hooks) == "table" and type(hooks.forget_screen_hooks) == "function" then
     guarded("screen hooks", pcall(hooks.forget_screen_hooks))
   end
 end
 
--- F-3 (W17C audit): the shop purse and bag (shop_gems coop_gems / coop_bag)
--- follow the player across a switch in a One Kingdom session, never in
--- Classic. KR1's co-op save is their home (save_sync writes the GEM= / BAG=
--- lines to KR1's record from any game); a rally save only mirrors them:
+-- The shop purse and bag follow the player across a switch in a One Kingdom
+-- session, never in Classic. KR1's co-op save is their home; a rally save
+-- only mirrors them:
 --   * prepare reads them from the save being left: KR1's, or a rally save
 --     this process carried them into (else nothing is carried, so a rally
 --     save that never had them can't zero KR1's purse);
@@ -475,8 +454,8 @@ end
 function M.prepare(game)
   if M.staged then return nil, "a switch is waiting for its commit" end
   if M.MOUNTS[game] == nil then return nil, "unknown game " .. tostring(game) end
-  if game ~= "kr1" then   -- S397-1: the checks run here, whoever calls
-    -- TASK-396 gate: another campaign only in a One Kingdom that joined it.
+  if game ~= "kr1" then   -- the checks run here, whoever calls
+    -- Another campaign only in a One Kingdom that joined it.
     local ok_f, fuse = pcall(require, "mod.coop.fuse")
     if not (ok_f and type(fuse) == "table" and fuse.campaign_joined(game)) then
       return nil, "not a One Kingdom session with " .. game
@@ -494,7 +473,7 @@ function M.prepare(game)
   if from == game then return nil, "already " .. tostring(game) end
   local new_v, why = M.values(game)
   if not new_v then return nil, why end
-  -- TASK-387: the slot format of game, before anything changes.
+  -- The slot format of game, before anything changes.
   -- The home slot's difficulty for a new rally save is read here, while the
   -- format is still the home one, so commit reads no slot before its format.
   local storage, slot_fmt, home_diff = package.loaded["storage"], nil, nil
@@ -511,7 +490,7 @@ function M.prepare(game)
       home_diff = ok_h and type(home) == "table" and home.difficulty or nil
     end
   end
-  local shop_v = shop_carry_out(storage, from)   -- F-3, while the format is from's
+  local shop_v = shop_carry_out(storage, from)   -- while the format is from's
   local old_v = current_values()
   local old_e, new_e = M.require_entries(old_v), M.require_entries(new_v)
   local old_path = package.path
@@ -564,21 +543,16 @@ local function init_sounds(path)
   return true
 end
 
--- TASK-387: the rally save, its format already set. A missing one is
--- created (storage:create_slot, all/storage.lua:314, from the slot template
--- just refilled) with the home slot's difficulty (else normal), so the map's
--- difficulty picker (screen_map.lua:787) does not open. Returns "loaded" or
+-- The rally save, its format already set. A missing one is created from the
+-- slot template with the home slot's difficulty (else normal), so the map's
+-- difficulty picker does not open. Returns "loaded" or
 -- "created, difficulty <n>", or nil, reason.
--- TASK-387c: a co-op joiner's rally save is never created: the co-op save
--- sink refuses every slot write while joined (mod/coop/save_sync.lua
--- refuses), and nothing may land in the joiner's save folder. Its own rally
--- file is read as it is; without one the map gets M.memory_slot, a slot
--- made from the template in memory, which storage.load_slot hands out (also
--- a forced load, all/systems.lua:55) while the format is the one it was
--- made for. Cleared at every commit.
+-- A co-op joiner's rally save is never created: nothing may land in the
+-- joiner's save folder. Its own rally file is read as it is; without one the
+-- map gets M.memory_slot, built from the template in memory, which
+-- storage.load_slot hands out while the format matches. Cleared at every commit.
 M.memory_slot = nil   -- {fmt, data}
--- Keys the game adds to every loaded slot (SLOT_ADDITIONAL_DATA,
--- all/storage.lua:66-69 in the 2026 build).
+-- Keys the game adds to every loaded slot (SLOT_ADDITIONAL_DATA).
 M.SLOT_ADDITIONAL = { gems = 0, bag = {} }
 
 local function joiner()
@@ -588,7 +562,7 @@ local function joiner()
 end
 
 -- storage.load_slot wrapped once (original kept on storage).
--- TASK-698 BUG-1: the memory slot only while joined. Once the session is
+-- The memory slot only while joined. Once the session is
 -- over (save_sync's end takes it back: M.end_memory_slot) a load reads the
 -- file; should one still be set then, the file wins as soon as it is there.
 local function install_memory_load(storage)
@@ -607,13 +581,13 @@ local function install_memory_load(storage)
   end
   storage.load_slot = function(self, idx, force)
     local data = load_inner(self, idx, force)
-    local ok, out = pcall(shop_follow, self, idx, data)   -- F-3
+    local ok, out = pcall(shop_follow, self, idx, data)
     if ok then return out end
     return data
   end
 end
 
--- TASK-698 BUG-1: the session end takes the memory slot back ({fmt, data},
+-- The session end takes the memory slot back ({fmt, data},
 -- or nil when there was none); save_sync then reads or creates the file.
 function M.end_memory_slot()
   local mem = M.memory_slot
@@ -650,10 +624,9 @@ local function open_rally(storage, home_diff)
   return "created, difficulty " .. tostring(diff)
 end
 
--- TASK-387: the storage slot format of the staged game, set first in the
--- commit (S387a-2: before any step that can throw, so the switched game
--- never reads or writes the other game's slot file; nothing here can
--- throw). Returns the storage module, or nil when there is nothing to set.
+-- The storage slot format of the staged game, set first in the commit
+-- (before any step that can throw, so the switched game never touches the
+-- other game's slot file). Returns the storage module, or nil.
 local function set_slot_format(fmt)
   local storage = package.loaded["storage"]
   if not fmt or type(storage) ~= "table" then return nil end
@@ -661,7 +634,7 @@ local function set_slot_format(fmt)
   return storage
 end
 
--- TASK-387: after the refill (the slot template is the new game's): the
+-- After the refill (the slot template is the new game's): the
 -- rally save opened or created. Returns how or nil, reason.
 local function open_slot_file(storage, home_diff, game)
   M.memory_slot = nil
@@ -672,7 +645,7 @@ local function open_slot_file(storage, home_diff, game)
   return how, why
 end
 
--- F-3: the carried purse and bag (prepare's, nil = none) into the new
+-- The carried purse and bag (prepare's, nil = none) into the new
 -- game's slot, after its record is in.
 local function shop_carry_in(storage, v, game)
   M.shop_live = nil
@@ -702,7 +675,7 @@ local function shop_carry_in(storage, v, game)
     tostring(changed))
 end
 
--- Step 2: the slot file format (TASK-387), the staged tables in place,
+-- Step 2: the slot file format, the staged tables in place,
 -- strings, director.item_props, KUI paths, the rally save, sounds. Run it
 -- after the old screen's director:unload_item (its textures and sound groups
 -- unload by the old tables). Returns {modules, sounds = true or reason,
@@ -719,9 +692,8 @@ function M.commit()
     M.refill(package.loaded[name], mod)
     modules = modules + 1
   end
-  -- TASK-471: the refill emptied "upgrades", taking the joiner's host
-  -- upgrades wrap on set_levels with it (lockstep.install_upgrade_hook).
-  -- Wrap the new game's own before its first level start (all/systems.lua:57).
+  -- The refill emptied "upgrades", taking the joiner's host upgrades wrap
+  -- with it. Wrap the new game's own before its first level start.
   local ls = package.loaded["mod.net.lockstep"]
   if type(ls) == "table" and type(ls.install_upgrade_hook) == "function" then
     local ok_up, up_err = pcall(ls.install_upgrade_hook)
@@ -747,9 +719,8 @@ function M.commit()
   step("commit:slot", t_part)
   if slot then
     log.info("slot file %s (%s)", tostring(staged.slot_fmt), slot)
-    -- TASK-477 L4, TASK-455 fix 2: this game's pending co-op record (its
-    -- won levels, xp, a borrow's xp, skill ranks), now its data and save are
-    -- in. One call; save_sync decides how while joined.
+    -- This game's pending co-op record, now its data and save are in.
+    -- save_sync decides how while joined.
     local ss = package.loaded["mod.coop.save_sync"]
     if type(ss) == "table" and type(ss.apply_after_switch) == "function" then
       t_part = now()
@@ -777,9 +748,8 @@ function M.switch(game)
   return res
 end
 
--- TASK-614: the host's home upgrade tree of a game, read from its One
--- Kingdom save on disk (docs/research/home-upgrade-trees-for-ported-towers.md
--- step 1). kr1 = the co-op slot (save_sync.COOP_SLOT_IDX) in the home slot
+-- The host's home upgrade tree of a game, read from its One Kingdom save on
+-- disk. kr1 = the co-op slot (save_sync.COOP_SLOT_IDX) in the home slot
 -- format; kr2 / kr3 = that format's rally save (M.rally_fmt). The home format
 -- is storage.SLOT_FILE_FMT while KR1 runs and it is a slot_%d name, else
 -- M.home_fmt (kept at each prepare that leaves kr1).
@@ -879,7 +849,7 @@ local function read_levels(game)
   return copy_saved_levels(data.levels)
 end
 
--- TASK-647: a copy of the levels of game's save (the world map's flags of a
+-- A copy of the levels of game's save (the world map's flags of a
 -- game that is not live), read as M.read_home_upgrades reads, or nil, why.
 function M.read_home_levels(game)
   if type(game) ~= "string" or not M.HOME_GAMES[game] then return nil, "unknown game" end

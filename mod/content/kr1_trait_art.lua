@@ -1,6 +1,5 @@
--- Original Gemini Nano Banana KR1 Hero Room trait icons (TASK-702 R5).
--- 64x64 RGBA PNGs packed as ASCII base64 so tools/inject_mod.py ships them.
--- Zero vanilla game pixels.
+-- Original KR1 hero room trait icons (no vanilla pixels).
+-- 64x64 RGBA PNGs packed as ASCII base64 so the injector ships them.
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local DEC = {}
 for i = 1, #B64 do DEC[string.byte(B64, i)] = i - 1 end

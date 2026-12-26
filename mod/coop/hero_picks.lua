@@ -1,38 +1,33 @@
--- coop/hero_picks.lua — hero choice at a cross-game start (TASK-387c;
--- docs/design/fuse.md section 4c, option b, studio default).
+-- Hero choice at a cross-game start.
 --
--- H1 each player's current pick: the hero last picked in a hero room
---    (on_local_pick here; a peer's comes in a hero_select).
--- H2 each player's home pick per campaign: heroes.selected in their own save
---    of it (the running campaign: the map's slot; Linirea's co-op slot or the
---    rally save otherwise, read only), with that save's open level count.
--- H3 a joiner sends its home picks for the session's campaigns ahead (once
---    per session, then on any change, from frame) as hero_select with
---    pick = "home"; the host keeps them here (receive), checked against the
---    session's campaign set, never against the map it shows. Nothing here
---    reaches player_heroes or a spawn until resolve checked it against the
---    level's campaign.
--- H4 at the host's start, per player, for the level's campaign C: the current
---    pick if C can field it, else the home pick for C if unlocked there, else
---    none. H5 duplicates: a current pick beats a home pick, then the earlier
---    confirmed; the loser takes the next unlocked hero of C's hero_data order
---    nobody holds, or none. TASK-428 r3, One Kingdom sessions only (fuse.md
---    4c steps 3-5): losers and players with no hero yet take the next free
---    hero the lobby has unlocked (P3), else C's default if unlocked and
---    free, else none (N2).
--- H6 the start carries the resolved heroes ("" for none); H7 nothing rewrites a
---    save or the current pick.
--- B  TASK-455 fix 2 (owner, 2026-12-18 ~23:40, corrected e15a4d13), a
---    Frontiers or Origins leg of a One Kingdom only. The loser pass above
---    stays as it is: it only gives a hero some lobby member has unlocked
---    (P3), never one locked for everyone (else none). A hero it fields that
---    the player's own open count leaves locked is a borrow: it starts from
---    that player's own record of it (the home send carries `xps`), its xp
---    goes to that record at the level end (the host's own save here; a
---    joiner's session record, save_sync), and no unlock is written.
--- A 4 s line (hud_label "hero_home") when a player's own pick stayed home
--- (in a One Kingdom: also the hero a player with no pick got, or "No free
--- hero yet.").
+-- Each player has a current pick (the hero last picked in a hero room; a
+-- peer's comes in a hero_select) and a home pick per campaign: heroes.selected
+-- in their own save of it (the running campaign: the map's slot; Linirea's
+-- co-op slot or the rally save otherwise, read only), with that save's open
+-- level count.
+-- A joiner sends its home picks for the session's campaigns ahead (once per
+-- session, then on any change, from frame) as hero_select with pick = "home";
+-- the host keeps them here (receive), checked against the session's campaign
+-- set, never against the map it shows. Nothing here reaches player_heroes or
+-- a spawn until resolve checked it against the level's campaign.
+-- At the host's start, per player, for the level's campaign C: the current
+-- pick if C can field it, else the home pick for C if unlocked there, else
+-- none. Duplicates: a current pick beats a home pick, then the earlier
+-- confirmed; the loser takes the next unlocked hero of C's hero_data order
+-- nobody holds, or none. In One Kingdom sessions only, losers and players
+-- with no hero yet take the next free hero the lobby has unlocked, else C's
+-- default if unlocked and free, else none.
+-- The start carries the resolved heroes ("" for none); nothing rewrites a
+-- save or the current pick.
+-- Borrows (a Frontiers or Origins leg of a One Kingdom only): the loser pass
+-- only gives a hero some lobby member has unlocked, never one locked for
+-- everyone. A hero it fields that the player's own open count leaves locked
+-- is a borrow: it starts from that player's own record of it (the home send
+-- carries `xps`), its xp goes to that record at the level end (the host's own
+-- save here; a joiner's session record, save_sync), and no unlock is written.
+-- A 4 s line (hud_label "hero_home") when a player's own pick stayed home (in
+-- a One Kingdom: also the hero a player with no pick got, or "No free hero
+-- yet.").
 -- Same packet type (hero_select) and the existing immediate send
 -- (lockstep.send_game_command); no new message. Never throws from frame.
 local log = require("mod.logger").get("HERO_PICKS")
@@ -43,19 +38,19 @@ M.CAMPAIGNS = { "kr1", "kr2", "kr3" }                  -- fuse.lua ids, release 
 M.NAMES = { kr1 = "Linirea", kr2 = "Frontiers", kr3 = "Origins" }
 M.HOME_GAME = "kr1"
 M.PICK_HOME = "home"       -- hero_select pick field of a send-ahead
-M.LINE_S = 4               -- design 4c: the line shows 4 s at the level start
+M.LINE_S = 4               -- the line shows 4 s at the level start
 M.RECHECK_S = 2            -- own saves read again for changes (map only)
 M.NAME_MAX = 40            -- template names (hero_ + a word)
 M.OPENED_MAX = 200         -- open level count from a save (#levels)
 M.MAX_PLAYERS = 8
-M.BORROW_GAMES = { kr2 = true, kr3 = true }   -- B: Frontiers and Origins legs
+M.BORROW_GAMES = { kr2 = true, kr3 = true }   -- borrows: Frontiers and Origins legs
 M.XPS_MAX = 32             -- hero records in one home send (a game's list)
 M.XP_MAX = 10000000        -- save_sync XP_MAX, command_exec HOST_VALUE_MAX
-M.SKILLS_MAX = 8           -- TASK-507: skills in one home send (a hero has 5, KRO 6)
+M.SKILLS_MAX = 8           -- skills in one home send (a hero has 5, KRO 6)
 M.SKILL_TOP = 3            -- the hero room's cap (all-desktop/screen_map.lua:6284)
--- TASK-667 (security S666 1.4): the games a pick may name, an exact set.
+-- The games a pick may name, an exact set.
 M.GAME_IDS = { kr1 = true, kr2 = true, kr3 = true }
--- TASK-667 (W11): KR1's roster as a fixed set (game_profile KR1_HERO_LIST, the
+-- KR1's roster as a fixed set (game_profile KR1_HERO_LIST, the
 -- map_data.hero_data order), so a kr1 pick is checked the same in any running
 -- game; hero.HERO_LIST is KR1's only in a process that came up in KR1.
 M.KR1_HEROES = {
@@ -64,7 +59,7 @@ M.KR1_HEROES = {
   hero_ingvar = true, hero_hacksaw = true, hero_oni = true, hero_thor = true,
   hero_10yr = true,
 }
--- TASK-704: Origins' roster as a fixed set, the 16 heroes whose save status
+-- Origins' roster as a fixed set, the 16 heroes whose save status
 -- has skills.ultimate (all/storage_mappings.lua :3725-4085), the same in any
 -- running game (kro_ult_abroad: whose ultimate a KR1 or KRF level casts).
 M.KRO_HEROES = {
@@ -73,27 +68,27 @@ M.KRO_HEROES = {
   hero_xin = true, hero_phoenix = true, hero_rag = true, hero_durax = true,
   hero_lynn = true, hero_bruce = true, hero_lilith = true, hero_wilbur = true,
 }
-M.refused_claims = 0       -- TASK-667, host: current flags kept as home only
+M.refused_claims = 0       -- host: current flags kept as home only
 
--- [pid] = { t = template, seq = n, c = campaign it was noted in (TASK-525),
---   sel = true for a hero room Select (TASK-667; never a join's first send) }
+-- [pid] = { t = template, seq = n, c = campaign it was noted in,
+--   sel = true for a hero room Select (never a join's first send) }
 M.current = {}
 -- [pid] = { [campaign] = { t = template or nil, opened = n, seq = n, xps, skills } }
 M.home = {}
-M.seq = 0        -- confirm order (H5)
-M.own_current = nil   -- this side's own current pick (H1)
+M.seq = 0        -- confirm order
+M.own_current = nil   -- this side's own current pick
 M.sent = nil          -- this session's sent home picks: [campaign] = "t|opened"
 M.recheck_at = nil
 M.line = nil          -- { text, started }
 M.last = nil          -- the last resolution: { campaign, heroes, notes }
-M.borrow = nil        -- B: this level's borrows { campaign, heroes = {[pid] = t} }
-M.borrow_left = nil   -- B: an ended session's borrows {[pid] = t}, until the next start
-M.borrow_xp = {}      -- B, host: [pid][campaign][t] = xp a borrow ended with
-M.borrow_prev = {}    -- B, host: [pid] = { put, was }: the status a start replaced
+M.borrow = nil        -- this level's borrows { campaign, heroes = {[pid] = t} }
+M.borrow_left = nil   -- an ended session's borrows {[pid] = t}, until the next start
+M.borrow_xp = {}      -- host: [pid][campaign][t] = xp a borrow ended with
+M.borrow_prev = {}    -- host: [pid] = { put, was }: the status a start replaced
 M.borrow_ended = setmetatable({}, { __mode = "k" })   -- [store] = true
-M.ported_xp = {}      -- TASK-508, host: [pid][t] = a ported hero's KR1 xp its KR1 starts carry
-M.ported_end = {}     -- TASK-508, host: [pid][t] = its xp at the last KR1 level end (not yet carried)
-M.home_xp = {}        -- TASK-507, host: [pid][campaign][t] = xp a kept status ended a level with
+M.ported_xp = {}      -- host: [pid][t] = a ported hero's KR1 xp its KR1 starts carry
+M.ported_end = {}     -- host: [pid][t] = its xp at the last KR1 level end (not yet carried)
+M.home_xp = {}        -- host: [pid][campaign][t] = xp a kept status ended a level with
 
 local function now()
   local l = rawget(_G, "love")
@@ -105,12 +100,12 @@ local function is_name(v)
   return type(v) == "string" and #v >= 1 and #v <= M.NAME_MAX and not v:find("[^%w_]")
 end
 
--- TASK-667: a hero name a pick may carry (a name that starts with a letter or _).
+-- A hero name a pick may carry (a name that starts with a letter or _).
 local function is_pick_name(v)
   return is_name(v) and v:find("^[%a_]") ~= nil
 end
 
--- TASK-667: g is one of the game ids, by an exact table lookup.
+-- g is one of the game ids, by an exact table lookup.
 local function is_game(g)
   return type(g) == "string" and rawget(M.GAME_IDS, g) == true
 end
@@ -136,9 +131,18 @@ function M.running()
   return M.HOME_GAME
 end
 
--- Linirea always; another campaign only in a One Kingdom that joined it.
+-- The session's home campaign: Linirea, or the running game itself when no
+-- One Kingdom was joined (co-op in the Frontiers or Origins exe alone).
+function M.home_game()
+  local fuse = package.loaded["mod.coop.fuse"]
+  if type(fuse) == "table" and fuse.joined == nil then return M.running() end
+  return M.HOME_GAME
+end
+
+-- The home campaign always; another campaign only in a One Kingdom that
+-- joined it.
 function M.in_set(c)
-  if c == M.HOME_GAME then return true end
+  if c == M.home_game() then return true end
   local fuse = package.loaded["mod.coop.fuse"]
   return M.NAMES[c] ~= nil and type(fuse) == "table" and type(fuse.campaign_joined) == "function"
     and fuse.campaign_joined(c) == true
@@ -149,9 +153,9 @@ local function bump()
   return M.seq
 end
 
--- camp: the campaign the pick was made in (TASK-525; default the running one).
+-- camp: the campaign the pick was made in (default the running one).
 -- The same hero again keeps its first entry (a resend is no new pick), but
--- TASK-667: a named camp (the page's game) replaces its campaign, so a
+-- a named camp (the page's game) replaces its campaign, so a
 -- plain hero_select noted first with the host's game does not keep it.
 function M.note_current(pid, t, camp)
   if not is_name(t) then return end
@@ -163,10 +167,10 @@ function M.note_current(pid, t, camp)
   M.current[pid] = { t = t, seq = bump(), c = camp or M.running() }
 end
 
--- TASK-667 r2: pid's current pick t is a hero room Select (on_local_pick,
--- or a peer's after its join's first sends, receive); only a Select claims
--- a port in another game. A Select of the hero a start seeded (seq 0,
--- resolve) gets its confirm order now.
+-- pid's current pick t is a hero room Select (on_local_pick, or a peer's
+-- after its join's first sends, receive); only a Select claims a port in
+-- another game. A Select of the hero a start seeded (seq 0, resolve) gets
+-- its confirm order now.
 local function mark_select(pid, t)
   local c = M.current[pid]
   if not (c and c.t == t) then return end
@@ -174,8 +178,8 @@ local function mark_select(pid, t)
   c.sel = true
 end
 
--- A deselect (r3, WARDEN-295 1): no current pick for pid until its next
--- pick; false, so resolve does not seed it again from player_heroes.
+-- A deselect: no current pick for pid until its next pick; false, so
+-- resolve does not seed it again from player_heroes.
 function M.clear_current(pid)
   if not whole_in(pid, 1, M.MAX_PLAYERS) then return end
   if M.current[pid] then log.debug("P%d current pick cleared", pid) end
@@ -189,8 +193,8 @@ function M.on_local_deselect()
   M.clear_current(type(ls) == "table" and ls.local_player_id or 1)
 end
 
--- xps (B): that player's own hero records in c; a new table keeps the claim order.
--- skills (TASK-507): t's bought skills in that save, nil for none; every send
+-- xps: that player's own hero records in c; a new table keeps the claim order.
+-- skills: t's bought skills in that save, nil for none; every send
 -- carries them, so each replaces the last.
 function M.note_home(pid, c, t, opened, xps, skills)
   M.home[pid] = M.home[pid] or {}
@@ -203,7 +207,7 @@ function M.note_home(pid, c, t, opened, xps, skills)
   M.home[pid][c] = { t = t, opened = opened, seq = bump(), xps = xps, skills = skills }
 end
 
--- B: a home send's xps, nil when absent; false when bad.
+-- A home send's xps, nil when absent; false when bad.
 local function xps_of(v)
   if v == nil then return nil end
   if type(v) ~= "table" then return false end
@@ -216,7 +220,7 @@ local function xps_of(v)
   return out
 end
 
--- TASK-507: a home send's skills ({[skill] = level}), nil when absent; false
+-- A home send's skills ({[skill] = level}), nil when absent; false
 -- when bad: not a table, over SKILLS_MAX entries, a key not a name, a level
 -- not whole in 0..SKILL_TOP. The hero's own cap is applied at its start
 -- (home_skills), where its template is loaded.
@@ -234,24 +238,24 @@ local function skills_of(v)
   return out
 end
 
--- W11: t is one of KR1's own heroes, whatever game runs (own_hero reads the
+-- t is one of KR1's own heroes, whatever game runs (own_hero reads the
 -- running game's rows, so it is no test for a kr1 pick in Frontiers/Origins).
 function M.kr1_hero(t)
   return type(t) == "string" and M.KR1_HEROES[t] == true
 end
 
--- TASK-704: t is one of Origins' own heroes, whatever game runs.
+-- t is one of Origins' own heroes, whatever game runs.
 function M.kro_hero(t)
   return type(t) == "string" and rawget(M.KRO_HEROES, t) == true
 end
 
--- TASK-667 (security S666 1.4): t is a hero of game c's room as this side
--- knows it, loading nothing: the running game's own hero or a port it
--- fields (M.fieldable), KR1's fixed roster (M.kr1_hero), or a port's roster row whose home game is c. Another
+-- t is a hero of game c's room as this side knows it, loading nothing: the
+-- running game's own hero or a port it fields (M.fieldable), KR1's fixed
+-- roster (M.kr1_hero), or a port's roster row whose home game is c. Another
 -- game's rows are not here (its room kit is not loaded): false.
--- TASK-704: Frontiers and Origins (c kr2, kr3) both by the loaded rows: an
--- Origins claim is kept once a KRO set's rows (home game kr3) load here,
--- never by M.KRO_HEROES alone (L667-1: an unloaded port is home only).
+-- Frontiers and Origins (c kr2, kr3) both by the loaded rows: an Origins
+-- claim is kept once a KRO set's rows (home game kr3) load here, never by
+-- M.KRO_HEROES alone (an unloaded port is home only).
 local function room_row(c, t)
   if c == M.running() then return M.fieldable(t) end
   if c == M.HOME_GAME then return M.kr1_hero(t) end
@@ -259,7 +263,7 @@ local function room_row(c, t)
   if type(xh) ~= "table" or type(xh.home_game) ~= "function" then return false end
   local ok, g = pcall(xh.home_game, t)
   if not (ok and g == c) then return false end
-  -- TASK-668 L667-1: and the port is in the list this side loaded (a set
+  -- and the port is in the list this side loaded (a set
   -- that failed to load has a home row but no hero here).
   local okl, list = pcall(xh.hero_list)
   for _, row in ipairs(okl and type(list) == "table" and list or {}) do
@@ -285,13 +289,13 @@ function M.receive(cmd_data, pid)
   if xps == false then return "xps" end
   local skills = skills_of(cmd_data.skills)
   if skills == false or (skills and t == nil) then return "skills" end
-  -- TASK-667 r2: a join's first sends (send_ahead) are the first home pick
+  -- A join's first sends (send_ahead) are the first home pick
   -- of each campaign this session, its current flag the save's pick, never
   -- a Select; a current flag after them is one (on_local_pick).
   local sel = M.home[pid] ~= nil and M.home[pid][c] ~= nil
   M.note_home(pid, c, t, cmd_data.opened, xps, skills)
   if cmd_data.current and t then
-    -- TASK-667: the claim only for a hero of c's rows here; the home pick
+    -- The claim only for a hero of c's rows here; the home pick
     -- above stays either way (it fields only through resolve's checks).
     if room_row(c, t) then
       M.note_current(pid, t, c)
@@ -306,9 +310,7 @@ function M.receive(cmd_data, pid)
   return nil
 end
 
---------------------------------------------------------------------------------
--- This side's own saves (H2)
---------------------------------------------------------------------------------
+-- This side's own saves
 
 local function count_levels(ud)
   local n = type(ud) == "table" and type(ud.levels) == "table" and #ud.levels or 0
@@ -320,18 +322,20 @@ local function selected_of(ud)
   return is_name(h) and h or nil
 end
 
--- The save file of campaign c (not the running one): Linirea's co-op slot in
--- its home format, or that format's rally save (fuse_switch.rally_fmt).
+-- The save file of campaign c: the home campaign's co-op slot in its home
+-- format (the running exe's own when no One Kingdom was joined), or that
+-- format's rally save (fuse_switch.rally_fmt).
 function M.save_name(c)
   local storage = package.loaded["storage"]
-  local ok, sw = pcall(require, "mod.coop.fuse_switch")   -- TASK-480: before any switch too
+  local ok, sw = pcall(require, "mod.coop.fuse_switch")   -- before any switch too
   if not ok then sw = nil end
   local ss = package.loaded["mod.coop.save_sync"]
   if type(storage) ~= "table" or type(ss) ~= "table" then return nil end
-  local fmt = M.running() == M.HOME_GAME and storage.SLOT_FILE_FMT
+  local home = M.home_game()
+  local fmt = M.running() == home and storage.SLOT_FILE_FMT
     or (type(sw) == "table" and sw.home_fmt) or nil
   if type(fmt) ~= "string" then return nil end
-  if c == M.HOME_GAME then
+  if c == home then
     local ok, name = pcall(string.format, fmt, tonumber(ss.COOP_SLOT_IDX) or 9)
     return ok and name or nil
   end
@@ -339,10 +343,10 @@ function M.save_name(c)
   return (sw.rally_fmt(fmt, c))
 end
 
--- B: this side's own hero records in c ({[t] = xp}, xp above 0, at most
+-- This side's own hero records in c ({[t] = xp}, xp above 0, at most
 -- XPS_MAX): save ud's heroes.status, raised by a session record not yet
 -- applied (save_sync.pending_xp), so a second borrow starts where the first
--- one ended. KR1 too (W14, TASK-702: its heroes keep their xp), so the
+-- one ended. KR1 too (its heroes keep their xp), so the
 -- host's KR1 start reads a joiner's record (put_home_statuses).
 function M.own_xps(c, ud)
   local out, n = {}, 0
@@ -366,12 +370,12 @@ function M.own_xps(c, ud)
   return out
 end
 
--- TASK-507: hero t's bought skills in save ud ({[skill] = level} for levels
+-- Hero t's bought skills in save ud ({[skill] = level} for levels
 -- above 0, at most SKILLS_MAX, each whole in 1..SKILL_TOP), nil for none.
--- TASK-698 BUG-3: c given, a rank campaign c's session record still holds
+-- With c given, a rank campaign c's session record still holds
 -- for t (save_sync.pending_skills: a joined buy the save file doesn't have)
 -- replaces the save's, for a skill the save holds, as the record's merge does.
--- W21C-07 (w21b-09 F2): only when higher (save rule 5, max only), so a stale
+-- Only when higher (the save keeps the max), so a stale
 -- record rank 0 never takes a bought rank 3 away.
 local function own_skills(ud, t, c)
   local st = type(ud) == "table" and type(ud.heroes) == "table" and ud.heroes.status or nil
@@ -385,7 +389,7 @@ local function own_skills(ud, t, c)
     if type(w) == "table" then waiting = w end
   end
   local have = type(s) == "table" and type(s.skills) == "table" and s.skills or {}
-  -- W25B-03: in KR1's own save a waiting rank of one of a KR1 hero's 5 keys
+  -- In KR1's own save a waiting rank of one of a KR1 hero's 5 keys
   -- (2 signatures, 3 traits) the save lacks counts from 0 (vanilla skills {}),
   -- as save_sync's merge_skills sets it. Any other waiting key stays out.
   local extra = {}
@@ -415,8 +419,8 @@ local function own_skills(ud, t, c)
 end
 
 -- The running campaign's map slot, or the file of another: selected, open
--- count, own hero records (B), and the skills of t (default: the selected
--- hero, TASK-507). TASK-525: the running campaign's file too while its map
+-- count, own hero records, and the skills of t (default: the selected
+-- hero). The running campaign's file too while its map
 -- has no heroes yet (just after a switch), never "no pick" for a map not up.
 function M.own_home(c, t)
   local ud = nil
@@ -437,9 +441,7 @@ function M.own_home(c, t)
   return sel, count_levels(ud), M.own_xps(c, ud), own_skills(ud, t or sel, c)
 end
 
---------------------------------------------------------------------------------
--- Sending ahead (H3)
---------------------------------------------------------------------------------
+-- Sending ahead
 
 local function lockstep_mod()
   local ls = package.loaded["mod.net.lockstep"]
@@ -459,11 +461,11 @@ local function send_home(ls, c, t, opened, current, xps, skills)
     player_id = ls.local_player_id, hero_template = t or "", pick = M.PICK_HOME,
     campaign = c, opened = opened, current = current or nil,
     xps = xps and next(xps) and xps or nil,
-    skills = t and skills or nil,   -- TASK-507: t's own bought skills
+    skills = t and skills or nil,   -- t's own bought skills
   }, true)
 end
 
--- B: xps as sorted text, so a changed record is sent again.
+-- xps as sorted text, so a changed record is sent again.
 local function xps_key(xps)
   local parts = {}
   for t, xp in pairs(xps or {}) do parts[#parts + 1] = t .. "=" .. tostring(xp) end
@@ -498,7 +500,7 @@ end
 
 -- The local hero room pick (game_hooks select_hero, a native Frontiers or
 -- Origins Select, a hero_pages page): the current pick, and game's home
--- pick, sent ahead by a joiner. TASK-667: game is the page's (default the
+-- pick, sent ahead by a joiner. game is the page's (default the
 -- running one); a name or game that is not one is no pick.
 function M.on_local_pick(name, game)
   if game == nil then game = M.running() end
@@ -513,7 +515,7 @@ function M.on_local_pick(name, game)
   local pid = ls.local_player_id
   M.note_current(pid, name, game)
   mark_select(pid, name)
-  -- r4 (WARDEN-295 r3): the host took another player's hero. That player's
+  -- The host took another player's hero. That player's
   -- side clears its pick ("took your hero", command_exec) without a "";
   -- the same clear here, so the later pick wins on both sides. Every
   -- match is cleared, so pairs order does not matter.
@@ -533,9 +535,7 @@ function M.on_local_pick(name, game)
   end
 end
 
---------------------------------------------------------------------------------
--- Resolving at the host's start (H4, H5)
---------------------------------------------------------------------------------
+-- Resolving at the host's start
 
 -- The running campaign's hero_data rows (order, available_level), or nil.
 local function hero_rows()
@@ -544,15 +544,15 @@ local function hero_rows()
   return type(data) == "table" and data or nil
 end
 
--- TASK-704 (TASK-446 W0): the running game is one the hero sets load in, by
--- the content loader's own gate (xgame_loader.lua home_game, :3076: its
--- HOME_GAMES, else xgame.RUNNING_GAME). Only a loader applies sets, and only
--- where that gate holds (:3098-3114), so a port fields nowhere else: a set
--- that set_list names but never applied here would spawn no hero. No loader
--- or xgame loaded (stub tests only): KR1, the loader's default.
--- TASK-446 W0 (21a82a42): the loader's own sets gate, sets_host (an enabled
--- loader whose SET_HOST_GAMES holds g), when it has one: KRF heroes in KRO,
--- KR1 heroes in KRF/KRO, KRO heroes in KR1/KRF.
+-- The running game is one the hero sets load in, by the content loader's
+-- own gate (xgame_loader.lua home_game: its HOME_GAMES, else
+-- xgame.RUNNING_GAME). Only a loader applies sets, and only where that gate
+-- holds, so a port fields nowhere else: a set that set_list names but never
+-- applied here would spawn no hero. No loader or xgame loaded (stub tests
+-- only): KR1, the loader's default.
+-- The loader's own sets gate, sets_host (an enabled loader whose
+-- SET_HOST_GAMES holds g), when it has one: KRF heroes in KRO, KR1 heroes in
+-- KRF/KRO, KRO heroes in KR1/KRF.
 local function sets_game()
   local g = M.running()
   local loader = package.loaded["mod.content.xgame_loader"]
@@ -570,8 +570,8 @@ end
 
 -- A ported hero (mod/content/xgame_heroes.lua) the running campaign may
 -- field in this One Kingdom: its set loaded here (sets_game), its home
--- campaign another game, and joined. TASK-704: any running game the sets
--- load in, not Linirea by name.
+-- campaign another game, and joined. Any running game the sets load in, not
+-- Linirea by name.
 function M.ported_ok(t)
   if not is_name(t) or not sets_game() then return false end
   local xh = package.loaded["mod.content.xgame_heroes"]
@@ -611,7 +611,7 @@ function M.unlocked(t, opened)
   return need <= (tonumber(opened) or 0)
 end
 
--- C's default hero (H4 step 4): the one a new save starts with
+-- C's default hero: the one a new save starts with
 -- (game_profile.default_hero; KR1 Gerald), if it is C's own hero.
 local function default_hero()
   local ok, d = pcall(function() return require("mod.coop.game_profile").default_hero() end)
@@ -619,22 +619,23 @@ local function default_hero()
   return nil
 end
 
--- A One Kingdom session: a campaign other than Linirea joined (fuse.md 4c
--- steps 3-5 and the no-pick line apply only there).
+-- A One Kingdom session: a campaign other than Linirea joined (the
+-- free-hero steps and the no-pick line apply only there).
 local function rally_session()
+  local home = M.home_game()
   for _, c in ipairs(M.CAMPAIGNS) do
-    if c ~= M.HOME_GAME and M.in_set(c) then return true end
+    if c ~= home and M.in_set(c) then return true end
   end
   return false
 end
 
--- B: a Frontiers or Origins level of a One Kingdom (never plain co-op, never
+-- A Frontiers or Origins level of a One Kingdom (never plain co-op, never
 -- a Linirea leg).
 function M.borrow_leg()
   return M.BORROW_GAMES[M.running()] == true and rally_session()
 end
 
--- B: t is the hero pid borrowed at the last start, in this session or in
+-- t is the hero pid borrowed at the last start, in this session or in
 -- one that ended since (M.borrow_left: player_heroes keeps it, and only
 -- coop_ui.init clears that). The start put it in player_heroes; it is never
 -- that player's pick, so never seeded as one.
@@ -663,23 +664,20 @@ function M.resolve(pids, local_pid)
   local hero = package.loaded["mod.coop.hero"]
   local picks = {}
   for _, pid in ipairs(pids) do
-    -- nil: never noted, seeded from the stored pick; false: deselected (r3).
+    -- nil: never noted, seeded from the stored pick; false: deselected.
     if M.current[pid] == nil and type(hero) == "table" and hero.get_player_hero then
       local t = pid == local_pid and M.own_current or hero.get_player_hero(pid)
-      -- TASK-525: a stored pick is the last start's hero, of that campaign.
+      -- A stored pick is the last start's hero, of that campaign.
       if is_name(t) and not was_borrowed(pid, t) then
         M.current[pid] = { t = t, seq = 0, c = type(M.last) == "table" and M.last.campaign or C }
       end
     end
     local cur = M.current[pid] or nil
-    -- TASK-525 (manager, owner rule 2026-12-18: each player's own save
-    -- decides): a current pick noted in another campaign is no claim here.
-    -- It still names the pick the home pick replaced (the "home" note).
-    -- TASK-667 (docs/design/joiner-hero-on-return.md R3, H4 step 1): a
-    -- Select on another game's page still claims a port C fields (a
-    -- Frontiers hero in a KR1 level), as it did when every pick was noted
-    -- with the running game; a pick a start seeded (seq 0) or a join's
-    -- first sends noted (r2: no sel, TASK-525) never does.
+    -- Each player's own save decides: a current pick noted in another campaign
+    -- is no claim here. It still names the pick the home pick replaced (the
+    -- "home" note). A Select on another game's page still claims a port C
+    -- fields (a Frontiers hero in a KR1 level); a pick a start seeded (seq 0)
+    -- or a join's first sends noted (no sel) never does.
     local claim = cur and (cur.c == nil or cur.c == C
       or cur.sel == true and M.ported_ok(cur.t)) and cur or nil
     local home
@@ -697,7 +695,7 @@ function M.resolve(pids, local_pid)
     end
     picks[#picks + 1] = p
   end
-  -- H5: the better claim first (current over home, then the earlier confirmed).
+  -- The better claim first (current over home, then the earlier confirmed).
   local order = {}
   for _, p in ipairs(picks) do if p.t then order[#order + 1] = p end end
   table.sort(order, function(a, b)
@@ -710,10 +708,9 @@ function M.resolve(pids, local_pid)
     if held[p.t] then losers[#losers + 1] = p else held[p.t] = p.pid end
   end
   local notes = {}
-  -- TASK-428 r3 (fuse.md 4c steps 3-5, One Kingdom only): the losers, then
-  -- players with no step 1-2 hero, take the next free hero the lobby has
-  -- unlocked (P3: the most levels any player has open in C), else C's
-  -- default if unlocked and free, else none (N2). Plain co-op: r4, only
+  -- One Kingdom only: the losers, then players with no earlier hero, take the
+  -- next free hero the lobby has unlocked (the most levels any player has open
+  -- in C), else C's default if unlocked and free, else none. Plain co-op: only
   -- the losers, by their own open count.
   local rally = rally_session()
   local lobby_open = 0
@@ -730,7 +727,7 @@ function M.resolve(pids, local_pid)
     local opened = rally and lobby_open or (p.home and p.home.opened or 0)
     p.moved, p.free = p.t ~= nil, p.t == nil
     p.t = nil
-    p.step = 5   -- TASK-667: H4 steps 3-5 (next free, default, none)
+    p.step = 5   -- next free, default, none
     for _, row in ipairs(hero_rows() or {}) do
       local name = type(row) == "table" and row.name or nil
       if is_name(name) and not held[name] and M.unlocked(name, opened) then
@@ -746,7 +743,7 @@ function M.resolve(pids, local_pid)
   local leg = M.borrow_leg()
   for _, p in ipairs(picks) do
     steps[p.pid] = p.step or (p.t and p.kind) or 5
-    -- B: any hero this player fields that its own save has locked (a
+    -- Any hero this player fields that its own save has locked (a
     -- loser's or a current pick's), never only the moved ones.
     local own_open = p.home and tonumber(p.home.opened) or 0
     p.borrowed = p.t ~= nil and leg and not M.unlocked(p.t, own_open)
@@ -761,14 +758,14 @@ function M.resolve(pids, local_pid)
   return heroes, notes
 end
 
--- B: the xp a borrow ended with in this session (host), or 0.
+-- The xp a borrow ended with in this session (host), or 0.
 local function ended_xp(pid, c, t)
   local by = M.borrow_xp[pid]
   local v = by and by[c] and by[c][t]
   return type(v) == "number" and v or 0
 end
 
--- B, host: the statuses the spawn reads (lockstep._peer_hero_statuses). A
+-- Host: the statuses the spawn reads (lockstep._peer_hero_statuses). A
 -- borrow's entry is that player's own record of the hero ({xp, no skills:
 -- a locked hero has none bought}); the entry it replaced comes back at the
 -- next start unless something wrote that player's entry since.
@@ -782,7 +779,7 @@ local function restore_statuses(ls)
   return statuses
 end
 
--- B: the running game's last hero_xp_thresholds entry (the xp of the top
+-- The running game's last hero_xp_thresholds entry (the xp of the top
 -- level; all/script_utils.lua:740, level_utils.lua:462), or 0 without one.
 -- A higher xp fields no stronger hero, so a peer's claimed record is capped
 -- here.
@@ -815,7 +812,7 @@ local function put_borrow_statuses(ls, borrowed, local_pid)
   end
 end
 
--- TASK-508: t is a ported (KRF or KRO) hero and a KR1 stage runs
+-- t is a ported (KRF or KRO) hero and a KR1 stage runs
 -- (xhero.fresh_start). KR1's own heroes never are: they reset each level.
 local function ported_in_kr1(t)
   local ok, xh = pcall(require, "mod.coop.xhero")
@@ -824,7 +821,7 @@ local function ported_in_kr1(t)
   return ok2 and yes == true
 end
 
--- TASK-508, host: player pid's status (the spawn's record, xhero.start_status)
+-- Host: player pid's status (the spawn's record, xhero.start_status)
 -- carries xp, its hero t's KR1 xp at the end of the last KR1 level this
 -- session finished, as kr1_xp (never lowered). A player with no status gets
 -- one with no record and no skills, as its spawn has without it (`made`,
@@ -839,7 +836,7 @@ local function put_carry(statuses, pid, t, xp)
   if xp > (tonumber(st.kr1_xp) or 0) then st.kr1_xp = xp end
 end
 
--- TASK-508 (TASK-480 rule for the host too), host: its own ported pick t's
+-- Host (the same rule as a joiner's): its own ported pick t's
 -- record, as the joiner's hero_select sends it (hero_spawn own_pick_record):
 -- t's status in its home game's save (the rally save, M.save_name), else in
 -- the running map's save; {xp, skills, hero, made} (no record: xp 0, no
@@ -865,7 +862,7 @@ local function own_status(t)
     skills = rec and type(rec.skills) == "table" and rec.skills or {}, hero = t, made = true }
 end
 
--- TASK-508, host, at a start from the map (screen_map.start_level; a restart
+-- Host, at a start from the map (screen_map.start_level; a restart
 -- never runs one, so it starts where its level started): the last level end's
 -- xp becomes each hero's carry, then each ported pick in a KR1 stage gets its
 -- carry on its status (a hero_select since then may have replaced it), and
@@ -896,7 +893,7 @@ local function put_carries(ls, heroes, local_pid)
   end
 end
 
--- TASK-508: at a session end the carries go (statuses outlive the session).
+-- At a session end the carries go (statuses outlive the session).
 local function drop_carries(statuses)
   M.ported_xp, M.ported_end, M.home_xp = {}, {}, {}
   if type(statuses) ~= "table" then return end
@@ -907,7 +904,7 @@ local function drop_carries(statuses)
   end
 end
 
--- TASK-507: skills, a home send's (receive checked keys and 0..SKILL_TOP),
+-- Skills, a home send's (receive checked keys and 0..SKILL_TOP),
 -- cut to hero t's own: a skill of its template's hero.skills with a hero room
 -- cost, at most that cost list's length (the room's cap); any other dropped.
 local function home_skills(t, skills)
@@ -924,13 +921,13 @@ local function home_skills(t, skills)
   return out
 end
 
--- TASK-507, host, a Frontiers or Origins start: a joiner's hero that is its
+-- Host, a Frontiers or Origins start: a joiner's hero that is its
 -- home pick there starts from its home record (the home send's xps and
 -- skills; xp at most the top level's, and at least what a level of this
 -- session ended it with, M.home_xp), never from a status kept for another
 -- hero (its pick in an earlier leg). Not a borrow (put_borrow_statuses).
 -- `made`: it lives until the next start.
--- W14 (TASK-702 R4b_V2): KR1 too, for one of KR1's own heroes (its heroes
+-- KR1 too, for one of KR1's own heroes (its heroes
 -- keep their xp now): a KR1 start after a Frontiers or Origins leg finds
 -- no status left for the joiner (that leg's `made` one went at this start,
 -- put_carries) and a pick unchanged since sends no new hero_select.
@@ -954,7 +951,7 @@ end
 
 -- The host's start: hero_selections keyed tostring(pid) ("" for none), and
 -- this side's own line. Also puts the result into player_heroes (both sides
--- spawn from it); the current picks stay (H7).
+-- spawn from it); the current picks stay.
 function M.start_selections(ls)
   local pids = players(ls)
   local local_pid = type(ls) == "table" and ls.local_player_id or 1
@@ -965,7 +962,7 @@ function M.start_selections(ls)
     own_before = hero.get_player_hero(local_pid)
     if was_borrowed(local_pid, own_before) then own_before = nil end
   end
-  M.own_current = M.own_current or own_before   -- kept (H7): this rewrites player_heroes
+  M.own_current = M.own_current or own_before   -- kept: this rewrites player_heroes
   local heroes, notes = M.resolve(pids, local_pid)
   local borrowed, steps = M.last.borrowed, M.last.steps or {}
   M.borrow = { campaign = M.running(), heroes = borrowed }
@@ -978,7 +975,7 @@ function M.start_selections(ls)
     local t = heroes[pid] or nil
     out[tostring(pid)] = t or ""
     if type(hero) == "table" and hero.set_player_hero then hero.set_player_hero(pid, t) end
-    -- TASK-667 (design R6): which H4 step chose it, 1-5.
+    -- Which resolve step chose it, 1-5.
     parts[#parts + 1] = string.format("P%d %s%s step=%d", pid, tostring(t or "none"),
       notes[pid] and (" (" .. notes[pid] .. ")") or "", steps[pid] or 5)
     if borrowed[pid] then log.info("BORROW %s P%d (locked in own save)", borrowed[pid], pid) end
@@ -988,7 +985,7 @@ function M.start_selections(ls)
   return out
 end
 
--- TASK-667: a start's heroes as "P1 t, P2 none", pids 1..MAX_PLAYERS only.
+-- A start's heroes as "P1 t, P2 none", pids 1..MAX_PLAYERS only.
 local function selections_text(selections)
   local parts = {}
   for pid = 1, M.MAX_PLAYERS do
@@ -1004,10 +1001,10 @@ end
 function M.note_start(selections, local_pid)
   if type(selections) ~= "table" or M.noted == selections then return end
   M.noted = selections   -- the start handler and its delayed fire see one table
-  -- TASK-667: this side's own copy of the host's start line (the host logs
+  -- This side's own copy of the host's start line (the host logs
   -- its own, with steps, in start_selections; the start carries no step).
   local ls = lockstep_mod()
-  -- TASK-668 L667-2: once per level (on_game_start clears it): a host that
+  -- Once per level (on_game_start clears it): a host that
   -- repeats start tables cannot fill the log.
   if not (ls and ls.is_host) and not M.start_logged then
     M.start_logged = true
@@ -1021,8 +1018,8 @@ function M.note_start(selections, local_pid)
     mine = hero.get_player_hero(local_pid)
     if was_borrowed(local_pid, mine) then mine = nil end
   end
-  M.own_current = M.own_current or mine   -- kept (H7): the start rewrites player_heroes
-  -- B: the same test as the host's, on this side's own save (the slot the
+  M.own_current = M.own_current or mine   -- kept: the start rewrites player_heroes
+  -- The same test as the host's, on this side's own save (the slot the
   -- running game loaded: its rally file, or the joiner's slot in memory).
   M.borrow = { campaign = M.running(), heroes = {} }
   M.borrow_left = nil   -- the start rewrites player_heroes
@@ -1033,7 +1030,7 @@ function M.note_start(selections, local_pid)
   M.set_line(mine, is_name(t) and t or nil, M.running())
 end
 
--- B: this side's open level count in the running game (storage.load_slot:
+-- This side's open level count in the running game (storage.load_slot:
 -- also in a level, where the map is gone).
 function M.own_open()
   local storage = package.loaded["storage"]
@@ -1042,14 +1039,14 @@ function M.own_open()
   return count_levels(ok and ud or nil)
 end
 
--- B: the hero player pid borrowed this level in campaign c, or nil.
+-- The hero player pid borrowed this level in campaign c, or nil.
 function M.borrowed(pid, c)
   local b = M.borrow
   if type(b) ~= "table" or b.campaign ~= (c or M.running()) then return nil end
   return b.heroes and b.heroes[pid] or nil
 end
 
--- B: xp of t's entity in store, whole in 0..XP_MAX, or nil.
+-- Xp of t's entity in store, whole in 0..XP_MAX, or nil.
 local function hero_xp(store, t)
   local util = package.loaded["mod.util"]
   if type(util) ~= "table" or type(util.find_hero_by_template) ~= "function" then return nil end
@@ -1059,11 +1056,11 @@ local function hero_xp(store, t)
   return math.floor(v)
 end
 
--- TASK-508, host, at a KR1 level end (a win, a loss, a quit or a restart):
+-- Host, at a KR1 level end (a win, a loss, a quit or a restart):
 -- each ported hero this start fielded keeps its xp now, the latest end's,
 -- for the next start from the map in this session (put_carries), so the
 -- gains of the session's levels add up. A restart reads none of it: it
--- starts at its level's start xp (manager decision, no xp farming by
+-- starts at its level's start xp (no xp farming by
 -- restart). Not in a challenge level (the game keeps no xp there, as
 -- save_sync.record_ported).
 local function keep_carries(store)
@@ -1083,7 +1080,7 @@ local function keep_carries(store)
   end
 end
 
--- W14: hero t's KR1 xp to keep at a level end (hero_save.kept_xp: its noted
+-- Hero t's KR1 xp to keep at a level end (hero_save.kept_xp: its noted
 -- start's record plus the xp earned), or nil without hero_save.
 local function kr1_kept(store, t, xp)
   local hs = package.loaded["mod.coop.hero_save"]
@@ -1092,12 +1089,12 @@ local function kr1_kept(store, t, xp)
   return ok and whole_in(v, 0, M.XP_MAX) and v or nil
 end
 
--- TASK-507, host, at a level end: a joiner's home status (put_home_statuses)
+-- Host, at a level end: a joiner's home status (put_home_statuses)
 -- keeps its hero's xp now, as the game keeps the host's own (game_gui.lua
 -- restart_game / go_to_map, systems.lua store_hero_xp): its restart starts
 -- there, and so does its next start in this session. Not in a challenge
 -- level (the game keeps no xp there).
--- TASK-527: also a joiner's status for the hero it played this start (its
+-- Also a joiner's status for the hero it played this start (its
 -- hero_select's, M.last kept until the next start from the map: a restart
 -- runs none). Never in KR1 (its heroes reset each level; a ported one there
 -- takes keep_carries), a borrow's (below) or another hero's status.
@@ -1114,7 +1111,7 @@ local function keep_home(store, statuses)
       t = st.hero
     end
     local xp = is_name(t) and hero_xp(store, t) or nil
-    -- W14: a KR1 home status keeps its record plus the xp earned, never a
+    -- A KR1 home status keeps its record plus the xp earned, never a
     -- floor start's xp (hero_save.kept_xp, as the joiner's own save keeps).
     if xp and C == M.HOME_GAME then xp = kr1_kept(store, t, xp) end
     if xp and xp > (tonumber(st.xp) or 0) then
@@ -1130,16 +1127,16 @@ local function keep_home(store, statuses)
   end
 end
 
--- B, host, at a win, a loss, a quit or a restart (save_sync's game-victory /
+-- Host, at a win, a loss, a quit or a restart (save_sync's game-victory /
 -- defeat / quit / restart signals, once per store): each borrow's xp now is
 -- kept for its next start in this session (a restart's too). The host's own
--- borrow goes into its own save through hero_save (TASK-477 L1, the one
--- writer: a borrow is never the room hero), never another player's (S5k).
+-- borrow goes into its own save through hero_save (the one
+-- writer: a borrow is never the room hero), never another player's.
 function M.on_level_end(store)
   local ls = lockstep_mod()
   if not (ls and ls.is_host) or type(store) ~= "table" or M.borrow_ended[store] then return end
   M.borrow_ended[store] = true
-  if M.refused_claims > 0 then   -- TASK-667: one total line per level
+  if M.refused_claims > 0 then   -- one total line per level
     log.info("Hero claims kept as home picks: %d (no rows here for their game)",
       M.refused_claims)
     M.refused_claims = 0
@@ -1166,14 +1163,12 @@ end
 
 function M.on_game_start(store)
   if type(store) == "table" then M.borrow_ended[store] = nil end
-  M.start_logged = nil   -- TASK-668: the next start's joiner line
+  M.start_logged = nil   -- the next start's joiner line
 end
 
---------------------------------------------------------------------------------
 -- The 4 s line
---------------------------------------------------------------------------------
 
--- The game's own name for hero t (r3, WARDEN-295 2), as the hero room's
+-- The game's own name for hero t, as the hero room's
 -- HeroNameLabel builds it: _(UPPER(info.i18n_key or name) .. "_NAME")
 -- (all-desktop/screen_map.lua:4698-4700, i18n_key :149). nil when this
 -- game's strings lack it (_ returns the key, all/i18n.lua:38-51): never a
@@ -1199,8 +1194,8 @@ end
 -- line.
 function M.line_text(mine, got, c)
   local place = M.NAMES[c] or tostring(c)
-  -- TASK-428 r3: in a One Kingdom, every player hears what they got
-  -- (fuse.md 4c); plain co-op keeps r4's lines.
+  -- In a One Kingdom, every player hears what they got;
+  -- plain co-op keeps the stayed-home lines.
   local rally = rally_session()
   if not got then
     if rally then return "No free hero yet." end
@@ -1259,7 +1254,7 @@ function M.frame()
       -- The session ended: a peer's records go, the next session sends again.
       M.connected, M.sent = nil, nil
       M.current, M.home = {}, {}
-      -- B: the borrows stay in player_heroes past the end (was_borrowed).
+      -- Borrows stay in player_heroes past the end (was_borrowed).
       local b = M.borrow
       if type(b) == "table" and type(b.heroes) == "table" and next(b.heroes) then
         M.borrow_left = b.heroes

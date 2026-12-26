@@ -1,33 +1,23 @@
--- ui/rebal_banner.lua: the Rebalanced start notice and the star stamp (TASK-712, plan 1)
+-- ui/rebal_banner.lua: the Rebalanced start notice and the star stamp.
 --
--- docs/design/multiplayer-2p-to-6p-rebalance-plan.md section 1: at level
--- start, One Kingdom Rebalanced shows
+-- At level start, One Kingdom Rebalanced shows
 --   host:   LEVEL 5 - VETERAN - REBALANCED 2P
 --   client: JOINING LEVEL 5 - VETERAN - REBALANCED 2P (host's setting)
 -- and Classic Co-op shows no tag. Stars and records earned under Rebalanced
 -- carry the stamp "Rebalanced" (stamp_label) and never overwrite Classic.
 --
--- Look: the game's own HUD notice (HudCountersView:show_bonus, all-desktop/
--- game_gui.lua): a GGShaderLabel in the heading font "h" (ObelixPro, data/
--- font_subst.lua) with p_outline + p_glow, so it reads over any battlefield
--- without a box. Text is the game's heading gold (252,219,139), outline dark
--- wood brown (#FCDB8B on #3A2410 = 10.9:1). It fades in, holds, fades out
--- after SHOW_S seconds and never takes a click (propagate_on_down/up/click).
+-- Styled like HudCountersView:show_bonus: an outlined, glowing GGShaderLabel
+-- that reads over any battlefield without a box. It fades in, holds, fades
+-- out after SHOW_S seconds and never takes a click.
 --
--- It is a child of game_gui.layer_gui_hud (sw x sh, GUI ref height 768), so
--- the game's KWindow draws and updates it: no present hook, no push/pop here.
--- game_gui:destroy() takes it away at level exit or restart; a new level's
--- layer builds a new label. It hides on hump.signal game-victory/defeat.
--- Placement: top centre at 0.24 sh (GUI y 164..204, 156..212 with the shader
--- margin). Clear of: the achievement banner (layer_gui_game, bottom ~100),
--- the split-gold plate for 2P-6P (top_gold_bar, bottom ~47 GUI) and its
--- donate popover (gold_donate, bottom ~148 GUI: -22 + 0.9 * 768/1080 * 265),
--- the top-right pause/encyclopedia buttons (y < ~80), and the 0.3 sh co-op
--- line (230). Vertical clearance holds at every width because the HUD scales
--- by height. The label box is 0.8 sw wide; fit_lines 1 shrinks the font for
--- the long client line at 4:3.
+-- As a child of game_gui.layer_gui_hud the game's KWindow draws it (no
+-- push/pop here) and game_gui:destroy() removes it at level exit or restart.
+-- It hides on hump.signal game-victory/defeat. At 0.24 sh it clears the
+-- achievement banner, the split-gold plate and its donate popover (bottom
+-- ~148 GUI), the top-right buttons and the 0.3 sh co-op line at every width,
+-- because the HUD scales by height.
 --
--- Wiring (software engineer, not in this file): at level start call
+-- At level start call
 -- M.show({ ruleset = "okr"|"rebal"|"classic", level = n, difficulty = d,
 --          players = N, is_host = bool }). "okr" (the facade/sync name) and
 -- "rebal" both mean One Kingdom Rebalanced; "classic" shows nothing.
@@ -42,7 +32,7 @@ M.FADE_IN_S = 0.25
 M.FADE_OUT_S = 0.6
 M.MAX_PLAYERS = 6
 
--- KR1 difficulty names (constants.lua DIFFICULTY_EASY..IMPOSSIBLE = 1..4).
+-- KR1 difficulty names (DIFFICULTY_EASY..IMPOSSIBLE = 1..4).
 M.DIFF_NAMES = { "CASUAL", "NORMAL", "VETERAN", "IMPOSSIBLE" }
 
 local HOST_FMT = "LEVEL %d - %s - REBALANCED %dP"

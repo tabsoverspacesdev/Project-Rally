@@ -1,4 +1,4 @@
-// Applying a downloaded update (release/docs/updates.md section 5).
+// Applying a downloaded update.
 //
 //   1. The old launcher has a zip whose SHA256SUMS.txt is signed and whose hash matches
 //      (Updater.Download). Stage() unpacks it into <install>\.update-X.Y.Z\ with a bounded
@@ -164,7 +164,7 @@ namespace CoopLauncher
 
         // Unpacks the checked zip into <install>\.update-<ver>\ and checks every file against its
         // manifest. zipSha is the hash Download checked against the signed list, held in memory:
-        // the zip is hashed again through the same open stream it is read from (S176-6).
+        // the zip is hashed again through the same open stream it is read from.
         // Returns the staged exe, and its hash from the checked manifest for StartApplier.
         // On any problem the staging folder is removed.
         public static string Stage(string zipPath, string zipSha, string ver, string install, string current, out string exeSha)
@@ -387,7 +387,7 @@ namespace CoopLauncher
             }
             catch (Exception ex)
             {
-                // A refusal (nothing changed) or a move that failed part way (S176-4).
+                // A refusal (nothing changed) or a move that failed part way.
                 Log.Info("update to " + to + " stopped: " + ex.Message);
                 string result = HasJournal(install) ? UndoAfterFailure(install) : "refused";
                 RestartOld(host, oldExe, to);
@@ -662,7 +662,7 @@ namespace CoopLauncher
         // On a plain start: what the last update left. "busy" (an update is running now),
         // "rolled back" (a stale journal was undone; the caller restarts the old launcher)
         // or "ok". Leftover update folders are removed.
-        // A stamp from the future (a wrong clock, or a crafted file) counts as stale (S176-5).
+        // A stamp from the future (a wrong clock, or a crafted file) counts as stale.
         static bool Fresh(DateTime stamp, DateTime now)
         {
             var age = now - stamp;

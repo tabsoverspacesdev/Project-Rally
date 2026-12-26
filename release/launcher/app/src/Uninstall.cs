@@ -1,10 +1,10 @@
-// The launcher's own uninstall (TASK-315 c, the owner's yes in STATUS): it deletes
+// The launcher's own uninstall: it deletes
 // %LOCALAPPDATA%\CoopModLauncher and setup's two shortcuts (Start menu and desktop), the
 // shortcuts only when they still start our exe. Nothing else, ever:
 //   - the folder must be exactly <LocalAppData>\CoopModLauncher by name and path, not a link,
 //     and the launcher running must be that copy (resolved identity); never when elevated;
 //   - each folder is checked again, by resolved path, right before it is walked, and the root
-//     once more right before the cmd finish starts (S315U-2);
+//     once more right before the cmd finish starts;
 //   - the tree is walked without following links: a link inside it is deleted as a link, and
 //     its target is never touched; every path is checked to be inside the folder;
 //   - a shortcut goes only when it is exactly <folder>\Rally.lnk in the Programs or Desktop
@@ -43,7 +43,7 @@ namespace CoopLauncher
         }
 
         // What the Uninstall button deletes: the launcher's folder and setup's two shortcuts. The
-        // button (Program.RunUninstall) and the rig's test-build flag (TASK-423) both delete
+        // button (Program.RunUninstall) and the rig's test-build flag both delete
         // through Installed with PlayerScope, so neither can delete more than the other.
         public sealed class Scope
         {
@@ -85,13 +85,13 @@ namespace CoopLauncher
                 return "Only " + want + " can be uninstalled.";
             if (!Directory.Exists(root)) return "The launcher's folder isn't there.";
             if (SelfUpdate.IsReparse(root)) return "The launcher's folder is a link; nothing was deleted.";
-            // The guard that matters (S315U-3): the running launcher sits in this very folder.
+            // The guard that matters: the running launcher sits in this very folder.
             if (runningDir == null || !Same(AddonImport.Resolved(runningDir), AddonImport.Resolved(root)))
                 return "Only the installed launcher can uninstall itself. This one runs from another folder.";
             return null;
         }
 
-        // S315U-2: an elevated launcher must not delete: a same-user junction swap could then
+        // An elevated launcher must not delete: a same-user junction swap could then
         // aim an admin delete anywhere.
         public static bool IsElevated()
         {
@@ -99,7 +99,7 @@ namespace CoopLauncher
                 return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
         }
 
-        // What to delete by hand when the launcher can't do it (S315U-8: an admin account with
+        // What to delete by hand when the launcher can't do it (an admin account with
         // UAC off can never run it unelevated).
         public static string ByHand(string root, IEnumerable<string> shortcuts)
         {
@@ -109,7 +109,7 @@ namespace CoopLauncher
         public const int DeclineLimit = 3, DeclineWaitSeconds = 10;
 
         // Why the confirm dialog must not open now, or null. Checked before the yes, in the
-        // window (S315U-6, S315U-8, S315U-9): never while an update or a co-op change runs,
+        // window: never while an update or a co-op change runs,
         // never elevated, and a page can't reopen it right after a No, or after DeclineLimit Nos.
         public static string AskProblem(bool elevated, bool busy, int declines, DateTime lastNo, DateTime now, string byHand)
         {
@@ -120,7 +120,7 @@ namespace CoopLauncher
             return null;
         }
 
-        // After the yes (WARDEN-195): only the busy check, with AskProblem's text; Nos don't count.
+        // After the yes: only the busy check, with AskProblem's text; Nos don't count.
         public static string YesProblem(bool busy)
         {
             return busy ? AskProblem(false, true, 0, DateTime.MinValue, DateTime.UtcNow, "") : null;
@@ -138,7 +138,7 @@ namespace CoopLauncher
         {
             if (!expected.Any(e => Same(Full(e), Full(lnk)))) return false;
             if (!Same(Path.GetFileName(lnk), AppInfo.DisplayName + ".lnk")) return false;
-            // No link checks here (WARDEN-192): deleting a link never touches its target, and a
+            // No link checks here: deleting a link never touches its target, and a
             // synced Desktop can be one. The target being our exe is what decides.
             if (!File.Exists(lnk)) return false;
             string target;
@@ -154,7 +154,7 @@ namespace CoopLauncher
         // anything below the top level is still in use (the WebView2 cache is released a moment
         // after the window closes); the top-level exe and DLLs stay in use until exit.
         // Throws before anything is deleted. Once deleting has begun, a stop is returned in
-        // Result.Stopped with what was removed so far (S315U-5). elevated and beforeWalk are for
+        // Result.Stopped with what was removed so far. elevated and beforeWalk are for
         // tests: beforeWalk runs between a folder's check and the walk into it.
         public static Result Run(string root, string localAppData, string runningDir, string[] shortcuts, string exe,
             Func<string, string> targetOf, int attempts = 20, int waitMs = 500, Func<bool> elevated = null, Action<string> beforeWalk = null)
@@ -200,7 +200,7 @@ namespace CoopLauncher
 
         static void DeleteTree(string root, string dir, Result r, Action<string> beforeWalk)
         {
-            // S315U-2: the folder is checked again right before it is read, by resolved path, so
+            // The folder is checked again right before it is read, by resolved path, so
             // a folder swapped for a junction after its first check is never walked.
             if (SelfUpdate.IsReparse(dir)) throw new InvalidOperationException("A folder inside it turned into a link; stopped.");
             string rd = AddonImport.Resolved(dir);
@@ -247,7 +247,7 @@ namespace CoopLauncher
         // empty, after this process exits: each file by exact path, never a folder's contents
         // (a path that became a folder is skipped), and rd without /s. null when it can't be
         // written safely (a '%' or '"' in a path, something left below the top, or too long).
-        // S315U-1: every program by its full System32 path (never a ping.* found in the working
+        // Every program by its full System32 path (never a ping.* found in the working
         // folder), and the working folder is System32.
         static string SystemDir { get { return Environment.GetFolderPath(Environment.SpecialFolder.System); } }
 
@@ -268,7 +268,7 @@ namespace CoopLauncher
 
         // Starts the finish after exit, or returns false when it can't (the player is told
         // which folder to delete).
-        // resolvedRoot: the folder is checked once more right before cmd starts (S315U-2).
+        // resolvedRoot: the folder is checked once more right before cmd starts.
         public static bool StartFinish(string root, IList<string> left, string resolvedRoot)
         {
             string line = FinishCommand(root, left);

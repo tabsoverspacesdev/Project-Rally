@@ -9,39 +9,25 @@
 --
 -- Keyboard shortcuts (after starting):
 --   M   - Open Steam multiplayer lobby
---   F4  - Unlock all levels (for testing)
---   F5  - Toggle multiplayer overlay
---   F6  - Save command log
---   F7  - Send test ping
---   F11 - Call wave (synced)
---   F12 - Toggle pause (synced)
 --   R   - Signal ready to start (synced)
---
--- Steam P2P Multiplayer:
---   - Host a game and friends can join via Steam overlay (Shift+Tab > Join Game)
---   - Or share your Steam ID for manual connection
---   - No external relay server needed!
 
 local M = {}
 
-M.version = "dev"   -- set from mod/version.lua below (TASK-258), after the loader guard
-M.name = "Rally"   -- the owner's pick (TASK-203); the project is Project Rally
+M.version = "dev"   -- set from mod/version.lua below, after the loader guard
+M.name = "Rally"
 
 -- Logger (loaded early, before sub-modules)
 local log
 local log_real = false   -- false while log is unset or the no-op stand-in
 
 --------------------------------------------------------------------------------
--- Loader guard (TASK-259). The game sets its identity without the append flag
--- (tools/game_src/main.lua:272), so a file in its save folder can come before
--- the exe's own. Every mod.* module must resolve, by
--- love.filesystem.getRealDirectory (as all/main_utils.lua:413 uses it), to
--- the same place main.lua does: the exe. Anything else is refused, with one
--- info line naming the mod path (never the folder: info lines go to the peer).
--- A mod/x.dll anywhere (love's C loader skips the exe, so any is foreign), a
--- name the plain Lua or C search paths (the game folder) would find, and a
--- name found nowhere (fail closed, S259-1) are refused too. This guard sits
--- ahead of love's loader; it loads nothing itself.
+-- Loader guard. The game sets its identity without the append flag, so a file
+-- in its save folder can come before the exe's own. Every mod.* module must
+-- resolve (love.filesystem.getRealDirectory) to the exe, like main.lua does.
+-- Anything else is refused with one info line naming the mod path (never the
+-- folder: info lines go to the peer). A mod/x.dll anywhere, a name the plain
+-- Lua or C search paths would find, and a name found nowhere (fail closed)
+-- are refused too. The guard loads nothing itself.
 --------------------------------------------------------------------------------
 
 M._loader_refused = {}      -- mod path -> true once refused (one line each)
@@ -114,7 +100,7 @@ local function make_loader_guard(fs)
         if found then return refuse_module(base, "a file on the Lua search path") end
       end
     end
-    -- Not in the exe at all (S259-1): fail closed, so no later loader looks
+    -- Not in the exe at all: fail closed, so no later loader looks
     -- elsewhere. A normal run has such names (optional modules), so no line.
     return function() error("loader guard: " .. name .. " is not in the exe", 0) end
   end
@@ -137,16 +123,15 @@ if not log then
   log = { info = function() end, error = function() end, debug = function() end }
 end
 
--- A lobby id for a log line: its last 4 digits (TASK-309, util.short_sid).
+-- A lobby id for a log line: its last 4 digits.
 local function short_sid(v)
   local ok, s = pcall(function() return require("mod.util").short_sid(v) end)
   return ok and s or "?"
 end
 
--- The build's v from the installer-written mod/version.lua (TASK-258), checked by
--- version_check.pick; "dev" without one. Not version_check.fields(): that caches
--- once per process, and at boot neither the save folder (its shadow scan; the
--- game sets its identity in love.load) nor the autotest's test overrides are set.
+-- The build's version from the installer-written mod/version.lua; "dev" without
+-- one. Not version_check.fields(): that caches once per process, and at boot
+-- neither the save folder nor the autotest's test overrides are set yet.
 local function pinned_version()
   local v = "dev"
   pcall(function()
@@ -266,21 +251,21 @@ function M:setup_diagnostics()
   end)
 
   local role = cfg and cfg.role
-  -- TASK-323 (S323-1): a config that can't be read may hide an autotest
-  -- launch, so it keeps the settings dialog too (below).
+  -- A config that can't be read may hide an autotest launch, so it keeps the
+  -- settings dialog too (below).
   local requested = cfg ~= nil or not cfg_ok
-  self._autotest_requested = requested  -- W24C-02: cursor lock stays off
+  self._autotest_requested = requested  -- cursor lock stays off
   if cfg and not (role == "host" or role == "client" or role == "solo") then
     log.error("Autotest disabled: %s", tostring(cfg.error))
     cfg = nil
     -- An autotest launch with a bad role (rig.py passes --game-arg after its
     -- own --mp-autotest, and the last one wins) has no save redirect:
-    -- quit before anyone can press Play (T58-7).
+    -- quit before anyone can press Play.
     pcall(function() love.event.quit() end)
   end
 
   if cfg then
-    -- TASK-394a: --mp-log-tag's "_<tag>" goes after the role in the names.
+    -- --mp-log-tag's "_<tag>" goes after the role in the names.
     pcall(function()
       require("mod.logger").set_role(cfg.role .. (cfg.file_tag or ""), cfg.game_dir)
     end)
@@ -306,7 +291,7 @@ function M:setup_diagnostics()
     local started, start_err = pcall(function()
       local runner = require("mod.autotest.runner")
       if crash then crash.on_crash = runner.on_crash end
-      -- TASK-323: before love.load, where director:init writes global.lua.
+      -- Before love.load, where director:init writes global.lua.
       if type(runner.set_save_names) == "function" then
         names_set = runner.set_save_names(cfg) == true
       end
@@ -315,24 +300,19 @@ function M:setup_diagnostics()
     end)
     if not started then
       log.error("Autotest start failed: %s", tostring(start_err))
-      -- No runner, no redirect: quit, as for a bad role above (T58-7).
+      -- No runner, no redirect: quit, as for a bad role above.
       pcall(function() love.event.quit() end)
     end
   end
-  -- TASK-323: an autotest launch whose save names are not set by now keeps
-  -- the settings dialog (the stub's wrap reads this flag), so director:init
-  -- waits for the first-frame redirect or the quit above.
+  -- An autotest launch whose save names are not set by now keeps the
+  -- settings dialog, so director:init waits for the redirect or the quit.
   if requested and not names_set then
     pcall(function() require("main_utils")._mp_keep_settings_dialog = true end)
   end
 end
 
--- Players' addons (TASK-259 step 2, mod/coop/addons.lua): wraps
--- love.filesystem.mount and love.load, so it has to run before love.load. An
--- autotest run loads addons only from its --mp-addons-root folder.
--- TASK-710: the local ruleset, once, in every game (start_xgame's
--- fuse.configure runs in KR1 only): an autotest cfg.ruleset counts here.
--- classic_rules.boot never throws; a second boot does nothing.
+-- The local ruleset, once, in every game (start_xgame's fuse.configure runs
+-- in KR1 only). classic_rules.boot never throws; a second boot does nothing.
 function M:start_ruleset()
   local ok, err = pcall(function()
     local cfg = self.autotest and self.autotest.cfg or nil
@@ -341,10 +321,9 @@ function M:start_ruleset()
   if not ok then log.error("Ruleset not read: %s", tostring(err)) end
 end
 
--- TASK-710 G9: true when the session is Classic Co-op. W15k-18 S18K-4: true
--- too when the ruleset can't be read (fails closed: a Rules addon runs only
--- in a session fuse says is okr). Asks fuse.is_classic itself, as
--- classic_rules.active reads an error as okr. Never throws.
+-- True when the session is Classic Co-op, or when the ruleset can't be read
+-- (fails closed). Asks fuse.is_classic itself, as classic_rules.active reads
+-- an error as okr. Never throws.
 local function classic_on()
   local ok, fuse = pcall(require, "mod.coop.fuse")
   if not ok or type(fuse) ~= "table" or type(fuse.is_classic) ~= "function" then return true end
@@ -352,14 +331,11 @@ local function classic_on()
   return not (aok and on == false)
 end
 
--- TASK-710 G9: in Classic Co-op every Rules addon scan finds is refused, so
--- mount_all mounts, runs and lists none (its a field stays ""). Look addons
--- are kept. The original stays on the addons module, wrapped once.
--- W15k-18 S18K-4: the ruleset can turn Classic after the scan (a joiner
--- adopts the host's). Then run_all runs no addon.lua, and call_all first
--- turns every Rules addon's callbacks off for the session. Kinds and the a
--- field stay as they are: an addon that ran is still named in a, so the
--- handshake's a compare (version_check.check) still refuses it.
+-- In Classic Co-op every Rules addon the scan finds is refused; Look addons
+-- are kept. The ruleset can turn Classic after the scan (a joiner adopts the
+-- host's): then run_all runs no addon.lua and call_all turns every Rules
+-- addon's callbacks off. An addon that ran stays named in the handshake's
+-- "a" field, so version_check still refuses it.
 local function gate_rules_addons(addons)
   if type(addons) ~= "table" or type(addons.scan) ~= "function" then return end
   if addons._mp_original_scan then return end
@@ -424,45 +400,27 @@ function M:start_addons()
   if not ok then log.error("Addons not started: %s", tostring(err)) end
 end
 
--- The loader's engine is up once director:init has set director.params
--- (all/director.lua:80, after S:init at :55). The boot stub skips the
--- settings dialog (TASK-323), so love.load ends with it set
--- (tools/game_src/main.lua:363-367). A boot that shows the dialog
--- (text-patch mode) runs director:init only from its Play (:242-252).
+-- The engine is up once director:init has set director.params. A boot that
+-- shows the settings dialog runs director:init only from its Play button.
 local function director_ready()
   local d = package.loaded["director"]
   return type(d) == "table" and type(d.params) == "table"
 end
 
 local XGAME_HOME = "kr2"   -- the campaign xgame_loader brings in (its M.GAME)
-local XGAME_ORIGINS = "kr3"  -- Origins in fuse.lua's set (TASK-430)
+local XGAME_ORIGINS = "kr3"  -- Origins in fuse.lua's set
 
--- Cross-game content, KR1 only (TASK-290/291c, mod/content/): the only place
--- that loads mod/content/xgame_loader.lua; KRF and KRO never load it.
---   now (before love.load): require the loader. Until install() runs,
---     version_check.fields() gives x = not-ready and caches nothing
---     (S291b-1), so a hello sent before then is refused as "bad".
---   when the game's love.load returns (the wrap below, outside the addons'
---     one): Frontiers mounts read-only at krf/.
---   install(): once, in its own pcall, mounted or not (S291b-2: a loader
---     loaded but never installed refuses every join), on the first of these
---     where director_ready(): the end of love.load (-level / -screen), else
---     before or after the game's love.update of a frame (one wrap, kept on
---     love; Play may run director:init from an event or from the update).
---     That is the frame Play is pressed or the next, before that frame's
---     present: Steam services and so the lobby's auto-join start only in
---     director:init, and the lobby key needs the co-op slot screen.
--- Without a love.load to wrap the loader is never loaded: x stays "".
--- TASK-396 (fuse.md 5b C1): only in a One Kingdom whose set holds
--- Frontiers (mod/coop/fuse.lua); a vanilla session never loads the loader,
--- so no crossbow, no buff list additions, no ported heroes and x = "".
--- TASK-616: or whose set holds Origins (no krf mount then; the loader
--- carries the KR1 and Origins towers into each other's levels).
--- TASK-385: without --mp-fuse the launcher's request (mod/coop/fuse_boot.lua)
--- may start a One Kingdom. It is read when love.load sets the save folder,
--- so that session requires the loader there and mounts on the first frame
--- (start_fuse_request); a start without a valid request stays as above
--- (its "Frontiers content off" line is logged at start, as before).
+-- Cross-game content, KR1 only: the only place that loads xgame_loader.lua.
+--   before love.load: require the loader. Until install() runs,
+--     version_check.fields() gives x = not-ready, so an early hello is refused.
+--   after love.load: Frontiers mounts read-only at krf/.
+--   install(): once, mounted or not (a loader never installed refuses every
+--     join), on the first point where director_ready(): the end of love.load,
+--     else around a later love.update. Steam services and the lobby's
+--     auto-join start only in director:init.
+-- Only a One Kingdom whose set holds Frontiers or Origins loads the loader;
+-- a vanilla session never does, so x = "". Without --mp-fuse the launcher's
+-- request (fuse_boot) may start a One Kingdom from inside love.load.
 
 -- Fixed texts: a require error lists the search path (the game folder).
 local function require_loader()
@@ -473,22 +431,18 @@ local function require_loader()
 end
 
 -- After love.load: the Frontiers mount, then the loader's install once
--- director_ready(): at once, else before or after the game's love.update of
--- a later frame (one wrap, kept on love). boot (TASK-385, or nil): its
--- stage_mounts after the mount, its finish(loader) after the install.
--- origins (TASK-430, only without boot): an --mp-fuse set with Origins
--- mounts it here, where stage_mounts would (the Frontiers map's edge reads it).
--- krf (TASK-616): the set holds Frontiers. Without it krf/ is never mounted
--- (a Frontiers exe on disk but not in the session stays out); the loader
--- still installs for the other games' towers.
+-- director_ready(). boot (or nil): its stage_mounts after the mount, its
+-- finish(loader) after the install. origins (only without boot): mount
+-- Origins here, where stage_mounts would. krf: the set holds Frontiers;
+-- without it krf/ is never mounted, but the loader still installs for the
+-- other games' towers.
 local function mount_and_install(loader, boot, origins, krf)
   local installed = false
   local function install_once()
     if installed then return end
     installed = true
     if loader and not pcall(loader.install) then log.error("Frontiers loader install failed") end
-    -- TASK-360b: the ported heroes' sets go to the installed loader, once
-    -- (a set that can't load is left out with its own line).
+    -- The ported heroes' sets go to the installed loader, once.
     if loader and not pcall(function() require("mod.content.xgame_heroes").install() end) then
       log.error("Ported heroes not added (xgame_heroes failed)")
     end
@@ -515,12 +469,9 @@ local function mount_and_install(loader, boot, origins, krf)
   end
 end
 
--- TASK-385: called by fuse_boot inside love.load, right after a valid
--- request set the session. With Frontiers the loader is required now; the
--- first frame (one wrap, kept on love) mounts and installs as above.
--- TASK-616: with Origins and no Frontiers too (the towers of KR1 and Origins
--- go into each other's levels), with no krf mount. A set with neither runs
--- the stages there with no loader.
+-- Called by fuse_boot inside love.load, right after a valid request set the
+-- session. With Frontiers or Origins the loader is required now; the first
+-- frame mounts and installs as above. A set with neither runs no loader.
 local function start_fuse_request(boot, fuse)
   if type(love) ~= "table" or type(love.update) ~= "function" then
     error("no love.update to wrap")
@@ -562,8 +513,8 @@ function M:start_xgame()
       boot.install(function() start_fuse_request(boot, fuse) end)
     end
   end
-  -- TASK-616: a set with Origins and no Frontiers starts the loader too,
-  -- for the towers of KR1 and Origins (Frontiers content itself stays off).
+  -- A set with Origins and no Frontiers starts the loader too, for the
+  -- towers of KR1 and Origins (Frontiers content itself stays off).
   local with_krf = fuse.campaign_joined(XGAME_HOME)
   if not with_krf then
     log.info("Frontiers content off (not a One Kingdom session with Frontiers)")
@@ -582,7 +533,7 @@ function M:start_xgame()
   end
 end
 
--- Cross-game hop (TASK-288, mod/coop/hop.lua): wraps
+-- Cross-game hop: wraps
 -- love.filesystem.setIdentity, so it has to run before love.load; the
 -- tickets of the other games are read as soon as this game's save folder
 -- is set.
@@ -592,7 +543,7 @@ function M:start_hop()
   if not ok then log.error("Hop not started (hop failed to load)") end
 end
 
--- W24C-02 "Lock cursor to window" (mod/coop/cursor_lock.lua): wraps
+-- "Lock cursor to window": wraps
 -- love.filesystem.setIdentity like the hop, so it runs before love.load.
 -- Any autotest launch (a runner or a requested config) keeps it off.
 function M:start_cursor_lock()
@@ -604,7 +555,7 @@ function M:start_cursor_lock()
   if not ok then log.error("Cursor lock not started (cursor_lock failed to load)") end
 end
 
--- The launcher's invite ticket (TASK-319 step 3, mod/coop/invite.lua): wraps
+-- The launcher's invite ticket: wraps
 -- love.filesystem.setIdentity like the hop, so it also runs before love.load.
 -- An autotest run only logs the ticket (its runner drives slots and lobby).
 -- Its frame hook also runs mod/coop/presence.lua: rich presence published
@@ -880,8 +831,7 @@ function M:handle_key(key)
       rawset(_G, "_mp_last_ping_frame", rawget(_G, "_mp_frame") or 0)
     end
     return true
-  -- W33C-02: the old dev F3-F12 keys (demo, unlock, overlay, log, ping,
-  -- connect, disconnect, wave, pause) are gone; F12 is Steam's screenshot.
+  -- No dev F-keys: F12 is Steam's screenshot.
   elseif key == "r" then
     -- Signal ready to start (both players must press to begin)
     if self.lockstep and self.lockstep.lobby_ready then

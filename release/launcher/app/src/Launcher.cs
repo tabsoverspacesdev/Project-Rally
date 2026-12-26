@@ -27,19 +27,17 @@ namespace CoopLauncher
         Dictionary<string, FoundGame> _games = new Dictionary<string, FoundGame>();
         readonly Dictionary<string, GameArt> _art = new Dictionary<string, GameArt>();
         readonly Dictionary<string, string> _artError = new Dictionary<string, string>();
-        // TASK-646: the world fill (WorldCache.cs), checked or built once per start, off the UI thread.
+        // The world fill (WorldCache.cs), checked or built once per start, off the UI thread.
         int _worldStarted;
-        // TASK-648/671: the check or build's state, Home's verified copy and gen (WorldView).
+        // The check or build's state, Home's verified copy and gen (WorldView).
         readonly WorldView _world = new WorldView();
-        // TASK-671: the first scan waits at most this long for the start's check (review note 4).
+        // The first scan waits at most this long for the start's check.
         const int WorldDecideMs = 3000;
-        // TASK-683: the page's first scan (Home) waits for the world itself: the check at most
+        // The page's first scan (Home) waits for the world itself: the check at most
         // WorldDecideMs after the world work began, a real build at most WorldBuildWaitMs; past
-        // it Home shows board 41 and the world swaps in when the build ends. The one build limit:
-        // TASK-683 lands after TASK-682 (the faster build, target 4 s) in the same landing window;
-        // if 682's measured build on the owner's PC is over 8 s, this value is revisited first.
+        // it Home shows board 41 and the world swaps in when the build ends.
         const int WorldBuildWaitMs = 10000;
-        // TASK-683: the early scan (Program, before the window) and the page's scan: the early
+        // The early scan (Program, before the window) and the page's scan: the early
         // scan's games used once, the wait with _sync free (PageScanGate, WorldHome.cs).
         bool _scanned;
         readonly PageScanGate _pageScan = new PageScanGate();
@@ -60,11 +58,11 @@ namespace CoopLauncher
             _updater = new Updater(UpdateFeed.FromBuild(), AppInfo.Version, AppInfo.DataDir, Updater.KeyFromBuild());
             _updater.Enabled = _cfg.checkUpdates;
             _updater.Hint(UpdateHint.Take(UpdateHint.SaveFolders()));
-            // TASK-379: the Friends panel and its Steam helper exist only in a FRIENDS build
+            // The Friends panel and its Steam helper exist only in a FRIENDS build
             // (build.ps1 $ShipFriends). Without it nothing here asks Steam for friends.
 #if FRIENDS
-            // TASK-313 step 4b: the Steam friends helper. Off until the player turns it on in the
-            // Friends panel after the first-run note (R6); never in a --shot run.
+            // The Steam friends helper. Off until the player turns it on in the
+            // Friends panel after the first-run note; never in a --shot run.
             _steam = new SteamFriendsHost(() => HelperProcess.Start(Install), AnyGameActive, () => StubInstaller.PinnedBuildId(BuildInfo.PayloadPins));
             if (_cfg.steamFriends && !shot) _steam.Start();
             _friends = new FriendsPanel(_steam, () => _cfg.steamFriends, () => StubInstaller.PinnedBuildId(BuildInfo.PayloadPins),
@@ -85,7 +83,7 @@ namespace CoopLauncher
             return (bool)v;
         }
 
-        // The view number the page got with friends_status (S313P-1). JSON gives an int or a long.
+        // The view number the page got with friends_status. JSON gives an int or a long.
         static long GenArg(IDictionary<string, object> args)
         {
             object v;
@@ -95,7 +93,7 @@ namespace CoopLauncher
             throw new ArgumentException("missing gen");
         }
 
-        // The Friends panel's commands (TASK-313 4c). None waits for _sync except Invite and Join,
+        // The Friends panel's commands. None waits for _sync except Invite and Join,
         // which start KR1 as Play does.
         object FriendsCommand(string cmd, IDictionary<string, object> args)
         {
@@ -121,7 +119,7 @@ namespace CoopLauncher
                 }
                 return _friends.Status(UnixNow());
             }
-            // friends_invite, friends_join: the ticket first, then KR1 starts (R2).
+            // friends_invite, friends_join: the ticket first, then KR1 starts.
             FoundGame g;
             lock (_sync) { if (!_games.TryGetValue("kr1", out g) || !g.Usable) throw new InvalidOperationException("Kingdom Rush was not found on this PC"); }
             if (Detect.IsRunning(g)) throw new InvalidOperationException("Close Kingdom Rush first.");
@@ -147,7 +145,7 @@ namespace CoopLauncher
             return Detect.IsRunning(g);
         }
 
-        // A game the launcher started is starting or running (R6: no helper then).
+        // A game the launcher started is starting or running (no helper then).
         bool AnyGameActive()
         {
             long now = UnixNow();
@@ -187,31 +185,31 @@ namespace CoopLauncher
                 bool force = args != null && args.TryGetValue("now", out now) && now is bool && (bool)now;
                 lock (_updSync)
                 {
-                    // The mod's rally-update-hint.txt (TASK-258), at start and again on each check,
+                    // The mod's rally-update-hint.txt, at start and again on each check,
                     // so a refused join while this window stays open still counts. It only starts
                     // a check (Updater.Hint).
                     _updater.Hint(UpdateHint.Take(UpdateHint.SaveFolders()));
                     return _updater.Check(force);
                 }
             }
-            // Files only, never the network: it doesn't wait for a check in progress (S176-1).
+            // Files only, never the network: it doesn't wait for a check in progress.
             if (cmd == "changelog") return ChangelogInfo();
             // One Kingdom progress: the volatile nonce and one small file, so the 250 ms poll never
-            // waits on Scan or Play, and a slow file can't hold them up (S384-1).
+            // waits on Scan or Play, and a slow file can't hold them up.
             if (cmd == "fuse_progress") return FuseProgress();
-            // TASK-646: the world fill build's progress; never _sync, so the poll never waits.
+            // The world fill build's progress; never _sync, so the poll never waits.
             if (cmd == "world_status") return WorldStatus();
-            // Home's co-op progress (TASK-554): read only, numbers only, no argument read (B1); one
-            // read at a time with a 2 s cache (S554-1), and never _sync or Scan (S554-5).
+            // Home's co-op progress: read only, numbers only, no argument read; one
+            // read at a time with a 2 s cache, and never _sync or Scan.
             if (cmd == "progress") return _progress.Get(() => CoopProgress.Reply(GameFiles.SaveFolder(), ProgressGames()));
-            // TASK-683: the page's scan waits for the world outside _sync (the world's push takes it).
+            // The page's scan waits for the world outside _sync (the world's push takes it).
             if (cmd == "scan") return PageScan();
 #if FRIENDS
             if (cmd.StartsWith("friends_", StringComparison.Ordinal) && (cmd == "friends_status" || cmd == "friends_set" || cmd == "friends_mute" || cmd == "friends_invite" || cmd == "friends_join"))
                 return FriendsCommand(cmd, args);
 #endif
             // The addons folder is the player's own and can be large: its own lock, so a slow scan
-            // never holds up Play or any other command (S259L-3).
+            // never holds up Play or any other command.
             if (cmd == "addons_list" || cmd == "addons_open" || cmd == "addons_set" || cmd == "addons_clear_script")
             {
                 string soon = AddonsSoonRefusal(cmd, args);
@@ -290,14 +288,14 @@ namespace CoopLauncher
             {
                 ScanGames();
                 StartWorld();
-                // TASK-671: the start's check decides first (bounded), so Home's first state has
+                // The start's check decides first (bounded), so Home's first state has
                 // the world when the cache is valid. The worker never needs _sync before it signals.
                 _world.WaitDecided(WorldDecideMs);
                 return State();
             }
         }
 
-        // TASK-683: Program calls this on a worker before it makes the window, so the games are
+        // Program calls this on a worker before it makes the window, so the games are
         // found, their art read and the world check or build started while the window and the
         // page's loading screen come up. A failure here is only logged: the page's scan does it again.
         public void EarlyScan()
@@ -331,7 +329,7 @@ namespace CoopLauncher
             _scanned = true;
             _games = Detect.FindAll(_cfg.located, _expectedMainSha);
 #if RIG_SHOTS
-            // TASK-671 (f) S671F-3: here, so the early scan and every page scan pass it before Art.Load.
+            // Here, so the early scan and every page scan pass it before Art.Load.
             if (AppInfo.RigShotsGames != null) _games = AppInfo.RigShotsGames(_games);
 #endif
             _art.Clear();
@@ -381,7 +379,7 @@ namespace CoopLauncher
             _times.Mark(StartTimes.Work);
             Action<int> step = _world.Step;
 #if RIG_SHOTS
-            // TASK-683: the shot run may hold a build step (tests/RigShots.cs), after the world state moved.
+            // The shot run may hold a build step (tests/RigShots.cs), after the world state moved.
             var rigStep = AppInfo.RigShotsWorldStep;
             if (rigStep != null) { var plain = step; step = s => { plain(s); rigStep(s); }; }
 #endif
@@ -390,22 +388,24 @@ namespace CoopLauncher
                 string state, verified = null;
                 try { state = WorldCache.Ensure(WorldCache.DefaultRoot, sources, step, out verified); }
                 catch (Exception ex) { state = "failed: " + ex.GetType().Name; Log.Info("world: build failed (" + ex.GetType().Name + ")"); }
-                // TASK-648: only after this start's check passed, the verified copy for Home, of the
-                // key that check verified (TASK-671, S648-1), tried again while another launcher is busy.
+                // Only after this start's check passed, the verified copy for Home, of the
+                // key that check verified, tried again while another launcher is busy.
+                // A 2-of-3 set builds the game's tiles, but Home's background stays all three (WorldView.Info).
+                bool allThree = sources.Count == WorldRecipe.Games.Length;
                 string bgKey = null;
-                if (state == "ok" || state == "built")
+                if ((state == "ok" || state == "built") && allThree)
                 {
                     try { bgKey = WorldHome.PublishRetry(WorldCache.DefaultRoot, AppInfo.ArtDir, verified, WorldHome.BusyTries, WorldHome.BusyDelayMs); }
                     catch (Exception ex) { Log.Info("world: home background not served (" + ex.GetType().Name + ")"); }
                 }
-                // TASK-668 S648-3: fewer than all three games (Ensure has removed world\current):
-                // Home's old copy goes too (WorldHome.Withdraw logs its own result and never throws).
-                else if (state == "not all games")
+                // Fewer than all three games: Home's old copy goes (Ensure removed
+                // world\current unless it was a One Kingdom set; WorldHome.Withdraw never throws).
+                else if (state == "not all games" || !allThree)
                 {
                     string whyGone;
                     WorldHome.Withdraw(WorldCache.DefaultRoot, AppInfo.ArtDir, out whyGone);
                 }
-                // TASK-701: Home's whole-world map from the games on this PC (1, 2 or 3; none: its
+                // Home's whole-world map from the games on this PC (1, 2 or 3; none: its
                 // old copy goes), checked or built, then its verified pictures copied for Home.
                 HomeMap home = null;
                 string homeState, homeVerified = null;
@@ -421,14 +421,14 @@ namespace CoopLauncher
                     string whyHomeGone;
                     WorldHome.WithdrawHome(WorldCache.DefaultRoot, AppInfo.ArtDir, out whyHomeGone);
                 }
-                // A failed build or a refused copy: the last start's pictures go too (S701-2), so
+                // A failed build or a refused copy: the last start's pictures go too, so
                 // art\world never keeps a home map this start didn't verify.
                 if (home == null && homeState != "no games")
                 {
                     string whyHomeStale;
                     WorldHome.WithdrawHome(WorldCache.DefaultRoot, AppInfo.ArtDir, out whyHomeStale);
                 }
-                // TASK-710: the owned games' map clouds for the missing continents (none: they go)
+                // The owned games' map clouds for the missing continents (none: they go)
                 try { _world.Clouds(WorldClouds.Ensure(WorldCache.DefaultRoot, AppInfo.ArtDir, sources)); }
                 catch (Exception ex) { Log.Info("world: clouds not served (" + ex.GetType().Name + ")"); }
                 _world.End(state, bgKey, home);
@@ -436,7 +436,7 @@ namespace CoopLauncher
             });
         }
 
-        // Home's world (TASK-648): the background URL only with all three games' art and this
+        // Home's world: the background URL only with all three games' art and this
         // start's verified copy; building only while a real build runs (WorldView).
         Dictionary<string, object> WorldInfo()
         {
@@ -447,7 +447,7 @@ namespace CoopLauncher
             }, MapBgInfo);
         }
 
-        // TASK-701: a game's own map_bg frame (its native 1920 x 1080 map) on the art host, for
+        // A game's own map_bg frame (its native 1920 x 1080 map) on the art host, for
         // Home's zoom; null without its art.
         object MapBgInfo(string g)
         {
@@ -476,6 +476,9 @@ namespace CoopLauncher
                 o["title"] = spec.Title;
                 o["coopReady"] = spec.CoopReady;
                 o["settingsFile"] = spec.SettingsDisplayPath;
+                // Has the game ever run here (its save folder exists)? Co-op hosting waits for that.
+                string save = Addons.SaveFolder(spec);
+                o["launched"] = save != null && Directory.Exists(save);
                 FoundGame g;
                 bool found = _games.TryGetValue(spec.Key, out g) && g.Usable;
                 o["installed"] = found;
@@ -493,7 +496,7 @@ namespace CoopLauncher
                     var frames = new Dictionary<string, object>();
                     foreach (var kv in art.frames)
                     {
-                        if (Art.CloudId(kv.Key)) continue;   // TASK-710: the page gets only the cut clouds
+                        if (Art.CloudId(kv.Key)) continue;   // the page gets only the cut clouds
                         var f = kv.Value;
                         frames[kv.Key] = new Dictionary<string, object>
                         {
@@ -527,9 +530,9 @@ namespace CoopLauncher
                 { "launcherVersion", AppInfo.Version }, { "order", order }, { "games", games },
                 { "installer", _mod.Info() }, { "checkUpdates", _cfg.checkUpdates }, { "selfUpdate", self },
                 { "releasePage", UpdateFeed.FromBuild() != null },
-                { "showPing", CoopOptions.ShowPingIn(Addons.SaveFolder(GameSpec.ByKey("kr1"))) },
-                { "classicCoop", CoopOptions.ClassicCoopIn(Addons.SaveFolder(GameSpec.ByKey("kr1"))) },
-                { "lockCursor", CoopOptions.LockCursorIn(Addons.SaveFolder(GameSpec.ByKey("kr1"))) },
+                { "showPing", CoopOptions.ShowPingIn(OptionFolders(_games)[0]) },
+                { "classicCoop", CoopOptions.ClassicCoopIn(OptionFolders(_games)[0]) },
+                { "lockCursor", CoopOptions.LockCursorIn(OptionFolders(_games)[0]) },
                 { "discord", DiscordLink.Valid(_cfg.discordInvite) != null },
                 { "world", WorldInfo() },
             };
@@ -632,37 +635,73 @@ namespace CoopLauncher
             return new Dictionary<string, object> { { "checkUpdates", _cfg.checkUpdates } };
         }
 
-        // The mod's own options in Kingdom Rush's save folder (TASK-300c, CoopOptions.cs). Only
-        // showPing, a bool (the game may run: the mod reads it live), or TASK-710's classicCoop, a
+        // The mod's own options in Kingdom Rush's save folder (CoopOptions.cs). Only
+        // showPing, a bool (the game may run: the mod reads it live), or classicCoop, a
         // bool (read once at the game's boot, so refused while Kingdom Rush runs). Both read back.
         object CoopOptionsSet(IDictionary<string, object> args)
         {
             object v;
-            string save = Addons.SaveFolder(GameSpec.ByKey("kr1"));
+            // Every found co-op game's save folder gets the option, so standalone Frontiers
+            // and Origins read the same Rally Settings; the first folder is read back.
+            List<string> folders = OptionFolders(_games);
+            string save = folders[0];
             if (args != null && args.TryGetValue("classicCoop", out v))
             {
                 if (!(v is bool)) throw new ArgumentException("missing classicCoop");
-                FoundGame g;
-                if (_games.TryGetValue("kr1", out g) && g.Usable && Detect.IsRunning(g)) throw new InvalidOperationException("Close the game before changing the rules.");
-                CoopOptions.Set(save, CoopOptions.ClassicCoop, (bool)v);
+                foreach (var g in _games.Values)
+                    if (g.Usable && g.Spec.CoopReady && Detect.IsRunning(g)) throw new InvalidOperationException("Close the game before changing the rules.");
+                SetOptionAll(folders, CoopOptions.ClassicCoop, (bool)v);
                 Log.Info("co-op rules " + ((bool)v ? "Classic Co-op" : "One Kingdom Rebalanced"));
             }
             else if (args != null && args.TryGetValue("lockCursor", out v))
             {
                 if (!(v is bool)) throw new ArgumentException("missing lockCursor");
-                CoopOptions.Set(save, CoopOptions.LockCursor, (bool)v);
+                SetOptionAll(folders, CoopOptions.LockCursor, (bool)v);
                 Log.Info("co-op cursor lock " + ((bool)v ? "on" : "off"));
             }
             else
             {
                 if (args == null || !args.TryGetValue("showPing", out v) || !(v is bool)) throw new ArgumentException("missing showPing");
-                CoopOptions.Set(save, CoopOptions.ShowPing, (bool)v);
+                SetOptionAll(folders, CoopOptions.ShowPing, (bool)v);
                 Log.Info("co-op ping counter " + ((bool)v ? "on" : "off"));
             }
             return new Dictionary<string, object> { { "showPing", CoopOptions.ShowPingIn(save) }, { "classicCoop", CoopOptions.ClassicCoopIn(save) }, { "lockCursor", CoopOptions.LockCursorIn(save) } };
         }
 
-        // ---------- One Kingdom (TASK-384, Fuse.cs) ----------
+        // The save folders Rally Settings go to: every usable CoopReady game found, in GameSpec
+        // order (Kingdom Rush first, so it stays the one read back). No game found: Kingdom Rush's
+        // folder, as before 0.0.2. Never empty; an entry is null only when %APPDATA% is unknown.
+        internal static List<string> OptionFolders(IDictionary<string, FoundGame> games)
+        {
+            var list = new List<string>();
+            foreach (var spec in GameSpec.All)
+            {
+                FoundGame g;
+                if (!spec.CoopReady || games == null || !games.TryGetValue(spec.Key, out g) || g == null || !g.Usable) continue;
+                string f = Addons.SaveFolder(spec);
+                if (f != null && !list.Contains(f)) list.Add(f);
+            }
+            if (list.Count == 0) list.Add(Addons.SaveFolder(GameSpec.ByKey("kr1")));
+            return list;
+        }
+
+        // Writes one option to each folder whose game has made its save folder (a game never
+        // started has none yet). None made yet: the first folder's own refusal. A link or a write
+        // failure stops at that folder with CoopOptions.Set's message.
+        internal static int SetOptionAll(List<string> folders, string key, bool value)
+        {
+            int written = 0;
+            foreach (var f in folders)
+            {
+                if (string.IsNullOrEmpty(f) || !Directory.Exists(f)) continue;
+                CoopOptions.Set(f, key, value);
+                written++;
+            }
+            if (written == 0) CoopOptions.Set(folders.Count > 0 ? folders[0] : null, key, value);
+            return written;
+        }
+
+        // ---------- One Kingdom (Fuse.cs) ----------
 
         volatile string _fuseNonce;   // the last request's n; progress with any other n is a stale run
 
@@ -673,7 +712,7 @@ namespace CoopLauncher
         {
             FoundGame kr1, g;
             _games.TryGetValue("kr1", out kr1);
-            bool krf = _games.TryGetValue("krf", out g) && g.Usable, kro = _games.TryGetValue("kro", out g) && g.Usable;
+            bool krf = _games.TryGetValue("krf", out g) && FuseCounts(kr1, g), kro = _games.TryGetValue("kro", out g) && FuseCounts(kr1, g);
             // The installer's own status, read now (the page's copy is only as fresh as its last call).
             int set;
             _fuseNonce = Fuse.Request(_mod, kr1, krf, kro, out set);
@@ -681,11 +720,27 @@ namespace CoopLauncher
             return new Dictionary<string, object> { { "set", set } };
         }
 
-        // Home's co-op progress (TASK-554): one read at a time and the last reply for 2 s (S554-1).
+        // H1 (0.0.2): the mod finds Frontiers/Origins only through Steam or as Kingdom Rush's sibling
+        // folder, so a folder picked by hand elsewhere stays out of g=.
+        internal static bool FuseCounts(FoundGame kr1, FoundGame g)
+        {
+            if (g == null || !g.Usable) return false;
+            if (!g.Located) return true;
+            if (kr1 == null || kr1.Folder == null || g.Folder == null) return false;
+            string a = Path.GetDirectoryName(Path.GetFullPath(kr1.Folder).TrimEnd('\\', '/'));
+            string b = Path.GetDirectoryName(Path.GetFullPath(g.Folder).TrimEnd('\\', '/'));
+            // xgame.lua sibling_exe_path: <lib>\steamapps\common\<game> only.
+            string up = a == null ? null : Path.GetDirectoryName(a);
+            return a != null && up != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path.GetFileName(a), "common", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path.GetFileName(up), "steamapps", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Home's co-op progress: one read at a time and the last reply for 2 s.
         readonly CoopProgress.Gate _progress = new CoopProgress.Gate();
 
         // The installed games as of the last scan: one read of the dictionary Scan replaces whole
-        // and never changes in place, so no _sync (S554-5).
+        // and never changes in place, so no _sync.
         HashSet<string> ProgressGames()
         {
             var games = System.Threading.Volatile.Read(ref _games);
@@ -770,8 +825,8 @@ namespace CoopLauncher
         {
             // Through Steam, so Steam starts the game the way it always does (and the mod's Steam P2P works).
 #if FRIENDS
-            // R6: the Steam helper (running as KR1) exits before any game starts.
-            if (g.Spec.Key == "kr1") _kr1Watch.Started(UnixNow());   // the Steam helper stays stopped while it runs (R6)
+            // The Steam helper (running as KR1) exits before any game starts.
+            if (g.Spec.Key == "kr1") _kr1Watch.Started(UnixNow());   // the Steam helper stays stopped while it runs
             else { _otherKey = g.Spec.Key; _otherWatch.Started(UnixNow()); }
             _steam.StopForGame();
 #endif
@@ -790,9 +845,9 @@ namespace CoopLauncher
             return true;
         }
 
-        // ---------- addons (TASK-259 step 3): read and open only ----------
+        // ---------- addons: read and open only ----------
 
-        // Add-ons are Coming soon in 1.0 (owner, 2026-12-24 decision (c)): the page's controls
+        // Add-ons are Coming soon in 1.0: the page's controls
         // are off, and the launcher also refuses the two commands that add a mod or switch one
         // on. Switching one off, the list, Open folder and clearing the script line still work.
         internal const string AddonsSoonText = "Adding other mods and towers comes in a future update.";
@@ -810,7 +865,8 @@ namespace CoopLauncher
         static GameSpec CoopGame(string key)
         {
             var spec = GameSpec.ByKey(key);
-            if (spec == null || !spec.CoopReady) throw new ArgumentException("unknown game");
+            // 0.0.2: Frontiers and Origins are CoopReady too, but Add-ons (Coming soon) stay Kingdom Rush's only.
+            if (spec == null || !spec.CoopReady || spec.Key != "kr1") throw new ArgumentException("unknown game");
             return spec;
         }
 
@@ -833,7 +889,7 @@ namespace CoopLauncher
                 { "folder", "%APPDATA%\\" + spec.SaveIdentity + "\\" + Addons.RootName }, { "addons", list }, { "others", others } };
         }
 
-        // The switch (TASK-259): one click turns one addon on or off in enabled.json. Refused
+        // The switch: one click turns one addon on or off in enabled.json. Refused
         // while the game runs: it reads the list only when it starts.
         object AddonsSet(string key, string id, IDictionary<string, object> args)
         {
@@ -844,7 +900,7 @@ namespace CoopLauncher
             lock (_sync)
                 if (!_games.TryGetValue(key, out g) || !g.Usable) throw new InvalidOperationException(spec.Title + " was not found on this PC");
             if (Detect.IsRunning(g)) throw new InvalidOperationException("Close " + spec.Title + " first: it reads the addons list only when it starts.");
-            // SEC3: the pin the consent screen showed. SetEnabled recomputes it from the files
+            // The pin the consent screen showed. SetEnabled recomputes it from the files
             // and refuses a Rules addon whose pin isn't this one.
             object pin;
             args.TryGetValue("pin", out pin);
@@ -853,8 +909,8 @@ namespace CoopLauncher
             return AddonsList(key);
         }
 
-        // "Add a mod" (TASK-314 T2). Reached only from MainForm after the native dialog: the
-        // page can't name a path (CM2.1), and Handle has no route here. mode: file | folder | scripts.
+        // "Add a mod". Reached only from MainForm after the native dialog: the
+        // page can't name a path, and Handle has no route here. mode: file | folder | scripts.
         public object AddonsImport(string key, string mode, string[] paths)
         {
             string soon = AddonsSoonRefusal("addons_import", null);
@@ -875,7 +931,7 @@ namespace CoopLauncher
                     var b = AddonImport.LoadBase(g.Exe);
                     r = mode == "folder" ? AddonImport.FromFolder(paths[0], save, g.Folder, b) : AddonImport.FromArchive(paths[0], save, b);
                 }
-                // Counts only: names and paths stay on the page (SEC12).
+                // Counts only: names and paths stay on the page.
                 Log.Info("addons: imported one " + r.Kind + " addon, " + r.Copied.Count + " files, " + sw.ElapsedMilliseconds + " ms");
                 return new Dictionary<string, object> {
                     { "id", r.Id }, { "name", r.Name }, { "kind", r.Kind }, { "pin", r.Pin }, { "tested", r.Tested },
@@ -885,7 +941,7 @@ namespace CoopLauncher
             }
         }
 
-        // SEC9: takes the one exact custom_script line out of settings.lua, after a backup.
+        // Takes the one exact custom_script line out of settings.lua, after a backup.
         object AddonsClearScript(string key)
         {
             var spec = CoopGame(key);
@@ -940,7 +996,7 @@ namespace CoopLauncher
             string path = g.Spec.SettingsPath;
             if (!File.Exists(path))
             {
-                // TASK-323b: with the game's settings window gone, the launcher makes the file.
+                // With the game's settings window gone, the launcher makes the file.
                 var made = GameSettings.NewFile(values);
                 try { GameSettings.CreateNew(path, made.ToBytes()); }
                 catch (IOException)

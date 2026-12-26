@@ -1,21 +1,13 @@
--- The One Kingdom gate (TASK-396, docs/design/fuse.md section 5b).
+-- The One Kingdom gate.
 --
--- A session is vanilla (started from a game row's Play, or solo) or a Grand
--- Rally with a set of joined campaigns. Content from another campaign is on
--- only when the session is a One Kingdom and that campaign is in the set
--- (C1). Linirea (kr1, the running game) is always in a One Kingdom's set.
+-- A session is vanilla or a Grand Rally with a set of joined campaigns.
+-- Content from another campaign is on only when the session is a One Kingdom
+-- and that campaign is in the set. kr1 (the running game) is always in it.
+-- Set by --mp-fuse <set> (autotest) or by fuse_boot.lua from the launcher's
+-- request file, both through M.configure.
 --
--- The autotest switch --mp-fuse <set> turns it on (config.lua cfg.fuse);
--- without it mod/coop/fuse_boot.lua (TASK-385) sets it from the launcher's
--- request file, through M.configure as well. The client
--- following the host's session (C1, C3) is network work, not here.
---
--- TASK-710: the ruleset ("okr" default, or "classic"). In Classic Co-op the
--- One Kingdom is off (is_one_kingdom, campaign_joined false, read live) and
--- the other gates ask is_classic. The first ask loads the local pick once
--- through mod/coop/classic_rules.lua (the one require here, pcall'd).
---
--- Pure data otherwise: no game state, never throws.
+-- Ruleset: "okr" (default) or "classic". Classic turns the One Kingdom off.
+-- Pure data: no game state, never throws.
 local M = {}
 
 M.RULESETS = { okr = true, classic = true }
@@ -47,7 +39,7 @@ function M.is_classic()
   return M.ruleset_id() == "classic"
 end
 
--- J1 set bits per campaign (fuse.md section 4): 1 Frontiers, 2 Origins.
+-- Set bits per campaign: 1 Frontiers, 2 Origins.
 -- --mp-fuse takes them as a list: "1", "2" or "1,2".
 M.BITS = { kr2 = 1, kr3 = 2 }
 M.HOME_GAME = "kr1"

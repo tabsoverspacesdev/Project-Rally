@@ -1,28 +1,22 @@
 -- ui/thunder_pick.lua: the power 1 pick between the game's own Rain of Fire
--- and Origins' Thunderbolt, and the in-level power 1 button's look
--- (TASK-429d; docs/design/cross-game-heroes.md T3: "a player with thunder
--- picks Rain of Fire or Thunderbolt for power 1 in the lobby").
+-- and Origins' Thunderbolt, and the in-level power 1 button's look.
 --
 -- Lobby (map screen only): in the local player's row, left of the hero
--- portrait, the two powers' upgrade-screen icons (the running game's own
--- rain level 1 icon, Origins' thunder level 1 icon from 429a). The picked one
--- is lit with the upgrade screen's bought ring (Upgrades_Icons_Bought,
--- all-desktop/screen_map.lua:3647); the other shows its Disabled_ twin
--- (:3635) and lights up on hover. A click saves the pick through
--- mod/coop/thunder.lua set_pick (429b). Shown only while thunder is open in
--- this lobby (thunder.mount_wanted: this game is KR1 or Frontiers and someone
--- in the lobby earned it) and every frame is loaded; otherwise nothing.
+-- portrait, the two powers' upgrade-screen icons. The picked one is lit with
+-- the upgrade screen's bought ring; the other shows its Disabled_ twin and
+-- lights up on hover. A click saves the pick through thunder.set_pick. Shown
+-- only while thunder is open in this lobby (thunder.mount_wanted) and every
+-- frame is loaded; otherwise nothing.
 --
--- Level: power 1 (game_gui.power_1) of a player whose cast is the
--- thunderbolt (thunder.cast_pick) takes Origins' own button look, the
--- IS_KR3 branch of Power1Button:initialize (all-desktop/game_gui.lua:
--- 2190-2236): icon 17 under the mask animation. Decided once per button;
--- a restart's new button is decided again.
+-- Level: power 1 of a player whose cast is the thunderbolt takes Origins' own
+-- button look (the IS_KR3 branch of Power1Button:initialize): icon 17 under
+-- the mask animation. Decided once per button; a restart's new button is
+-- decided again.
 --
--- Upgrade Tree (TASK-705): the same pick as checkboxes under the two
--- spells' emblems, ui/upgrade_spell_checkbox.lua, driven from update_button.
--- A pick made there rebuilds the lobby row (pick_changed). One pick for the
--- whole lobby (owner, 2026-12-22): on a joined client the row shows the
+-- Upgrade Tree: the same pick as checkboxes under the two spells' emblems,
+-- ui/upgrade_spell_checkbox.lua, driven from update_button. A pick made there
+-- rebuilds the lobby row (pick_changed). One pick for the whole lobby: on a
+-- joined client the row shows the
 -- host's pick, captioned "Host: ...", with no clickable icon, and is built
 -- again when the host's pick changes (follow_row).
 --
@@ -40,10 +34,10 @@ if not (cb_ok and type(spell_cb) == "table") then
 end
 
 M.MAP_ITEM = "map"                     -- director_data item_props key
-M.RAIN_CLASS = "rain"                  -- kr1/upgrades.lua:179-215 (KRF: same class)
-M.ICON_FMT = "Upgrades_Icons_%04i"     -- all-desktop/screen_map.lua:3330
-M.DISABLED = "Disabled_"               -- all-desktop/screen_map.lua:3635
-M.ON_RING = "Upgrades_Icons_Bought"    -- all-desktop/screen_map.lua:3647
+M.RAIN_CLASS = "rain"
+M.ICON_FMT = "Upgrades_Icons_%04i"
+M.DISABLED = "Disabled_"
+M.ON_RING = "Upgrades_Icons_Bought"
 M.PICKS = { "rain", "thunder" }        -- thunder.PICK_RAIN, thunder.PICK_THUNDER
 M.NAMES = { rain = "Rain of Fire", thunder = "Thunderbolt" }
 
@@ -61,10 +55,13 @@ M.CAPTION_X, M.CAPTION_W = 60, 130
 M.CAPTION_DY, M.CAPTION_H = 80, 18
 M.CAPTION_FONT = 11
 M.CAPTION_COLOR = { 255, 215, 0, 230 }   -- the lobby hint's gold
-M.HOST_PREFIX = "Host: "                 -- a joined client's caption (TASK-705)
+M.HOST_PREFIX = "Host: "                 -- a joined client's caption
 
--- Power1Button's IS_KR3 animations (all-desktop/game_gui.lua:2194-2235).
+-- Power1Button's IS_KR3 animations.
 M.MASK_LAST = 45
+-- MousePointer's KR1/Frontiers power 1 pin; Origins casts no Rain of Fire,
+-- so only these two games ever swap it.
+M.RAIN_POINTER = "pointer_user_power_0001"
 
 M._why = nil          -- last reason the pick was left out (logged on change)
 M._button_why = nil   -- last reason a button kept the game's look
@@ -75,7 +72,7 @@ local function info_on_change(field, why)
   if why then log.info("%s", why) end
 end
 
--- Loaded at start by powers.lua and upgrades_view.lua (429b). Read from
+-- Loaded at start by powers.lua and upgrades_view.lua. Read from
 -- package.loaded only: a failed require every frame would search the files.
 local function thunder()
   local th = package.loaded["mod.coop.thunder"]
@@ -99,8 +96,8 @@ local function shown_item()
   return type(ai) == "table" and ai.item_name or nil
 end
 
--- The running game's rain level 1 icon frame (KR1 desktop 3, kr1/upgrades.lua
--- :185; Frontiers has its own number in its own list), or nil.
+-- The running game's rain level 1 icon frame (each game numbers it in its
+-- own upgrades list), or nil.
 local function rain_icon()
   local UP = package.loaded["upgrades"]
   if type(UP) ~= "table" or type(UP.list) ~= "table" then return nil end
@@ -217,7 +214,7 @@ function M.add(panel, row_y, u)
   return true
 end
 
--- The Upgrade Tree saved a new pick (TASK-705): the lobby row, when it is
+-- The Upgrade Tree saved a new pick: the lobby row, when it is
 -- up, is built again with it. Only in the connected lobby, the one state
 -- whose rows the rebuild draws.
 function M.pick_changed()
@@ -233,7 +230,7 @@ end
 -- The level's power 1 button
 --------------------------------------------------------------------------------
 
--- Power1Button's IS_KR3 animation set on the mask (game_gui.lua:2194-2235).
+-- Power1Button's IS_KR3 animation set on the mask.
 local function kr3_animations(prefix)
   return {
     default = { from = 1, to = 1, prefix = prefix },
@@ -271,13 +268,11 @@ end
 -- Origins' look on a KR1/Frontiers Power1Button: its own image becomes
 -- icon 17 (anchor kept at the bottom-left, as PowerButton:initialize sets
 -- it), the fire animation on the button goes, and a mask view child runs
--- the KR3 animations (PowerButton:set_mode drives self.mask once it exists,
--- game_gui.lua:2083-2088).
+-- the KR3 animations (PowerButton:set_mode drives self.mask once it exists).
 local function apply_look(btn, xt)
   btn:set_image(xt.POWER_ICON)
   btn.anchor.x, btn.anchor.y = 0, btn.size.y
-  -- The cooldown shade from the new size, as PowerButton:initialize does
-  -- (game_gui.lua:2058-2061; both 88 canvases today, so it stays put).
+  -- The cooldown shade from the new size, as PowerButton:initialize does.
   local cv = btn.cooldown_view
   if type(cv) == "table" and cv.size and cv.pos then
     cv.size.x, cv.size.y = btn.size.x - 18, btn.size.y - 19
@@ -293,11 +288,66 @@ local function apply_look(btn, xt)
   mask.ts = 0
 end
 
+-- The power 1 aiming pin (MousePointer:initialize's p1i, the child of the
+-- GUI_MODE_POWER_1 pointer view) and its parent, or nil.
+local function power_pin()
+  local gg = package.loaded["game_gui"]
+  local mp = type(gg) == "table" and gg.mouse_pointer or nil
+  local ptrs = type(mp) == "table" and mp.pointers or nil
+  local mode = rawget(_G, "GUI_MODE_POWER_1")
+  local set = type(ptrs) == "table" and mode ~= nil and ptrs[mode] or nil
+  local p1b = type(set) == "table" and set.default or nil
+  if type(p1b) ~= "table" or type(p1b.children) ~= "table" then return nil end
+  for _, c in ipairs(p1b.children) do
+    if type(c) == "table" and (c.image_name == M.RAIN_POINTER or c._mp_thunder_pin) then
+      return c, p1b
+    end
+  end
+  return nil
+end
+
+-- Origins' pin on the power 1 pointer, anchored as MousePointer:initialize
+-- does: bottom centre on the target circle's centre. nil, or why not.
+local function apply_pointer(xt)
+  local name = xt.POWER_POINTER
+  if type(name) ~= "string" then return "pointer: no thunder pin name" end
+  local db = atlas()
+  if not db then return "pointer: no image db" end
+  local miss = missing_frame(db, { name })
+  if miss then return "pointer: " .. miss end
+  local pin, p1b = power_pin()
+  if not pin then return "pointer: no power 1 pin" end
+  if pin._mp_thunder_pin then return nil end
+  pin:set_image(name)
+  pin.anchor.x, pin.anchor.y = pin.size.x / 2, pin.size.y
+  pin.pos.x, pin.pos.y = p1b.size.x / 2, p1b.size.y / 2
+  pin._mp_thunder_pin = true
+  return nil
+end
+
+-- Retried each frame until the pin is swapped; a failure never touches the
+-- button's own look.
+local function update_pointer(btn)
+  local ok, why = pcall(apply_pointer, xthunder())
+  if not ok then why = "pointer: " .. tostring(why):sub(1, 120) end
+  if why then
+    info_on_change("_pointer_why", why)
+    return
+  end
+  btn._mp_thunder_pin = true
+  M._pointer_why = nil
+  log.info("Power 1 pointer: Origins' thunderbolt pin")
+end
+
 -- Once per new power 1 button.
 local function update_power_button()
   local gg = package.loaded["game_gui"]
   local btn = type(gg) == "table" and gg.power_1 or nil
-  if type(btn) ~= "table" or btn._mp_thunder_look ~= nil then return end
+  if type(btn) ~= "table" then return end
+  if btn._mp_thunder_look ~= nil then
+    if btn._mp_thunder_look == true and not btn._mp_thunder_pin then update_pointer(btn) end
+    return
+  end
   local why, own = button_problem()
   if why or own then
     btn._mp_thunder_look = false
@@ -309,6 +359,7 @@ local function update_power_button()
   if ok then
     M._button_why = nil
     log.info("Power 1 button: Origins' thunderbolt look")
+    update_pointer(btn)
   else
     log.error("Power 1 button look failed: %s", tostring(err):sub(1, 120))
   end
@@ -328,7 +379,7 @@ local function follow_row()
   M.pick_changed()
 end
 
--- Every frame (lobby.update): the Upgrade Tree's checkboxes (TASK-705) and
+-- Every frame (lobby.update): the Upgrade Tree's checkboxes and
 -- the lobby row's pick, then the power 1 button.
 function M.update_button()
   if spell_cb then

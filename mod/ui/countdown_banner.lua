@@ -1,18 +1,10 @@
--- ui/countdown_banner.lua: "LEVEL STARTS IN n" on the map screen (TASK-311)
+-- ui/countdown_banner.lua: "LEVEL STARTS IN n" on the map screen while a
+-- player who isn't ready waits for the host's level start.
 --
--- When the host starts a level and this player isn't ready, command_exec
--- enters the level after a few seconds (TASK-111) and lobby.lua counts down.
--- This draws that count. It used to be a black bar and Love's default font
--- drawn from the present hook; now it is a game label: the heading font "h"
--- with the gold text and black shadow of the game's end-of-level labels
--- (kr1-desktop/data/kui_templates/game_gui_defeat_view.lua:154-178), the same
--- style as ui/loading_label.lua.
---
--- It is a child of screen_map.window, so the game's KWindow draws it (no
--- present-hook drawing, no push/pop here). Map window units are sw x sh with
--- height 1080 (screen_map.lua:59, :178-189). It sits at the top centre; the
--- stars banner is at (sw - 190, 30) (screen_map.lua:679), so the label box
--- stays narrower than the gap to it even at 4:3 (sw 1440).
+-- Styled like the game's end-of-level labels (heading font "h", gold text,
+-- black shadow). It is a child of screen_map.window, so the game's KWindow
+-- draws it (no push/pop here). Map units are sw x 1080; the label stays
+-- narrower than the gap to the stars banner (sw - 190, 30) even at 4:3.
 
 local M = {}
 

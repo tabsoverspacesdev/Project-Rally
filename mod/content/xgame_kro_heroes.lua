@@ -1,11 +1,10 @@
--- Origins heroes abroad (TASK-704 W4): one table from the two parts,
+-- Origins heroes abroad: one table from the two parts,
 -- xgame_kro_heroes_a (map_data heroes 1-8) and xgame_kro_heroes_b (9-16):
 --   SETS    loader sets (xgame_heroes.SETS shape), ready heroes only
 --   ROSTER  one row per hero in the Origins hero room's order
 --   ULTS    [set name] = the hero's ultimate (hero, controller, key, icon,
 --           pointer, pointer_style, cooldown or cooldown_by_level)
--- Data only: the loader's register_kro_hero_sets reads it; the kro reader
--- allowlist and the HUD button are other files' work.
+-- Data only: the loader's register_kro_hero_sets reads it.
 --
 -- A part is a module with PART, FIRST, LAST, SETS, ROSTER and ULTS. Each
 -- roster row's id must be CANON[row.index] and inside the part's FIRST..LAST;
@@ -17,8 +16,7 @@ local log = require("mod.logger").get("XGAME")
 
 local M = {}
 
--- KRO kr3-desktop/data/map_data.lua hero_data order (:468-598;
--- docs/research/origins-inventory.md section 4).
+-- Origins map_data hero_data order.
 M.CANON = {"hero_elves_archer", "hero_arivan", "hero_catha", "hero_regson",
   "hero_elves_denas", "hero_rag", "hero_bravebark", "hero_veznan",
   "hero_xin", "hero_phoenix", "hero_durax", "hero_lynn",

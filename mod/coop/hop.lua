@@ -1,54 +1,36 @@
--- mod/coop/hop.lua — the cross-game hop, first step (TASK-288)
---
--- Route A of docs/research/cross-game-map.md: each game is its own exe, so
--- going from one game to another is a ticket, a Steam launch and a quit.
---   leave(to)  this game writes a short ticket to its own save folder
---              (love.filesystem, the game's write folder), opens
+-- The cross-game hop. Each game is its own exe, so going from one game to
+-- another is a ticket, a Steam launch and a quit.
+--   leave(to)  this game writes a short ticket to its own save folder, opens
 --              steam://rungameid/<to's app id> and quits through
 --              director:quit().
---   arrival    as soon as love.load sets this game's save folder
---              (setIdentity), the mod reads (only reads) the tickets in its
---              sibling save folders, the other games' own folders. A ticket
---              for this game under MAX_AGE_S old logs
---              "ticket <from>-><to> age <s>". One that is too old, ahead of
---              the clock, malformed, oversized, names an unknown game or
---              does not match its folder is ignored with one line. Either
---              way the ticket is recorded in this game's own SEEN file
---              (love.filesystem), and a recorded ticket is skipped without a
---              line: used once, logged once. A ticket that can't be recorded
---              counts as used (fail closed). A used ticket (the line USED) is
---              skipped; a ticket for a third game is left alone.
---   cleanup    at the same point, this game's own ticket, once the
---              destination's SEEN file records it or once it is stale, is
---              overwritten with USED (love.filesystem, own folder). A file
---              there that is no ticket of this game's is left as it is.
--- No game ever writes another game's folder (security S288-1/2: a write
--- there follows links out of it), and nothing is ever deleted (the owner's
--- standing rule). The ticket holds the two games and the time, nothing
--- else: no Steam ids, no names, no paths. Logs name games only, never a
--- folder path (it holds the player's Windows name). Co-op reconnect after
--- the hop is the next step, not this one.
+--   arrival    as soon as love.load sets this game's save folder, the mod
+--              reads (only reads) the tickets in its sibling save folders. A
+--              ticket for this game under MAX_AGE_S old logs
+--              "ticket <from>-><to> age <s>"; a bad one is ignored with one
+--              line. Either way it is recorded in this game's own SEEN file,
+--              and a recorded ticket is skipped without a line: used once,
+--              logged once. A ticket that can't be recorded counts as used
+--              (fail closed).
+--   cleanup    this game's own ticket, once the destination records it or it
+--              is stale, is overwritten with USED.
+-- No game ever writes another game's folder (a write there could follow links
+-- out of it), and nothing is ever deleted. The ticket holds the two games and
+-- the time, nothing else. Logs name games only, never a folder path (it holds
+-- the player's Windows name).
 --
--- TASK-297, the Onward check (docs/design/full-game-vision.md H0 / H0a;
--- security: the TASK-297 H0a review's findings):
+-- The Onward check:
 --   marker     right after the arrival check, this game writes
 --              mp_coop_build.txt to its own save folder: its build id and the
---              byte size of its own exe, one love.filesystem.write in place
---              (R4). No build id or no readable exe size: no marker (R8).
---   check      for a destination game: owned (Steam), installed (Steam), its
---              marker in its own save folder (read only, read_capped, strict:
---              R2), the same build id, and its exe's size equal to the
---              marker's (read once per screen open and again only when the
---              marker text changes: R11; drive-letter paths only: R3). The
---              first that fails gives the code; any error is "needs co-op".
---   screen     open_onward(to) shows lobby.show_hop, rechecks every
---              RECHECK_S (onward_update, once a frame from main_hook), hands
---              the code to net/hop_status and refreshes the panel with
---              lobby.update_hop. BACK or Esc closes it (hop_status.close).
--- The build id and the sizes are only compared: never shown or logged. One
--- line per game per change of result (R6). Paths and io / write error text
--- are never logged (R8). Names come from the transport, then
--- hop_panel.safe_name.
+--              byte size of its own exe. No build id or no readable exe size:
+--              no marker.
+--   check      for a destination game: owned, installed, its marker in its
+--              own save folder (read only, strict), the same build id, and
+--              its exe's size equal to the marker's. The first that fails
+--              gives the code; any error is "needs co-op".
+--   screen     open_onward(to) shows lobby.show_hop and rechecks every
+--              RECHECK_S. BACK or Esc closes it.
+-- The build id and the sizes are only compared: never shown or logged. Paths
+-- and io / write error text are never logged.
 
 local M = {}
 
@@ -71,14 +53,14 @@ M.GAMES = {
   kr3 = { app = 816340, folder = "kingdom_rush_origins", exe = "Kingdom Rush Origins.exe" },
 }
 
--- TASK-297 co-op marker (H0a): exactly MARKER_HEADER, b=<12 hex>, size=<1-12
+-- Co-op marker: exactly MARKER_HEADER, b=<12 hex>, size=<1-12
 -- digits>, or the single MARKER_NONE line after an uninstall.
 M.MARKER = "mp_coop_build.txt"
 M.MARKER_MAX = 64
 M.MARKER_NONE = "mp_coop_build none\n"
 M.BUILD_LEN = 12
 M.MAX_SIZE_DIGITS = 12
-M.RECHECK_S = 5                -- the Onward screen's own check (H0)
+M.RECHECK_S = 5                -- the Onward screen's own check
 M.REBUILD_MIN_S = 1            -- a code change rebuilds the panel at most this often
 M.ORDER = { "kr1", "kr2", "kr3" }
 
@@ -184,7 +166,7 @@ local function check_ticket(fs, path, game, me, now, seen)
     return
   end
   if not recorded then
-    -- S288-3: a ticket that can't be marked used could be taken again.
+    -- A ticket that can't be marked used could be taken again.
     log.error("ticket %s->%s not recorded as used: ignored", t.from, t.to)
     return
   end
@@ -261,8 +243,8 @@ function M.install()
       local ok, err = pcall(M.arrive)
       if not ok then log.error("ticket check failed: %s", tostring(err)) end
     end
-    -- TASK-297: the marker goes only into this game's own folder, once
-    -- arrive() has seen that the save folder is set to it.
+    -- The marker goes only into this game's own folder, once arrive() has seen
+    -- that the save folder is set to it.
     if M._checked and not M._marker_done then
       M._marker_done = true
       if not pcall(M.write_marker) then log.error("co-op marker not written: step failed") end
@@ -311,13 +293,11 @@ function M.leave(to)
   return true
 end
 
---------------------------------------------------------------------------------
--- TASK-297: the co-op marker and the Onward check
---------------------------------------------------------------------------------
+-- The co-op marker and the Onward check
 
 M._marker_done = false -- the marker step ran this start
 M._onward = nil        -- the open Onward screen: {to, opts, cache, next_at, key}
-M._coop_word = {}      -- game -> the result word last logged (R6)
+M._coop_word = {}      -- game -> the result word last logged
 
 local NEEDS_COOP_CODE = 3  -- hop_status.CODE.NEEDS_COOP, when that can't be loaded
 
@@ -335,7 +315,7 @@ local function own_build()
 end
 
 -- A file's byte size (more than 0), or nil. Opened read-only and closed on
--- every path. Neither the path nor any io message is ever logged (R8).
+-- every path. Neither the path nor any io message is ever logged.
 local function file_size(path)
   if type(path) ~= "string" then return nil end
   local f = io.open(path, "rb")
@@ -352,7 +332,7 @@ function M.marker_text(b, size)
 end
 
 -- b, size from a marker's text; nil, why ("missing" for the none line, else
--- "bad"). Strict (R2): exactly the three lines marker_text writes.
+-- "bad"). Strict: exactly the three lines marker_text writes.
 function M.parse_marker(text)
   if type(text) ~= "string" or #text > M.MARKER_MAX then return nil, "bad" end
   if text == M.MARKER_NONE then return nil, "missing" end
@@ -361,9 +341,9 @@ function M.parse_marker(text)
   return b, tonumber(size)
 end
 
--- This game's own marker: own save folder, one write in place (R4). With no
--- build id or no readable size of its own exe nothing is written (R8).
--- Returns why it wrote nothing, or nil.
+-- This game's own marker: own save folder, one write in place. With no build
+-- id or no readable size of its own exe nothing is written. Returns why it
+-- wrote nothing, or nil.
 function M.write_marker()
   local fs = love and love.filesystem
   if type(fs) ~= "table" or type(fs.write) ~= "function"
@@ -404,9 +384,9 @@ local function saves_parent()
 end
 
 -- The size of game key's exe in its Steam install folder, or nil. Only a
--- drive-letter path with no ".." or control character (R3: a UNC path would
--- send the player's Windows credentials to that server; transport checks the
--- same). The exe name is GAMES', never from a file or a packet.
+-- drive-letter path with no ".." or control character (a UNC path would send
+-- the player's Windows credentials to that server). The exe name is GAMES',
+-- never from a file or a packet.
 local function dest_exe_size(transport, key)
   local dir = transport.game_install_dir(key)
   if type(dir) ~= "string" or not dir:match("^[A-Za-z]:[\\/]")
@@ -417,13 +397,12 @@ local function dest_exe_size(transport, key)
   return file_size(dir .. M.GAMES[key].exe)
 end
 
--- H0a, in order: owned, installed, marker, build, exe size. C: hop_status.CODE.
+-- In order: owned, installed, marker, build, exe size. C: hop_status.CODE.
 local function check_game_raw(key, cache, C, transport)
   if not transport.owns_game(key) then return C.NOT_OWNED, "not owned" end
   if not transport.game_installed(key) then return C.NOT_INSTALLED, "not installed" end
-  -- The sibling folder through raw io, as tickets (S290-1). io.open takes the
-  -- ANSI code page: a Windows name outside it reads as missing, which fails
-  -- closed (accepted, R2).
+  -- The sibling folder through raw io, as tickets. io.open takes the ANSI code
+  -- page: a Windows name outside it reads as missing, which fails closed.
   local parent = saves_parent()
   if not parent then return C.NEEDS_COOP, "missing" end
   local path = parent .. "/" .. M.GAMES[key].folder .. "/" .. M.MARKER
@@ -432,7 +411,7 @@ local function check_game_raw(key, cache, C, transport)
   local b, exe_size = M.parse_marker(text)
   if not b then return C.NEEDS_COOP, exe_size end
   if b ~= own_build() then return C.OTHER_BUILD, "other build" end
-  -- R11: the exe is read once per screen open, again only when the marker changes.
+  -- The exe is read once per screen open, again only when the marker changes.
   if cache.marker ~= text then
     cache.marker = text
     cache.exe_size = dest_exe_size(transport, key) or false
@@ -442,8 +421,8 @@ local function check_game_raw(key, cache, C, transport)
 end
 
 -- code, word for destination game key on this machine. cache: one table per
--- screen open (R11). Any error is "needs co-op" (fail closed, R2), word
--- "error", with one fixed error line per screen open (no error text: R8).
+-- screen open. Any error is "needs co-op" (fail closed), word "error", with
+-- one fixed error line per screen open (no error text).
 function M.check_game(key, cache)
   cache = cache or {}
   local ok, code, word = pcall(function()
@@ -458,7 +437,7 @@ function M.check_game(key, cache)
   return NEEDS_COOP_CODE, "error"
 end
 
--- R6: one line per game per change of result, from a fixed set of words.
+-- One line per game per change of result, from a fixed set of words.
 local function note_result(key, word)
   if M._coop_word[key] == word then return end
   M._coop_word[key] = word
@@ -537,9 +516,9 @@ function M.close_onward(o)
   require("mod.net.hop_status").close()
 end
 
--- Opens the Onward screen for game to on this machine (host and joiner,
--- H0). opts.on_onward(to): the host's Onward press (the go signal, H3, is a
--- later step). Returns true when the screen is shown.
+-- Opens the Onward screen for game to on this machine (host and joiner).
+-- opts.on_onward(to): the host's Onward press. Returns true when the screen
+-- is shown.
 function M.open_onward(to, opts)
   if not M.GAMES[to] or to == own_game() then
     log.error("onward screen refused: unknown or own game")
@@ -564,10 +543,10 @@ function M.open_onward(to, opts)
 end
 
 -- Once a frame (main_hook): while the Onward screen is open, rechecks this
--- machine every RECHECK_S and refreshes the panel then, or when any
--- player's code changes, at most once per REBUILD_MIN_S (S297S-1: a host
--- flipping its relay every frame can't force a rebuild every frame). Never
--- throws; one error line per screen open.
+-- machine every RECHECK_S and refreshes the panel then, or when any player's
+-- code changes, at most once per REBUILD_MIN_S (a host flipping its relay
+-- every frame can't force a rebuild every frame). Never throws; one error
+-- line per screen open.
 function M.onward_update(now)
   local o = M._onward
   if not o then return end

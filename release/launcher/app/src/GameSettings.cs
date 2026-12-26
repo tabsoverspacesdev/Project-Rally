@@ -1,5 +1,5 @@
 // The game settings the launcher shows, with the game's own keys, values and defaults
-// (release/launcher/PLAN.md, "Game settings"; defaults from decompiled/kr1/all/main_utils.lua:223).
+// (defaults from the game's main_utils.lua).
 // Only these keys are ever written; every other key in the file is kept as it is.
 using System;
 using System.Collections.Generic;
@@ -21,7 +21,7 @@ namespace CoopLauncher
         };
 
         // The keys the game's storage:save_settings writes (SETTINGS_PARAMS,
-        // decompiled/kr1/all/storage.lua:25-64; the 2026 game adds only `timestamp`). Any other
+        // the 2026 game adds only `timestamp`). Any other
         // key is dropped by the game's next save, so a file the launcher makes holds only these.
         public static readonly HashSet<string> SavedKeys = new HashSet<string>(StringComparer.Ordinal) {
             "fps", "fullscreen", "height", "texture_size", "volume_fx", "volume_music", "volume_vibration", "vsync", "width", "msaa",
@@ -127,7 +127,7 @@ namespace CoopLauncher
             return Math.Abs(Convert.ToDouble(a, CultureInfo.InvariantCulture) - Convert.ToDouble(b, CultureInfo.InvariantCulture)) < 1e-9;
         }
 
-        // TASK-323b: the game no longer shows its settings window, which made settings.lua, so the
+        // The game no longer shows its settings window, which made settings.lua, so the
         // launcher makes it when it's missing: `return { ... }` with the values the player chose,
         // each one written even when it equals a default (the game fills the rest from its own
         // defaults). Only SavedKeys: the launcher's keys are all in it.
@@ -158,7 +158,7 @@ namespace CoopLauncher
         // if the game hasn't made it yet; a save folder that is a link is refused.
         public static void CreateNew(string path, byte[] bytes)
         {
-            // S323-2: with %APPDATA% unresolved the path is relative; never make it in the working folder.
+            // With %APPDATA% unresolved the path is relative; never make it in the working folder.
             if (!IsFullPath(path)) throw new InvalidOperationException(NoAppData);
             string dir = Path.GetDirectoryName(path);
             if (Directory.Exists(dir) && SelfUpdate.IsReparse(dir)) throw new InvalidOperationException("The game's save folder is a link; the launcher won't write into it.");

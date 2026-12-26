@@ -1,127 +1,38 @@
--- TASK-659 S1: a move between games on the One Kingdom world map, behind the
--- cloud cover, with no game loading screen; and the [WORLDMOVE] frame-time
--- probe on every such move (also today's, with the loading screen).
+-- A move between games on the One Kingdom world map, behind the cloud cover
+-- (or seamless over the unified world), with no game loading screen; and the
+-- [WORLDMOVE] frame-time probe on every such move. Loaded only when the world
+-- map is on in a One Kingdom session, for a switch that starts on the map.
 --
--- On only with --mp-world-map in a One Kingdom session: mod/coop/fuse_proof.lua asks
--- for this module only then (its world_move()), and only for a switch that
--- starts on the map. Without the flag nothing here is loaded.
---
--- The cover (route "cover"): the map item has show_loading, so the director
--- requires "screen_loading" at the map's queue (all/director.lua 2021
--- :400-425). For this one load package.loaded["screen_loading"] is a cover
--- item of ours (the old value comes back right after the queue, so levels
--- keep the game's loading screen). The cover rides the director's transition
--- states (2021 :644-713, :734-740):
---   "closing": nothing unloads or loads; the old map is drawn, then the
---     cover. Left when clouds.covered() (S2: the queue comes only once they
---     cover; the split: then "closed" from the frame after the queue's).
+-- Route "cover": the map item has show_loading, so the director requires
+-- "screen_loading" at the map's queue. For this one load that module is a
+-- cover item of ours (restored right after the queue, so levels keep the
+-- game's loading screen). It rides the director's transition states:
+--   "closing": nothing unloads or loads; left once clouds.covered().
 --   "closed": the old map unloads (fuse_proof commits there), the new map's
---     atlases load; hold_enabled keeps the new map's init until the commit
---     is seen; the director then inits it and draws it once under the cover
---     and calls open() (2021 :683-685).
---   "opening": the clouds part (clouds.begin_out(); {back = true} after a
---     failure); "open" when
---     clouds.done(), and the director swaps (2021 :692-698).
--- keep_loaded: the swap's unload_item skips the cover (no destroy, no full
--- collectgarbage, 2021 :345). item_name stays nil, as screen_loading's.
--- The clouds are mod/ui/world_clouds.lua (TASK-658): available(),
--- begin_in(opts), covered(), hold(), begin_out(), done(), fail(message),
--- update(dt), draw(). No module, or available() not true: route "loading",
--- the game's own loading screen exactly as today (fuse_proof calls the
--- director's original queue untouched); only the probe runs.
+--     atlases load; hold_enabled keeps its init until the commit is seen.
+--   "opening": the clouds part; "open" when clouds.done(), and the director
+--     swaps. keep_loaded makes the swap's unload_item skip the cover.
+-- No cloud module, or not available(): route "loading", the game's own
+-- loading screen; only the probe runs.
 --
--- S2, the clouds hooked up: main_hook calls M.map_frame(dt) every frame with
--- --mp-world-map: clouds.prepare() while the world map is on screen and no
--- move runs, clouds.update(dt) always (the art is collected there, so
--- available() turns true on the map). A move from the map with the clouds
--- available: begin_in at the request and the camera eases toward the target
--- map (world_map.look_at); go() (the director's "map") waits until the first
--- covered frame, which calls hold() (our loading mark) and snaps the camera:
--- the whole switch and load run behind full cover, nothing heavy while the
--- clouds roll in. The clouds are drawn by main_hook's love.draw after the
--- game (M.draw_clouds, outside any pcall: their draw pushes, pcalls, pops).
--- Bounds: not covered COVER_MAX_S after begin_in -> today's route (the
--- game's loading screen), the clouds off for the process; not parted
--- OUT_MAX_S after the out began -> the swap goes ahead, clouds off as well.
+-- go() waits until the first covered frame, so the whole switch and load run
+-- behind full cover. The clouds are drawn after the game, outside any pcall
+-- (their draw pushes, pcalls and pops itself). Not covered in COVER_MAX_S or
+-- not parted in OUT_MAX_S: the clouds go off for the process.
 --
--- Failure (route "cover" only): a commit that fails, a throw in the map's
--- queue or in its init: the clouds stay with clouds.fail(why); once the old
+-- Failure (route cover): the clouds stay with clouds.fail(why); once the old
 -- map is unloaded, the half-loaded new map is unloaded and the player goes
--- back by a second switch to the game they came from (fuse_proof.request,
--- under the same cover), shown after FAIL_HOLD_S. A prepare that fails
--- already reloads the old game's map (fuse_proof, today): the clouds show
--- the error and part over it after FAIL_HOLD_S. After fail() the clouds part
--- only on begin_out({back = true}) (TASK-658). A go() that throws: nothing
--- changed, the clouds show the error and part over the same map.
+-- back by a second switch under the same cover, shown after FAIL_HOLD_S.
 --
--- The probe: main_hook calls M.frame(t) at each love.update start while a
--- move runs (the FRAME SPLIT clock: love.timer.getTime, one frame = one
--- love.update start to the next) and M.net_call() after each lockstep.update.
--- Each frame goes to the phase it ends in: in (request to covered; on route
--- "loading" request to the director's queue), load (to open(); "loading":
--- to the swap), out (open() to the swap; "loading": none). Debug, per frame:
---   [WORLDMOVE] f=<n> phase=<p> piece=<name> frame_ms=<n> piece_ms=<n>
--- Info, at the end of the move only (info lines go to the peer):
---   [WORLDMOVE] kr1->krf phase=in|load|out n= max_ms= avg_ms= over33= worst=<piece>
---   [WORLDMOVE] WORLD MOVE kr1->krf: in=<ms> load=<ms> out=<ms> total_ms=<n>
---     worst frame=<ms> at <piece> clouds_max_ms=<worst in/out frame; -1 on
---     route loading> loading_screen=0|1 route=cover|loading
---     result=<shown|failed|timeout|replaced> net=<calls>/<frames>
---     (lockstep.update calls over whole frames: the request's own frame is
---     cut at the request, so its call may come before it and is not counted)
---     lua_kb=<map>/<peak>/<after> tex_mb=<map>/<peak>/<after>
---     gc_path=spread|full|none (split r2: the path picked at the unload;
---     none: no covered unload) low2g=<free>/<largest> MB at the unload
---     low2g_end=<free>/<largest> when the old map's collect was paid
---     (spread only; "-" not taken, "n/a" unreadable)
---   [WORLDMOVE] steps kr1->krf: <name>=<ms>@f<n> ... (one line per move, after
---     the summary): every timed step of the switch, in the order its first
---     run ended (a nested step ends before its caller: tree, stage, drop
---     before prepare; collect before unload); f = the frame it ran in; a step
---     run more than once reads <name>=<sum ms>/<runs>max<ms>@f<first>-<last>.
---     Names: walk / tree_rest (S3b walk under the clouds), tree, stage, drop,
---     prepare, queue (holds the new screen_map's require and the atlas queue),
---     collect (full collects inside the old map's unload, and inside the
---     cover item's own unload at the swap: the director unloads it too, so
---     unload and collect can read <sum>/2), unload,
---     commit:refill, commit:strings, commit:kui, commit:slot,
---     commit:save_sync, commit:sounds, land (the director's
---     queued_item_ready: atlas uploads), land_collect (full collects in it),
---     init, first_draw (the whole frame the new map was first drawn in);
---     the split (route cover): collect_held / land_collect_held (full
---     collects owed, not run: ms 0), gc (the stepped collection, a piece a
---     frame), gc_floor (past GC_MAX_FRAMES), gc_flush (owed at the end).
---     A caller's ms includes its nested steps (overlapping, not subtracted):
---     prepare holds tree + stage + drop, unload holds collect, land holds
---     land_collect.
---   [WORLDMOVE] cache kr1->krf: max_ms begin_load= hash= new_image= gc_step=
---     (W11, after the steps line, with world_cache loaded: its worst frame of
---     each piece while the move ran; on route seamless the IN's tile reads)
---   [WORLDMOVE] worst kr1->krf: in=<w>; load=<w>; out=<w> (W7B F1, last line
---     of a move): each phase's longest frame, <w> = f<n>/<ms>ms parts=<name>:
---     <ms>,... (its noted pieces, longest first, PARTS_SHOWN at most; none)
---     untimed=<frame ms less the pieces: the game's update, draw, its own
---     collectgarbage("step") (tools/game_src/main.lua:677) and present>
---     tex_d=<texture MB change over the frame: + an upload, - a delete; n/a>
---     kb_d=<Lua heap KB change: - a sweep> cache=r<reads begun>/u<uploads>/
---     e<evictions> (world_cache's counts over the frame; n/a); "none" for a
---     phase with no frame. Every IN in every run up to 20261221-214726 read
---     worst=in (no piece noted), so the long frame's work was never named.
--- Route "seamless" (the owner's 07:14 unified world, 2026-12-21): when
--- world_cache reads a v 4 index (unified(): the three maps are in its
--- tiles) and its LOD is up at the click, no clouds at all: world_clouds is
--- neither prepared (no snapshot canvas) nor drawn. The IN reads every tile
--- in view (world_map steps the cache with no map rect left out) until
--- world_cache.ready_for(camera) or SEAMLESS_WAIT_S, then go(); the camera
--- stays where it is. The cover item stands in for screen_loading as on
--- route cover, but draws the world itself (world_cache.draw_seamless at the
--- camera of the go) while the old map is gone and the new one is not yet
--- in the world view: "closed", and "opening" until world_map is on the new
--- map (OUT_MAX_S at most). The split's spread collect runs as on cover.
--- Over the world it draws world_dark's rest look with the target bright
--- (tint_rects), and the IN also waits for world_dark's uncover to end.
--- The summary line ends clouds_cover=0 (1 on route cover) seamless_frames=N
--- seamless_miss=N ("closed" frames with no world drawn).
+-- Route "seamless" (a v 4 unified world cache with its LOD up): no clouds.
+-- The IN reads every tile in view until world_cache.ready_for(camera) or
+-- SEAMLESS_WAIT_S, then go(); the cover item draws the world itself while the
+-- old map is gone and the new one is not yet in the world view.
+--
+-- The probe: M.frame(t) at each love.update start while a move runs. Each
+-- frame goes to the phase it ends in (in, load, out). Per frame lines are
+-- debug; the summary, steps, cache and worst-frame lines are info, once at
+-- the end of the move (info lines go to the peer).
 --
 -- Memory: lua_kb = collectgarbage("count"), tex_mb =
 -- love.graphics.getStats().texturememory / 2^20 (-1 if unreadable); "map" at
@@ -132,7 +43,7 @@ local log = require("mod.logger").get("WORLDMOVE")
 local M = {}
 
 M.CLOUDS_MODULE = "mod.ui.world_clouds"
-M.BUDGET_MS = 33          -- the owner's frame limit while clouds move
+M.BUDGET_MS = 33          -- frame limit while clouds move
 M.FAIL_HOLD_S = 2.5       -- the error shows this long before the clouds part
 M.MOVE_MAX_S = 60         -- the probe gives up on a move (logged; nothing else)
 M.COVER_MAX_S = 2.0       -- s from begin_in to covered (~0.4 s) before today's route
@@ -145,12 +56,12 @@ M.DARK_MODULE = "mod.ui.world_dark"
 M.FAIL_TEXT = "This land could not be loaded."   -- clouds add "Taking you back."
 M.NAMES = { kr1 = "kr1", kr2 = "krf", kr3 = "kro" }   -- KR_GAME -> log name
 M.PHASES = { "in", "load", "out" }
-M.PARTS_SHOWN = 4         -- pieces named per worst frame (W7B F1)
-M.CARD_HOLD_S = 2.5       -- W31A-02: the seamless fail card stays this long on the map back
+M.PARTS_SHOWN = 4         -- pieces named per worst frame
+M.CARD_HOLD_S = 2.5       -- the seamless fail card stays this long on the map back
 M.CARD_SHOT_S = 0.3       -- autotest: the card's shot this long after it went up
 M.CARD_SHOT_MAX_S = 5.0   -- autotest: the card waits at most this long for that shot
 M.CARD_SHOT = "world_fail_card"   -- runner.world_shot: _mp_autotest_<role>_world_fail_card.png
-M.BACK_LAND_MAX_S = 10.0  -- W31A-02: a way back waits this long for the failed map's load
+M.BACK_LAND_MAX_S = 10.0  -- a way back waits this long for the failed map's load
 
 M.move = nil       -- the running move
 M.last = nil       -- the last finished move: {line, result, route, ...}
@@ -158,7 +69,7 @@ M.back_of = nil    -- set while a failed move requests its way back
 M.clouds_broken = false   -- the clouds never covered or parted: off for the process
 M._no_clouds = false      -- the cloud module failed to load (not retried)
 M._told = {}              -- once-per-process error keys
-M.card = nil              -- W31A-02: the seamless fail card waiting for (or on) the map back
+M.card = nil              -- the seamless fail card waiting for (or on) the map back
 
 local BACK = { back = true }   -- begin_out's option after fail()
 
@@ -191,7 +102,7 @@ local function memory()
   return kb, mb
 end
 
--- W7B F1: world_cache's running counts (tile reads begun, uploads,
+-- world_cache's running counts (tile reads begun, uploads,
 -- evictions; world_cache.lua begin_load, install, evict), or nil.
 local function cache_counts()
   local wc = package.loaded["mod.coop.world_cache"]
@@ -240,15 +151,10 @@ local function cloud_yes(m, fn)
   return r == true or broken
 end
 
--- W21C-08 (TASK-649 #5, 658 #3): the error on route seamless, where no
--- clouds run: world_clouds.show_seamless_fail(screen, text) gives a handle
--- (m.seamless_fail, true when it gave none), cleared with
--- clear_seamless_fail(handle) when the move (or its way back) finishes.
--- Each call in a pcall; nothing when the module or the function is absent.
--- W21C-04 contract: show_seamless_fail gets the real map screen (the one
--- whose window is a live KUI view: screen_map, else the director's active
--- item, director.lua:224), so the wood card goes on screen_map.window; the
--- camera view (world_map.screen_view) only when neither has one.
+-- The error on route seamless, where no clouds run: show_seamless_fail gives
+-- a handle (m.seamless_fail, true when it gave none), cleared when the move
+-- (or its way back) finishes. It gets the real map screen (the one whose
+-- window is a live KUI view), else the camera view.
 local function fail_screen(view)
   local d = package.loaded["director"]
   local screens = { package.loaded["screen_map"], type(d) == "table" and d.active_item or nil }
@@ -286,7 +192,7 @@ local function clear_notice(m)
   seamless_notice("clear_seamless_fail", h)
 end
 
--- W21C-08 (A-3), autotest only: --mp-world-move-fail <piece> (the runner's
+-- Autotest only: --mp-world-move-fail <piece> (the runner's
 -- cfg.world_move_fail; the runner is loaded in autotest runs only). A covered
 -- move from the map takes it at its begin (m.force); it fires once at that
 -- piece, as a real failure there, and the flag is cleared then.
@@ -310,7 +216,7 @@ local function forced(m, piece)
   m.force = nil
   local cfg = runner_cfg()
   if cfg and cfg.world_move_fail == piece then cfg.world_move_fail = nil end
-  m.forced_fail = true   -- W31A-02: the fail card's autotest shot
+  m.forced_fail = true   -- the fail card's autotest shot
   log.info("[WORLDMOVE] autotest: forced fail at %s on %s->%s", piece, name_of(m.from),
     name_of(m.to))
   return true
@@ -324,10 +230,8 @@ local function force_commit(m)
   end
 end
 
--- W31A-02 (TASK-649 #5 / 658 #3 / 659 #3): a seamless move that fails once
--- its map is queued (commit, queue, init, prepare) has no live window then:
--- the old map is unloaded or about to be, the cover has none (TASK-659 run
--- 192309: "no card: no screen window"). Its card waits in M.card and goes up
+-- A seamless move that fails once its map is queued has no live window then:
+-- the old map is unloaded or about to be, the cover has none. Its card waits in M.card and goes up
 -- on the map back: the first frame no move runs and the director's active
 -- item is a map with a live KUI window (screen_map's init builds it). It
 -- stays CARD_HOLD_S, or until that window goes or a new move begins; in an
@@ -392,7 +296,7 @@ local function card_frame()
     if not win then return end
     cd.handle = seamless_notice("show_seamless_fail", screen, cd.text)
     if cd.handle == nil then
-      M.card = nil   -- W31D-01: one try only; seamless_notice already logged a throw
+      M.card = nil   -- one try only; seamless_notice already logged a throw
       return
     end
     cd.win, cd.t_up = win, now()
@@ -449,7 +353,7 @@ local function screen_view()
   return ok and type(v) == "table" and v or nil
 end
 
--- W23G-01: world_map's click glide (glide_target, gliding, settle_glide),
+-- world_map's click glide (glide_target, gliding, settle_glide),
 -- its first two returns; nil when world_map lacks it or it throws.
 local function glide_call(fn)
   local w = loaded(M.MAP_MODULE)
@@ -472,10 +376,10 @@ end
 -- The seamless IN's end: every tile in view resident (world_cache
 -- ready_for) and the uncover done, or SEAMLESS_WAIT_S since the click (the
 -- LOD shows under the rest; one line).
--- W11: asked at the go's camera rect, read once (m.ready_cam). On this
+-- Asked at the go's camera rect, read once (m.ready_cam). On this
 -- route that is the click's: no ease (m.cam is the cloud route's), no edge
 -- pan while a move runs, and world_map's first_camera keeps it.
--- W23G-01: the click's glide moves it: the rect is the glide's end, and the
+-- The click's glide moves it: the rect is the glide's end, and the
 -- go waits for the glide too (move_in settles it at the go).
 local function seamless_ready(m)
   if m.held then return true end
@@ -506,7 +410,7 @@ local function seamless_ready(m)
   return true
 end
 
--- W11: world_cache's maxima since the last call (move_ms, which starts
+-- world_cache's maxima since the last call (move_ms, which starts
 -- them over), or nil.
 local function cache_ms()
   local wc = loaded(M.CACHE_MODULE)
@@ -520,7 +424,7 @@ end
 -- sea and coming-soon cells black at world_dark.DARK, a grey game's cells
 -- world_map.GREY (world_dark.cells with the target live). nil when no dark
 -- layer is on (plain co-op, no fill): the world is drawn bright as before.
--- No `never` strip (W23E-01, as world_map.dark_on since W23D-02): world_dark
+-- No `never` strip (as world_map.dark_on): world_dark
 -- holds a never box as a hard hole, the sharp x = 0 / y = 1080 slice.
 local function tint_rects(m)
   local dk, w = loaded(M.DARK_MODULE), loaded(M.MAP_MODULE)
@@ -630,7 +534,7 @@ local function note_piece(m, name, ms)
   log.debug("[WORLDMOVE] f=%d phase=%s piece=%s piece_ms=%.1f", m.frames + 1, m.phase,
     name, ms)
   if ms > m.piece_ms then m.piece, m.piece_ms = name, ms end
-  if ms > 0 then m.parts[name] = (m.parts[name] or 0) + ms end   -- W7B F1
+  if ms > 0 then m.parts[name] = (m.parts[name] or 0) + ms end
 end
 
 function M.note(name, seconds)
@@ -659,37 +563,25 @@ function M.step(name, seconds)
   if m then add_step(m, name, (seconds or 0) * 1000, m.frames + 1) end
 end
 
--- TASK-659 split: on route cover the full collects of the old map's unload
--- (one per atlas group and one after, all/director.lua 2021 :345-367,
--- lib/klove/image_db.lua :333; 511-738 ms in one frame in run W4) and of the
--- landing (one per canvas image, image_db :227) are not run (fuse_proof's
--- swap) but owed here: gc_frame, called by fuse_proof's queued_item_ready
--- wrapper each frame, runs collectgarbage("step", 0) for at most
--- GC_STEP_MS a frame until GC_CYCLES cycle ends were seen after the last
--- owed collect (the cycle running at the drop may have marked the dropped
--- atlases already; the next whole one frees them). While the old map's
--- collect is owed (g.hold) no new atlas lands, so the old map's textures
--- never overlap the new map's more than today; nothing runs in the unload's
--- own frame. A landing's owed collect steps beside the landing, and its
--- ready answer waits for it; so each canvas image a landing drops (W4: 2
--- canvas landings a move) lives until two cycles end, not to the landing's
--- end as today. Past GC_MAX_FRAMES: one full collect (the floor). A move
--- that ends with a collect owed (failed, timeout, replaced) runs one full
--- collect in finish.
+-- On route cover the full collects of the old map's unload (one per atlas
+-- group, up to ~700 ms in one frame) and of the landing are not run but owed
+-- here: gc_frame runs collectgarbage("step", 0) for at most GC_STEP_MS a
+-- frame until GC_CYCLES cycle ends were seen after the last owed collect
+-- (the cycle running at the drop may have marked the dropped atlases
+-- already; the next whole one frees them). While the old map's collect is
+-- owed no new atlas lands, so old and new textures never overlap. Past
+-- GC_MAX_FRAMES: one full collect. A move that ends with a collect owed runs
+-- one full collect in finish.
 M.GC_STEP_MS = 6
 M.GC_CYCLES = 2
 M.GC_MAX_FRAMES = 120
 
--- TASK-659 split r2, memory guard: the spread keeps the old map's Lua
--- garbage live while the new map allocates (W4 lua_kb map->after: 18-28 MB
--- a move), and a joiner died of low memory in the low 2 GB (W5, largest
--- free block 2.7 MB). So the path is chosen once, at the old map's unload,
--- from world_cache.low2g(): the spread only with at least GC_FREE_MB free
--- and a GC_LARGEST_MB largest block there, else (or unreadable) today's full
--- collects for the whole move. GC_FREE_MB = the worst garbage held (W4 28.5
--- MB) + world_cache.LOW2G_WARN_MB 8 of margin. GC_LARGEST_MB = above both
--- joiner deaths' readings (W5b 2.7, W5 4.0 after the fill); every reading
--- seen is at most 7.8, so a reading like those takes today's path.
+-- Memory guard: the spread keeps the old map's Lua garbage live (18-28 MB)
+-- while the new map allocates, which can exhaust the low 2 GB. So the path is
+-- chosen once, at the old map's unload, from world_cache.low2g(): the spread
+-- only with at least GC_FREE_MB free and a GC_LARGEST_MB largest block, else
+-- (or unreadable) full collects for the whole move. GC_FREE_MB = the worst
+-- garbage held + 8 MB margin; GC_LARGEST_MB sits above observed crash readings.
 M.GC_FREE_MB = 37
 M.GC_LARGEST_MB = 4.5
 
@@ -791,7 +683,7 @@ local function steps_text(m)
   return #parts > 0 and table.concat(parts, " ") or "none"
 end
 
--- W7B F1: the frame just ended (f, ms) with its noted pieces and what
+-- The frame just ended (f, ms) with its noted pieces and what
 -- changed since the last frame start (m.prev): Lua KB, texture MB (nil when
 -- unreadable either side) and world_cache's reads, uploads, evictions.
 local function frame_detail(m, ms, kb, mb, r, u, e)
@@ -833,7 +725,7 @@ local function attach(on)
   if type(mh) == "table" then mh.world_move = on and M or nil end
 end
 
--- S2 r2: the old map takes no input from the request until the move ends.
+-- The old map takes no input from the request until the move ends.
 -- The director hands input to its active item (all/director.lua 2021
 -- :768-860); the map's own handlers (all-desktop/screen_map.lua :865-1068:
 -- Esc opens options or closes a panel, the mouse reaches its window: level
@@ -879,15 +771,15 @@ local function fail(m, piece, why)
   log.error("[WORLDMOVE] %s->%s failed at %s: %s; back on %s", name_of(m.from), name_of(m.to),
     piece, m.failed.why, name_of(m.from))
   cloud(m, "fail", M.FAIL_TEXT)
-  if m.route == "seamless" and m.queued_done then   -- W31A-02: up on the map back
+  if m.route == "seamless" and m.queued_done then   -- up on the map back
     card_wait(m)
-  elseif m.route == "seamless" and m.seamless_fail == nil then   -- W21C-08: no clouds here
+  elseif m.route == "seamless" and m.seamless_fail == nil then   -- no clouds here
     m.seamless_fail = seamless_notice("show_seamless_fail", m.view or screen_view(), M.FAIL_TEXT)
   end
 end
 
 -- The clouds did not cover or part in time: the move goes on without them
--- and they stay off for the rest of the process (no reset in TASK-658).
+-- and they stay off for the rest of the process (no reset).
 local function give_way(m, what, s)
   if M.clouds_broken then return end
   M.clouds_broken = true
@@ -895,9 +787,9 @@ local function give_way(m, what, s)
     name_of(m.from), name_of(m.to), what, s)
 end
 
--- TASK-660: lockstep's [NET MOVE] probe (move_begin / move_end), read at call
--- time; nothing without lockstep (solo, tests). S660-1: only name_of() values
--- and finish's fixed words (shown, failed, timeout, replaced) go in.
+-- lockstep's [NET MOVE] probe (move_begin / move_end), read at call time;
+-- nothing without lockstep (solo, tests). Only name_of() values and finish's
+-- fixed words (shown, failed, timeout, replaced) go in.
 local function net_move(fn, ...)
   local ls = package.loaded["mod.net.lockstep"]
   if type(ls) == "table" and type(ls[fn]) == "function" then pcall(ls[fn], ...) end
@@ -911,8 +803,8 @@ local function finish(m, result, t)
   if m.item and m.init_wrap and rawget(m.item, "init") == m.init_wrap then
     m.item.init = m.init_orig
   end
-  clear_notice(m)   -- W21C-08: a way back took it over first (go_back)
-  if m.gc then   -- TASK-659 split: the owed collect, at once
+  clear_notice(m)   -- a way back took it over first (go_back)
+  if m.gc then   -- the owed collect, at once
     local g = m.gc
     m.gc = nil
     local t0 = now()
@@ -983,7 +875,7 @@ local function ease_camera(m, k)
   if not ok then m.cam = nil end
 end
 
--- W15l S19K-1 (security audit 2026-12-23): a host's start_battle in another
+-- Security: a host's start_battle in another
 -- game switches a ready client from its map with no limit (command_exec
 -- travel_for_start), each switch costing Lua heap in the low 2 GB. So at
 -- most CAP_MOVES moves from the map begin in any CAP_WINDOW_S (the clock of
@@ -1049,13 +941,13 @@ function M.begin(p, dir, t_req, go, walk)
   local back = M.back_of
   local ai = type(dir) == "table" and dir.active_item or nil
   if not back and not (type(ai) == "table" and ai.item_name == "map") then return nil end
-  if not back then   -- W15l S19K-1: the burst cap
+  if not back then   -- the burst cap
     local why = cap_check(t_req or now())
     if why then return cap_refuse(p, why) end
-    clear_card("a new move")   -- W31A-02: a way back keeps it
+    clear_card("a new move")   -- a way back keeps it
   end
   if M.move then finish(M.move, "replaced") end
-  cache_ms()   -- W11: this move's maxima start at 0
+  cache_ms()   -- this move's maxima start at 0
   local kb, mb = memory()
   local m = { p = p, dir = dir, t_req = t_req or now(), from = p.from, to = p.game,
     phase = "in", piece = nil, piece_ms = -1, frames = 0, net = 0, worst_ms = 0,
@@ -1069,7 +961,7 @@ function M.begin(p, dir, t_req, go, walk)
     m.clouds, m.back, m.failed_from = back.clouds, true, back.failed
     if back.route == "seamless" then
       m.seamless, m.view = true, back.view
-      m.seamless_fail = back.notice_back   -- W21C-08: up until this way back finishes
+      m.seamless_fail = back.notice_back   -- up until this way back finishes
     end
   elseif type(go) == "function" and M.seamless_ok() then
     -- The v 4 world: no clouds; go() once the tiles in view are read.
@@ -1079,7 +971,7 @@ function M.begin(p, dir, t_req, go, walk)
     if m.clouds then
       if cloud(m, "begin_in", { from = name_of(m.from), to = name_of(m.to) }) == true then
         m.go, m.t_in, m.cam = go, now(), camera_plan(m)
-        m.walk = walk   -- S3b: the tree walk still to run under the clouds, or nil
+        m.walk = walk   -- the tree walk still to run under the clouds, or nil
       else
         m.clouds = nil   -- refused (a move of theirs still runs): today's route
       end
@@ -1087,7 +979,7 @@ function M.begin(p, dir, t_req, go, walk)
   end
   m.route = m.clouds and "cover" or "loading"
   if m.seamless then m.route = "seamless" end
-  if not back and covered_route(m) then m.force = force_armed() end   -- W21C-08 (A-3)
+  if not back and covered_route(m) then m.force = force_armed() end
   M.move = m
   net_move("move_begin", name_of(m.from), name_of(m.to))
   if not back then lock_input(m, ai) end
@@ -1120,14 +1012,10 @@ local function go_map(dir)
   end
 end
 
--- W31A-02: image_db's or sound_db's queue still loading. A map queued by the
--- move puts its atlases and sounds there (all/director.lua 2021 :432-444);
--- the director lands them in queued_item_ready (:617-619), held on the old
--- map's unload frame (gc_frame). Unloaded before they land, the map frees
--- nothing (image_db :286-293, "does not exist") and they stay queued ahead of
--- the way back's: the old game's same-named atlases then count as "already
--- loaded" (image_db :358-367) with the failed game's frames, and the way
--- back's map init finds no frame (TASK-659 run 192309: kui.lua:646 nil ss).
+-- image_db's or sound_db's queue still loading. Unloaded before its atlases
+-- land, a map frees nothing and they stay queued ahead of the way back's: the
+-- old game's same-named atlases then count as "already loaded" with the
+-- failed game's frames, and the way back's map init finds no frame.
 local function landing_pending()
   local I, S = loaded("klove.image_db"), loaded("sound_db")
   local function n(t) return type(t) == "table" and #t or 0 end
@@ -1135,9 +1023,8 @@ local function landing_pending()
   return S ~= nil and (S.load_queue_current ~= nil or n(S.load_queue) > 0)
 end
 
--- W31A-02: a map whose init never ran (or threw before it) has no window,
--- and screen_map:destroy indexes it (all-desktop/screen_map.lua 2021 :802,
--- the 2026 game's :706): its destroy is cut short in a pcall so the
+-- A map whose init never ran (or threw before it) has no window, and
+-- screen_map:destroy indexes it: its destroy is cut short in a pcall so the
 -- director's unload still ends (its collect); atlases and sounds go as today.
 local function unload_failed(dir, item)
   local unload = dir._mp_fuse_original_unload or dir.unload_item
@@ -1178,7 +1065,7 @@ local function go_back(m, c)
   dir.queued_item, dir.queued_item_init = nil, nil
   local proof = require("mod.coop.fuse_proof")
   if proof.pending == m.p then proof.pending = nil end
-  -- W21C-08: the seamless error notice goes over to the way back (begin)
+  -- The seamless error notice goes over to the way back (begin)
   m.notice_back, m.seamless_fail = m.seamless_fail, nil
   finish(m, "failed")
   M.back_of = m
@@ -1236,7 +1123,7 @@ end
 
 -- The director calls this each frame once the new map was drawn (2021 :683).
 -- After a failure (this move's prepare, or the move this one goes back for)
--- the clouds part only with back = true (TASK-658); a refused begin_out is
+-- the clouds part only with back = true; a refused begin_out is
 -- asked again next frame, up to OUT_MAX_S.
 local function cover_open(m, c)
   if c.transition_state ~= "closed" then return end
@@ -1267,7 +1154,7 @@ local function new_cover(m)
     m.t_close = now()
     self.transition_state = "closing"
     if M.clouds_broken or cloud_yes(m, "covered") then
-      -- TASK-659 split: covered at the queue: "closed" from the next frame,
+      -- Covered at the queue: "closed" from the next frame,
       -- so the old map's unload (2021 :650) runs apart from the queue's frame
       m.phase = "load"
       m.q_frame = m.frames
@@ -1349,7 +1236,7 @@ function M.frame(t)
   local m = M.move
   if not m then return end
   local ms = (t - (m.last_t or m.t_req)) * 1000
-  m.last_t, m.last_ms = t, ms   -- W11: world_cache's IN throttle reads last_ms
+  m.last_t, m.last_ms = t, ms   -- world_cache's IN throttle reads last_ms
   m.frames = m.frames + 1
   local dir = m.dir
   if m.queued and dir.queued_item_init and not m.seen_init then
@@ -1389,7 +1276,7 @@ function M.frame(t)
 end
 
 --------------------------------------------------------------------------------
--- The clouds on the world map (S2)
+-- The clouds on the world map
 --------------------------------------------------------------------------------
 
 -- The cloud module, or nil; a module that fails to load is not retried.
@@ -1415,7 +1302,7 @@ local function guard(c, fn, ...)
 end
 
 --------------------------------------------------------------------------------
--- S3: the tree check ahead of the click
+-- The tree check ahead of the click
 --------------------------------------------------------------------------------
 -- fuse_proof.request's early tree check (fuse_switch.tree_ok: about 1,500
 -- names listed and looked up, 80-160 ms) ran in the click's frame. While
@@ -1428,11 +1315,11 @@ end
 -- to the click when it is at most TREE_MAX_AGE_S old (from the walk's
 -- start) and was walked on this same map visit (KR_GAME and the map's
 -- window unchanged). Anything else (no pass yet, a refusal, a stale one) and
--- the click walks as today (S3b: under the clouds, M.tree_later). The kept
+-- the click walks under the clouds (M.tree_later). The kept
 -- pass is dropped when the world map is
 -- not on screen, a switch is pending or a move runs; a pass older than
 -- TREE_REWALK_S is walked again. fuse_switch.prepare still walks the whole
--- tree itself before anything changes (S397-1, unchanged): a pass kept
+-- tree itself before anything changes: a pass kept
 -- here only lets the clouds start; it never lets a switch through.
 M.TREE_GAMES = { "kr2", "kr3" }
 M.TREE_PIECE_ITEMS = 48
@@ -1482,7 +1369,7 @@ end
 
 -- One piece of the walk w; true once it ended (w.ok: a pass). Every listed
 -- name (file or folder) counts in w.seen; past MAX_TREE_ITEMS the walk ends
--- with no pass (S659S3-1: planted empty folders or chained junctions).
+-- with no pass (caps planted empty folders or chained junctions).
 local function tree_piece(w, fs)
   local t0, n = now(), 0
   while n < M.TREE_PIECE_ITEMS and (now() - t0) * 1000 < M.TREE_PIECE_MS do
@@ -1562,7 +1449,7 @@ function M.tree_pass(game)
   return { files = v.files, ahead = true }
 end
 
--- S3b: a click with no pass yet (the walk ahead not finished) and the
+-- A click with no pass yet (the walk ahead not finished) and the
 -- clouds available: fuse_proof.request takes this walk instead of tree_ok.
 -- It is the same walk (tree_walk, tree_piece), but counting every file not
 -- from the exe, so a refusal reads exactly as tree_ok's; begin hands it to
@@ -1599,7 +1486,7 @@ local function go_failed(m, err, piece)
 end
 
 local function lone_out(m)
-  if m.route == "seamless" then   -- W21C-08: no clouds; the notice held FAIL_HOLD_S
+  if m.route == "seamless" then   -- no clouds; the notice held FAIL_HOLD_S
     if now() - m.failed.t >= M.FAIL_HOLD_S then finish(m, "failed") end
     return
   end
@@ -1620,7 +1507,7 @@ end
 -- hold() (the loading mark), the camera on the target and go(): the director
 -- queues the map this same frame, behind full cover. Not covered within
 -- COVER_MAX_S: go() now on today's route, the clouds off.
--- S3b: one piece of the move's tree walk (TREE_PIECE_ITEMS / TREE_PIECE_MS).
+-- One piece of the move's tree walk (TREE_PIECE_ITEMS / TREE_PIECE_MS).
 -- True while it runs or once it passed (m.walk nil); false once refused:
 -- tree_ok's reason, the clouds fail and part with back = true (go_failed).
 -- A walk not done COVER_MAX_S after begin_in walks its rest in that frame
@@ -1686,17 +1573,17 @@ local function move_in(m)
       m.held = true
       cloud(m, "hold")
       ease_camera(m, 1)
-      glide_call("settle_glide")   -- W23G-01: the go's camera is the framed one
+      glide_call("settle_glide")   -- the go's camera is the framed one
       m.phase = "load"
       note_piece(m, "covered", 0)
     end
-    if m.walk then return end   -- S3b: go() only once the walk passed
+    if m.walk then return end   -- go() only once the walk passed
     if m.route == "seamless" then   -- the camera of the go, the dark at rest
       m.view, m.tint = screen_view(), tint_rects(m)
     end
     local go = m.go
     m.go = nil
-    -- W21C-08 forced prepare: fuse_proof's prepare skipped (applied) and
+    -- Forced prepare: fuse_proof's prepare skipped (applied) and
     -- refused (failed), so the old game's map is queued as on a real refusal
     if forced(m, "prepare") then m.p.applied, m.p.failed = true, "prepare: " .. M.FORCE_WHY end
     local ok, err = pcall(go)
@@ -1718,7 +1605,7 @@ local function move_in(m)
   end
 end
 
--- main_hook, every frame with --mp-world-map: a piece of the tree walk (S3),
+-- main_hook, every frame with --mp-world-map: a piece of the tree walk,
 -- prepare() on the world map while no move runs, update(dt) always, then
 -- the running move's IN.
 function M.map_frame(dt)
@@ -1731,7 +1618,7 @@ function M.map_frame(dt)
       log.error("tree walk failed: %s", first_line(t_err))
     end
   end
-  local c_ok, c_err = pcall(card_frame)   -- W31A-02
+  local c_ok, c_err = pcall(card_frame)
   if not c_ok then
     M.card = nil
     log.error("[WORLDMOVE] fail card: %s", first_line(c_err))
@@ -1753,7 +1640,7 @@ function M.map_frame(dt)
 end
 
 -- main_hook's love.draw, after the game's draw and outside any pcall: the
--- clouds push, pcall their drawing and pop themselves (TASK-658); they draw
+-- clouds push, pcall their drawing and pop themselves; they draw
 -- nothing while idle. Off for good once they failed to cover or part.
 function M.draw_clouds()
   if M.clouds_broken then return end

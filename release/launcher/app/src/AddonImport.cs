@@ -1,6 +1,4 @@
-// "Add a mod" (TASK-314 T2; docs/design/addons-and-versions.md CM1-CM3, SEC7-SEC10).
-//
-// Turns a mod the player downloaded (an exe repack, a .zip/.love, a folder, or save-folder
+// "Add a mod": turns a mod the player downloaded (an exe repack, a .zip/.love, a folder, or save-folder
 // script files) into a new addon in rally-addons, switched off. It reads the source as bytes
 // and never runs, loads, shell-opens or thumbnails it. The game install folder is only read.
 //
@@ -8,7 +6,7 @@
 // which is then renamed to rally-addons\<id> when that name is free. A failed import deletes
 // the files and folders it created there, one by one, and nothing else (DeleteOwn). The one
 // other write is ClearCustomScript, on the player's click: one exact line out of the save
-// folder's settings.lua, with a backup next to it first (SEC9).
+// folder's settings.lua, with a backup next to it first.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -21,7 +19,6 @@ namespace CoopLauncher
 {
     internal static class AddonImport
     {
-        // ---------- the vanilla base (release-engineer pins, CM2.2) ----------
         // From Kingdom Rush.vanilla.exe 6.4.46 (Steam, 64-bit): SHA-256 over its file entries
         // except main.lua, version.lua and mod/ (1,442 entries), sorted by name bytes, each as
         // "<name>\0<crc32 as 8 lowercase hex>\0<size in decimal>\n". A co-op install keeps
@@ -49,20 +46,19 @@ namespace CoopLauncher
             public int Unchanged;
             public List<string> Copied = new List<string>();
             public List<string> NotImported = new List<string>();    // "<name>: why"
-            public List<string> ProgramFiles = new List<string>();   // CM2.5
-            public List<string> OtherTypes = new List<string>();     // SEC10, not copied
-            public string CustomScriptLine;                          // S3: the settings.lua line, or null
+            public List<string> ProgramFiles = new List<string>();
+            public List<string> OtherTypes = new List<string>();     // not copied
+            public string CustomScriptLine;                          // the settings.lua line, or null
         }
 
         // A refusal the import screen shows as is.
-        // An InvalidOperationException, so MainForm shows it and never logs it (SEC12: entry
-        // names stay on Rally's own screen).
+        // An InvalidOperationException, so MainForm shows it and never logs it (entry names
+        // stay on Rally's own screen).
         public sealed class Refused : InvalidOperationException { public Refused(string m) : base(m) { } }
 
-        // ---------- names (CM2.4, CM3) ----------
+        // ---------- names ----------
 
-        // CM3: files the game loads before addons mount (docs/research/community-mods-load-order.md
-        // section 1), lower case. main.lua, conf.lua and version.lua are handled by name first.
+        // Files the game loads before addons mount, lower case. main.lua, conf.lua and version.lua are handled by name first.
         static readonly HashSet<string> EarlyFiles = new HashSet<string>(StringComparer.Ordinal) {
             "main_globals.lua", "all/constants.lua", "log_levels_release.lua", "features.lua",
             "all/storage.lua", "all/storage_io_generic.lua", "all/main_utils.lua", "all/i18n.lua",
@@ -132,7 +128,7 @@ namespace CoopLauncher
             using (var h = System.Security.Cryptography.SHA256.Create()) return AddonPin.Hex(h.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString())));
         }
 
-        // ---------- the source path (CM2.1) ----------
+        // ---------- the source path ----------
 
         static readonly Regex LocalPathRx = new Regex(@"^[A-Za-z]:\\", RegexOptions.CultureInvariant);
 
@@ -153,7 +149,7 @@ namespace CoopLauncher
         }
 
         // A picked folder must not be the save folder, rally-addons, the game folder or a parent
-        // of any of them, or be inside rally-addons or the game folder (SEC9, CM2.5).
+        // of any of them, or be inside rally-addons or the game folder.
         public static string FolderProblem(string folder, string saveFolder, string gameFolder)
         {
             string f = Norm(folder);
@@ -170,7 +166,7 @@ namespace CoopLauncher
 
         static string Norm(string p) { return Resolved(p); }
 
-        // S314T2-2: a folder's resolved path, with junctions, links and 8.3 names followed, so
+        // A folder's resolved path, with junctions, links and 8.3 names followed, so
         // folders compare by identity and not by spelling. The plain full path when it can't
         // be opened (a folder that doesn't exist yet).
         internal static string Resolved(string p)
@@ -215,7 +211,7 @@ namespace CoopLauncher
             string lower = Lower(name);
             int slash = lower.IndexOf('/');
             string top = slash < 0 ? null : lower.Substring(0, slash);
-            // CM2.4 and CM3, by name, whatever the CRC says. The save-folder names (args,
+            // By name, whatever the CRC says. The save-folder names (args,
             // settings, slot_*) count at the top only: the game itself ships
             // kr1/data/slot_template.lua and _assets/kr1-desktop/sounds/settings.lua.
             if (lower == "main.lua") throw new Refused("This mod replaces the game's start file (main.lua), the same file co-op uses. It can't load with co-op.");
@@ -242,7 +238,7 @@ namespace CoopLauncher
             p.R.Copied.Add(name);
         }
 
-        // ---------- archives: .exe, .zip, .love (SEC7) ----------
+        // ---------- archives: .exe, .zip, .love ----------
 
         public static Report FromArchive(string source, string saveFolder, Base b, Limits lim = null)
         {
@@ -260,7 +256,7 @@ namespace CoopLauncher
             return Write(p, saveFolder, Path.GetFileNameWithoutExtension(source), null, lim);
         }
 
-        // SEC7 in one reader: the end record, the central directory and each local header, read
+        // One reader: the end record, the central directory and each local header, read
         // strictly; every entry is inflated with Rally's own counters and its CRC computed.
         internal static class StrictZip
         {
@@ -420,7 +416,7 @@ namespace CoopLauncher
             string fp = FolderProblem(source, saveFolder, gameFolder);
             if (fp != null) throw new Refused(fp);
             var p = new Plan { Lim = lim };
-            // SEC8: reparse points (junctions, symlinks, mount points) refused at every level,
+            // Reparse points (junctions, symlinks, mount points) refused at every level,
             // the picked folder included.
             if (isLink(dir)) throw new Refused("That folder is a link, which Rally doesn't follow.");
             var files = new List<KeyValuePair<string, FileInfo>>();
@@ -471,16 +467,16 @@ namespace CoopLauncher
             }
         }
 
-        // ---------- save-folder scripts (S3, SEC9) ----------
+        // ---------- save-folder scripts ----------
 
-        // SEC9's exact line, explicit ASCII classes, CultureInvariant, no IgnoreCase.
+        // The exact line, explicit ASCII classes, CultureInvariant, no IgnoreCase.
         public static readonly Regex CustomScriptRx = new Regex("^[ \\t]*custom_script[ \\t]*=[ \\t]*\"([A-Za-z0-9_.-]+)\"[ \\t]*,?[ \\t]*$", RegexOptions.CultureInvariant);
         static readonly Regex ScriptNameRx = new Regex(@"^[A-Za-z0-9_-]{1,64}\.lua\z", RegexOptions.CultureInvariant);
         static readonly HashSet<string> ScriptNever = new HashSet<string>(StringComparer.Ordinal) { "main", "conf", "version", "args", "settings" };
         const string ScriptDirPrefix = "script-";
 
         // Picked script files -> a Rules addon: the files under script-<id>/ and an addon.lua that
-        // Rally writes, which loads them and hands their callbacks to co-op (CM5).
+        // Rally writes, which loads them and hands their callbacks to co-op.
         public static Report FromScripts(string[] picked, string saveFolder, string gameFolder, Limits lim = null, Func<FileSystemInfo, bool> isLink = null)
         {
             lim = lim ?? new Limits();
@@ -537,10 +533,10 @@ namespace CoopLauncher
             sb.Append("  if not chunk then error(err) end\n");
             sb.Append("  return chunk\n");
             sb.Append("end)\n");
-            // The game's contract (tools/game_src/main.lua:393-399): require the script, then use
+            // The game's contract: require the script, then use
             // the global custom_script. A copy the game already loaded (settings.lua still names
             // it) is dropped so this addon's copy loads. The global is cleared afterwards, so only
-            // co-op's CM5 runner calls the callbacks, never the game a second time.
+            // co-op's script runner calls the callbacks, never the game a second time.
             sb.Append("for name in pairs(names) do package.loaded[name] = nil end\n");
             sb.Append("rawset(_G, \"custom_script\", nil)\n");
             sb.Append("local r = require(\"").Append(main).Append("\")\n");
@@ -548,7 +544,7 @@ namespace CoopLauncher
             sb.Append("rawset(_G, \"custom_script\", nil)\n");
             sb.Append("if type(s) ~= \"table\" then error(\"the script set no custom_script table\") end\n");
             sb.Append("if s.init then s:init() end\n");
-            // CM5 calls t:name(...). Each callback passes the script itself as self, also when
+            // The runner calls t:name(...). Each callback passes the script itself as self, also when
             // its methods come through a metatable.
             sb.Append("local t = {}\n");
             sb.Append("for _, n in ipairs({ \"update\", \"keypressed\", \"mousepressed\", \"game_init\" }) do\n");
@@ -558,14 +554,14 @@ namespace CoopLauncher
             return sb.ToString();
         }
 
-        // settings.lua's custom_script line, when exactly one line matches SEC9's rule; null
+        // settings.lua's custom_script line, when exactly one line matches the rule; null
         // otherwise. value: the script name it sets.
         public static string FindCustomScript(string saveFolder, out string value)
         {
             value = null;
             var f = new FileInfo(Path.Combine(saveFolder, "settings.lua"));
             if (!f.Exists || (f.Attributes & FileAttributes.ReparsePoint) != 0) return null;
-            // S554-7: shared read, so the game's own settings write never fails while this reads.
+            // Shared read, so the game's own settings write never fails while this reads.
             byte[] b;
             int n;
             try { if (!CoopProgress.ReadCapped(f, CoopProgress.MaxBytes, FileShare.ReadWrite | FileShare.Delete, null, out b, out n)) return null; }
@@ -604,7 +600,7 @@ namespace CoopLauncher
             return found;
         }
 
-        // SEC9: removes only the one line that matches exactly, after a backup copy next to it.
+        // Removes only the one line that matches exactly, after a backup copy next to it.
         // Returns the backup's file name. Anything else: an exception whose text says what to do.
         public static string ClearCustomScript(string saveFolder)
         {
@@ -613,7 +609,7 @@ namespace CoopLauncher
             if (!save.Exists || (save.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("The game's save folder can't be used.");
             if (!f.Exists || (f.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("There is no settings.lua that Rally can change.");
             const string notOne = "Rally can't find exactly one plain custom_script line in settings.lua. Open it in a text editor and remove the custom_script line yourself.";
-            // S562-1: capped, and FileShare.Read (no write sharing), since the result is written back.
+            // Capped, and FileShare.Read (no write sharing), since the result is written back.
             byte[] b;
             int n;
             if (!CoopProgress.ReadCapped(f, CoopProgress.MaxBytes, FileShare.Read, null, out b, out n)) throw new InvalidOperationException(notOne);
@@ -648,7 +644,7 @@ namespace CoopLauncher
             return backup;
         }
 
-        // ---------- the new folder (CM2.3) ----------
+        // ---------- the new folder ----------
 
         static readonly Regex TempRx = new Regex(@"^import-[0-9a-f]{12}\.tmp\z", RegexOptions.CultureInvariant);
 
@@ -664,7 +660,7 @@ namespace CoopLauncher
             string id = sb.ToString().TrimEnd('-');
             if (id.Length > 32) id = id.Substring(0, 32).TrimEnd('-');
             if (id.Length == 0) return "mod";
-            // S314T2-1: never a Windows device name as the folder name (con, nul, com1 ...).
+            // Never a Windows device name as the folder name (con, nul, com1 ...).
             return AddonPin.IsDeviceName(id) ? id + "-mod" : id;
         }
 

@@ -1,6 +1,5 @@
-// TASK-646: the world fill cache, as release/launcher/world-cache-format.md says (signed by the
-// security-reviewer with changes S646-1..8). v 3 (the owner, 2026-12-21): the fill between the
-// three world maps is the owner's approved art (assets/world_fill_v5.png since V12, embedded, no game
+// The world fill cache, as release/launcher/world-cache-format.md says. The fill between the
+// three world maps is the launcher's own art (assets/world_fill_v5.png, embedded, no game
 // pixels), cut into 512 x 512 stored-block PNG tiles plus fill_lod.png; the launcher's home
 // background (launcher_background.png, 2560 x 1440) is composed from it and the player's own
 // three maps; all with world.json into %LOCALAPPDATA%\CoopModLauncher\world\current through
@@ -19,7 +18,7 @@ using System.Text.RegularExpressions;
 
 namespace CoopLauncher
 {
-    // A failure with a reason from the fixed list (format section 9 / S646-2).
+    // A failure with a reason from the fixed list (format section 9).
     internal sealed class WorldFail : Exception
     {
         public readonly string Reason;
@@ -31,11 +30,11 @@ namespace CoopLauncher
     {
         public string Game, ArtDir;
         public ArtFrame Map;
-        // TASK-710: the game's map cloud frames by Art id (cloud, cloud_kro_11, cloud_kro_12); may be null
+        // The game's map cloud frames by Art id (cloud, cloud_kro_11, cloud_kro_12); may be null
         public Dictionary<string, ArtFrame> Clouds;
     }
 
-    // ---------- PNG: the launcher's own writer, stored zlib blocks only (S646-1) ----------
+    // ---------- PNG: the launcher's own writer, stored zlib blocks only ----------
     internal static class WorldPng
     {
         static readonly byte[] Sig = { 137, 80, 78, 71, 13, 10, 26, 10 };
@@ -177,10 +176,10 @@ namespace CoopLauncher
         }
     }
 
-    // ---------- world.json: writer and strict reader (format section 4, S646-3) ----------
+    // ---------- world.json: writer and strict reader (format section 4) ----------
     internal static class WorldJson
     {
-        // TASK-671 S671-2: \z, not $ ($ also matches before a final newline)
+        // \z, not $ ($ also matches before a final newline)
         static readonly Regex Num = new Regex(@"^-?[0-9]+(\.[0-9]+)?\z");
         static readonly Regex Hex64 = new Regex("^[0-9a-f]{64}\\z");
         public const int MaxBytes = 16384;
@@ -302,38 +301,33 @@ namespace CoopLauncher
     internal static class WorldCache
     {
         public const string Format = "rally-world-fill";
-        // v 3 (the owner, 2026-12-21, 06:20 to 06:34): the fill is his approved stitched art,
-        // assets/world_fill_v3.png (2048 x 1875; superseded by world_fill_v4.png below), embedded in
-        // the exe, cut into 512 x 512 tiles in art pixels plus a 256 x 234 preview (fill_lod.png).
-        // The recipe port (WorldRecipe.Build) no longer runs in a build. Any change to what the
-        // build writes changes RecipeId or Port, so an older cache is rebuilt (format section 4).
-        // v 4 (the owner, 07:14, unified world): the tiles and fill_lod.png hold the whole world as
-        // the player sees it, composed on this PC (ComposeWorld): the strip colour, the fill art,
-        // then the player's own three maps (Origins, Frontiers, KR1 on top), area-scaled onto their
-        // rectangles. All 16 tiles are opaque and listed. Nothing composed is ever shipped.
-        // v9 (the owner, 2026-12-21 23:44, TASK-699): the 1:1 world-native-v9 layout (3396 x 3396,
-        // Frontiers over KR1) and its fill, assets/world_fill_v4.png (2048 x 2048, clear over the
-        // three maps); same format v 4, new recipe id and port, so a v8 cache is rebuilt.
-        // V12 (2026-12-23): assets/world_fill_v5.png (same 2048 x 2048, same alpha plane, the walled
-        // harbor village and SE island). Recipe id and port stay (the mod pins them); the fill's
-        // SHA-256 is in both cache keys, so every v4-fill cache is rebuilt.
+        // The fill art is embedded in the exe (2048 x 2048, clear over the three maps). The tiles
+        // and fill_lod.png hold the whole world as the player sees it, composed on this PC
+        // (ComposeWorld): the strip colour, the fill art, then the player's own three maps
+        // (Origins, Frontiers, KR1 on top) in the 1:1 world-native layout (3396 x 3396), area-scaled
+        // onto their rectangles. All 16 tiles are opaque and listed. Nothing composed is ever shipped.
+        // Any change to what the build writes changes RecipeId, Port, ComposeRev or the fill's
+        // SHA-256, all in the cache keys, so an older cache is rebuilt (format section 4).
+        // Recipe id and port are also pinned by the mod.
         public const int V = 4;
         public const string RecipeId = "unified-world-v9-20261221";
         public const int Port = 5;
-        // TASK-709: what the launcher composes changed (south band off, the north seam) while the
-        // mod-pinned recipe id and port stay; in both cache keys, so every older cache is rebuilt.
+        // What the launcher composes, versioned apart from the mod-pinned recipe id and port.
         public const string ComposeRev = "compose-v10-seam-1";
         public const int Tile = 512;
         public const int ArtW = 2048, ArtH = 2048, LodW = 256, LodH = 256;
         public const string LodFile = "fill_lod.png";
         public const string FillResource = "world_fill_v5.png";
-        // the PNG file's SHA-256 (the owner's file), and its pixels' (RGBA rows, top to bottom)
+        // A game not on this PC (2 of 3, KR1 always in): its key in world.json and in
+        // WorldKey. 64 zeros is never a sha256 of art, so a later install of that game rebuilds.
+        internal static readonly string AbsentKey = new string('0', 64);
+        // the PNG file's SHA-256, and its pixels' (RGBA rows, top to bottom)
         // as an independent decoder read them: a GDI+ decode that changes any pixel fails
         public const string FillSha256 = "7de8ff0bbe20feaa12a731a4d5af65df6c054acce9224a94777a38a554916dec";
         public const string FillPixelSha256 = "8aef4cf7639497ac6d06927bc9ade655deb8deba7d85c593808252007efaf0b4";
         // the art's opaque rim under each map edge, in art pixels (measured: under 2 everywhere)
         public const int Rim = 2;
-        // launcher_background.py's image (SPEC 71 section 2), same folder, same swap, same key
+        // launcher_background.py's image, same folder, same swap, same key
         public const string BgFile = "launcher_background.png";
         public const string CloudPage = "screen_map-2.png";
         // fog.py:1-4 boxes on Origins' screen_map-2 page: x0, y0, x1, y1
@@ -352,7 +346,7 @@ namespace CoopLauncher
         static string Sha(string s) { return Sha(Encoding.ASCII.GetBytes(s)); }
         static string Hex(byte[] h) { var sb = new StringBuilder(64); foreach (byte x in h) sb.Append(x.ToString("x2")); return sb.ToString(); }
 
-        // ---------- source art (format section 5, S646-7) ----------
+        // ---------- source art (format section 5) ----------
         // A cached atlas page: byte cap, PNG signature and an IHDR of exactly 2048 x 2048 checked
         // before GDI+ sees it (from a stream, never a path). Returns BGRA, 2048*2048*4.
         public static byte[] DecodePage(string artDir, string page)
@@ -391,7 +385,7 @@ namespace CoopLauncher
         // A rectangle of a BGRA page as BGRA.
         public static byte[] Crop(byte[] page, int x, int y, int w, int h)
         {
-            // compared by subtraction: x + w could wrap for a hand-edited frames.json (S646b-3)
+            // compared by subtraction: x + w could wrap for a hand-edited frames.json
             if (x < 0 || y < 0 || w <= 0 || h <= 0 || w > PageSide || h > PageSide || x > PageSide - w || y > PageSide - h) throw new WorldFail("art read");
             var o = new byte[w * h * 4];
             for (int r = 0; r < h; r++) Buffer.BlockCopy(page, ((y + r) * PageSide + x) * 4, o, r * w * 4, w * 4);
@@ -420,7 +414,7 @@ namespace CoopLauncher
             public Dictionary<string, string> Keys = new Dictionary<string, string>();
         }
 
-        // v 3: the maps only, plus the fill art's key; the Origins cloud boxes are read only for
+        // The maps only, plus the fill art's key; the Origins cloud boxes are read only for
         // the recipe port (clouds = true, the --world-compare tool).
         public static SourceArt ReadArt(IDictionary<string, WorldSource> src) { return ReadArt(src, false); }
 
@@ -429,7 +423,7 @@ namespace CoopLauncher
             return ReadArt(src, clouds, WorldRecipe.Games);
         }
 
-        // TASK-701: only the games named (the ones on this PC); the others are never opened.
+        // Only the games named (the ones on this PC); the others are never opened.
         internal static SourceArt ReadArt(IDictionary<string, WorldSource> src, bool clouds, IList<string> games)
         {
             var a = new SourceArt();
@@ -460,7 +454,7 @@ namespace CoopLauncher
             return a;
         }
 
-        // ---------- the fill art (v 3) ----------
+        // ---------- the fill art ----------
         // For tests: other bytes in place of the embedded file (a mutant), or a pixel change after
         // the decode.
         internal static Func<byte[]> TestFillBytes { get; set; }
@@ -518,7 +512,7 @@ namespace CoopLauncher
         public static double ArtSy { get { return (WorldRecipe.Y1 - WorldRecipe.Y0) / ArtH; } }
 
         // Opaque fill pixels whose centre is inside a map's rectangle, deeper than Rim art pixels
-        // from its edge. The owner's rule (06:20): no fill inside the three maps; must be 0.
+        // from its edge. No fill inside the three maps; must be 0.
         public static long FillUnderMaps(byte[] bgra)
         {
             long n = 0;
@@ -581,8 +575,8 @@ namespace CoopLauncher
             return o;
         }
 
-        // v 4: the whole world on the art grid (ArtW x ArtH, BGRA, opaque): the strip colour
-        // (34, 29, 27 BGR), the fill art over it, then each map in WorldRecipe.Order (v9: Origins,
+        // The whole world on the art grid (ArtW x ArtH, BGRA, opaque): the strip colour
+        // (34, 29, 27 BGR; sea 138, 146, 74 in 2 of 3), the fill art over it, then each map in WorldRecipe.Order (Origins,
         // KR1, Frontiers on top) over that. A map is area-scaled: an art pixel takes the mean of
         // the map pixels under its footprint (premultiplied, weighted by overlap), and the part of
         // its footprint outside the map's rectangle counts as clear, so map edges blend smoothly
@@ -596,14 +590,15 @@ namespace CoopLauncher
         // feathered: the "krf" map as composed (FeatherKrf over the art under it); maps is not written.
         internal static byte[] ComposeWorld(byte[] fill, IDictionary<string, byte[]> maps, out byte[] feathered) { return ComposeWorld(fill, maps, false, out feathered); }
 
-        // TASK-701: some = true composes only the maps given (the games on this PC); a game left
+        // some = true composes only the maps given (the games on this PC); a game left
         // out keeps the fill over the strip colour in its rectangle. false: all three or a fail.
         internal static byte[] ComposeWorld(byte[] fill, IDictionary<string, byte[]> maps, bool some, out byte[] feathered)
         {
             feathered = null;
             if (fill == null || fill.Length != ArtW * ArtH * 4) throw new WorldFail("world compose");
             var o = new byte[ArtW * ArtH * 4];
-            byte[] strip = { 34, 29, 27 };
+            // 2 of 3: an absent game's realm sits on sea colour (BGR), not the charcoal strip
+            byte[] strip = some ? new byte[] { 138, 146, 74 } : new byte[] { 34, 29, 27 };
             for (int i = 0; i < o.Length; i += 4)
             {
                 int a = fill[i + 3];
@@ -618,7 +613,7 @@ namespace CoopLauncher
                 if (g == "krf")
                 {
                     m = FeatherKrf(m, o, fill, true);
-                    // TASK-709: the organic north seam, only over KR1's own pixels (no KR1 here: the plain edge)
+                    // The organic north seam, only over KR1's own pixels (no KR1 here: the plain edge)
                     if (maps.ContainsKey("kr1")) m = SeamKrf(m);
                     feathered = m;
                 }
@@ -654,8 +649,7 @@ namespace CoopLauncher
             return o;
         }
 
-        // v9 (the owner, 2026-12-21 23:44; the fix approved 2026-12-22, TASK-699): Frontiers' straight
-        // sea edge. Within Feather map px of Frontiers' west edge (map x < 96) and south edge (map
+        // Frontiers' straight sea edge. Within Feather map px of Frontiers' west edge (map x < 96) and south edge (map
         // y > 1032), an open-sea Frontiers pixel is blended toward the world just outside that edge:
         // the art line wholly outside it (west: one column, south: one row), as composed so far
         // (under), at the pixel's own row (west) or column (south), smoothed along it (OutsideBand). Weight t = d / 96 on Frontiers' own colour, d the distance from the edge to
@@ -666,7 +660,7 @@ namespace CoopLauncher
         // west rows from world y 1082.8 on), passing OceanHsv (either game's ocean). gated = false
         // is the tests' mutant (the sea gate removed); checkRaw = false drops only the raw-HSV half
         // of it (a closed-over land speck then changes). Returns a changed copy; m is not written.
-        // TASK-709: only the west band now; the south band is off ("FeatherKrf river recolor off").
+        // Only the west band runs; the south band is off.
         public const int Feather = 96;
         internal static byte[] FeatherKrf(byte[] m, byte[] under, byte[] fill, bool gated) { return FeatherKrf(m, under, fill, gated, true); }
         internal static byte[] FeatherKrf(byte[] m, byte[] under, byte[] fill, bool gated, bool checkRaw)
@@ -684,8 +678,8 @@ namespace CoopLauncher
             OutsideLine(under, fill, ax, 0, false, out wGate, out wSea, out wLine);
             var westOk = new bool[mh]; var westCol = new byte[mh * 3];
             for (int y = 0; y < mh; y++) westOk[y] = OutsideBand(wGate, wSea, wLine, (int)Math.Floor((ly + (y + .5) * s) / sy), westCol, y * 3);
-            // TASK-709 (the owner's v10 audit): the south band (map y > mh - Feather) recoloured
-            // Frontiers' own river and sea pixels; it is off, so no original pixel there changes.
+            // The south band (map y > mh - Feather) would recolour Frontiers' own river and sea
+            // pixels; it is off, so no original pixel there changes.
             for (int y = 0; y < mh; y++)
                 for (int x = 0; x < mw; x++)
                 {
@@ -699,7 +693,7 @@ namespace CoopLauncher
             return outb;
         }
 
-        // TASK-709: the KR1 / Frontiers north overlap, in canvas units c (KR1 at c (462, 0), Frontiers
+        // The KR1 / Frontiers north overlap, in canvas units c (KR1 at c (462, 0), Frontiers
         // at c (1476, 660), both 1920 x 1080). Frontiers' top row (c y 660, x 1476..2382)
         // was a ruler-straight cut through KR1's land. Here, over that overlap only, Frontiers is
         // see-through above a fixed organic contour (world y 660..740, a sum of three fixed sines,
@@ -799,7 +793,7 @@ namespace CoopLauncher
             }
         }
 
-        // TASK-701 (designer F2): the blend's target colour for the line's pixel k, into col[at..].
+        // The blend's target colour for the line's pixel k, into col[at..].
         // Not a single pixel (foam or a ripple just outside the edge then ran straight across the
         // 96 px band as a streak) but a tent-weighted mean (weight Band + 1 - |d|) of the ocean
         // pixels within Band art px along the line. Only where an ocean pixel lies within Foam px of
@@ -855,7 +849,7 @@ namespace CoopLauncher
             }
         }
 
-        // fill_lod.png: the art (v 4: the composed world) shrunk to LodW x LodH (INTER_AREA on premultiplied colour and on
+        // fill_lod.png: the art (the composed world) shrunk to LodW x LodH (INTER_AREA on premultiplied colour and on
         // alpha, then straight colour again), one stored-block PNG like a tile.
         public static KeyValuePair<WorldTile, byte[]> Lod(byte[] bgra)
         {
@@ -893,7 +887,9 @@ namespace CoopLauncher
 
         public static string WorldKey(IDictionary<string, string> keys) { return WorldKey(keys, V, RecipeId, Port); }
 
-        internal static string WorldKey(IDictionary<string, string> keys, int v, string recipeId, int port)
+        // seaStrip: false gives the key from before the 2-of-3 sea strip (tests only). The extra
+        // line goes in only when a game is absent, so the all-three key stays byte-identical.
+        internal static string WorldKey(IDictionary<string, string> keys, int v, string recipeId, int port, bool seaStrip = true)
         {
             var sb = new StringBuilder();
             sb.Append("rally-world/1\n").Append(v).Append('\n').Append(recipeId).Append('\n').Append(port).Append('\n');
@@ -901,12 +897,14 @@ namespace CoopLauncher
             sb.Append(string.Join(",", WorldRecipe.Games)).Append('\n').Append(LayoutText());
             foreach (var g in WorldRecipe.Games) sb.Append('\n').Append(g).Append('=').Append(keys[g]);
             sb.Append("\nfill=").Append(keys["fill"]);
+            bool absent = false;
+            foreach (var g in WorldRecipe.Games) if (keys[g] == AbsentKey) absent = true;
+            if (seaStrip && absent) sb.Append("\nabsent-strip=sea-1");
             return Sha(sb.ToString());
         }
 
-        // ---------- the map rectangles on the canvas (v 2's clearing, kept for --world-compare) ----------
-        // v 3 removed the v 2 map-pixel check (ChangedMapPixels): the fill art is pinned and
-        // FillUnderMaps proves it has no fill inside the maps.
+        // ---------- the map rectangles on the canvas (the recipe port's clearing, for --world-compare) ----------
+        // The fill art is pinned and FillUnderMaps proves it has no fill inside the maps.
         // Inside(g, x, y) and SrcIndex(g, x, y) for one game, per column and per row.
         internal sealed class GameGrid
         {
@@ -962,7 +960,7 @@ namespace CoopLauncher
             return (v * WorldRecipe.MapW + u) * 4;
         }
 
-        // ---------- the folder rules (format section 8, S646-4/5) ----------
+        // ---------- the folder rules (format section 8) ----------
         static bool IsLink(string path)
         {
             var fi = new FileInfo(path);
@@ -984,7 +982,7 @@ namespace CoopLauncher
 
         internal static bool CacheName(string name) { return name == "world.json" || name == BgFile || name == LodFile || TileName.IsMatch(name) || HomeName(name); }
 
-        // TASK-701: the home map's own folder (world\home) holds exactly these three
+        // The home map's own folder (world\home) holds exactly these three
         internal static bool HomeName(string name) { return name == HomeIndex || name == OverviewFile || name == FullFile; }
 
         // For tests: runs once, right after the first name's delete (a folder swap's stand-in).
@@ -994,7 +992,7 @@ namespace CoopLauncher
         {
             if (!Directory.Exists(dir)) return;
             if (IsLink(dir)) throw new WorldFail("link in cache path");
-            // S646c-1: the folder is held open without share-delete from the listing to the last
+            // The folder is held open without share-delete from the listing to the last
             // delete, so it can't be renamed or swapped for a junction meanwhile. Each name is
             // opened as itself (never a link's target), checked by its handle (not a link, not a
             // folder, its final path in this folder), and its flag cleared and deleted by handle.
@@ -1012,7 +1010,7 @@ namespace CoopLauncher
                     names.Add(name);
                 }
                 if (dryRun) return;
-                // S646b-1: only the names approved above, never a second listing; the folder and
+                // Only the names approved above, never a second listing; the folder and
                 // each file are checked again right before each delete.
                 bool first = true;
                 foreach (var name in names)
@@ -1029,7 +1027,7 @@ namespace CoopLauncher
         }
 
         // One cache name in the held folder: gone already is fine; a link, a folder or a final
-        // path outside the folder is refused. S646b-4: a read-only flag on one of our own files
+        // path outside the folder is refused. A read-only flag on one of our own files
         // must not stop every later build, so it is cleared (by handle) first.
         static void DeleteByHandle(string finalDir, string name)
         {
@@ -1120,7 +1118,7 @@ namespace CoopLauncher
         [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "SetFileInformationByHandle")]
         static extern bool SetDisposition(Microsoft.Win32.SafeHandles.SafeFileHandle h, int cls, ref byte deleteFile, uint size);
 
-        // ---------- bounded reads (S646c-4) ----------
+        // ---------- bounded reads ----------
         // One handle for the size check and the read: FileShare.Read (nobody writes meanwhile),
         // the size checked on that handle before the buffer is made, and the end checked after.
         // For tests: runs after the size check, before the read (a writer's stand-in).
@@ -1201,7 +1199,7 @@ namespace CoopLauncher
             };
             if (ix.Lod.W != LodW || ix.Lod.H != LodH || ix.Lod.Bytes != WorldPng.FileSize(LodW, LodH)) throw new WorldFail("tile size");
             var tl = d["tiles"] as List<object>;
-            // v 4: every tile of the grid is listed (in row order, checked below), none left out
+            // Every tile of the grid is listed (in row order, checked below), none left out
             if (tl == null || tl.Count != Cols * Rows) throw new WorldFail("json schema");
             long total = ix.Lod.Bytes; int last = -1;
             foreach (var t in tl)
@@ -1248,7 +1246,7 @@ namespace CoopLauncher
             return CheckCurrent(current, expectedKey, out ignored);
         }
 
-        // TASK-671 S671-1: bgSha256 = the launcher background's hash this check verified (null unless good).
+        // bgSha256 = the launcher background's hash this check verified (null unless good).
         public static string CheckCurrent(string current, string expectedKey, out string bgSha256)
         {
             bgSha256 = null;
@@ -1287,7 +1285,7 @@ namespace CoopLauncher
             return null;
         }
 
-        // TASK-671 S671-1: what a start's check hands to Home's copy (WorldHome.Publish): the world
+        // What a start's check hands to Home's copy (WorldHome.Publish): the world
         // key and the background's SHA-256, "<64 hex>:<64 hex>". The out value of Ensure; it begins
         // with the key, and the key alone is no longer enough for the copy.
         public static string Verified(string key, string bgSha256) { return key + ":" + bgSha256; }
@@ -1316,7 +1314,7 @@ namespace CoopLauncher
         // "not all games", or "failed: <reason>".
         public const int Steps = 11;
 
-        // One builder per cache root at a time (S646b-2, code review r2 item 1; S646c-3): the lock
+        // One builder per cache root at a time: the lock
         // file root\build.lock, opened with no sharing and never through a link, held from the
         // first read of the cache to the end of the swap. A file lock holds across sessions
         // (console and RDP) and has no name another program can take first. A second launcher
@@ -1357,20 +1355,22 @@ namespace CoopLauncher
             return Ensure(root, sources, progress, out k);
         }
 
-        // TASK-671 (S648-1, S671-1): worldKey = Verified(key, background sha256) this check or build
+        // worldKey = Verified(key, background sha256) this check or build
         // verified ("ok"/"built"), else null; Home's copy (WorldHome.Publish) refuses a world.json
         // with any other key, or the same key with another background hash.
         public static string Ensure(string root, IDictionary<string, WorldSource> sources, Action<int> progress, out string worldKey)
         {
             worldKey = null;
             if (progress == null) progress = s => { };
-            foreach (var g in WorldRecipe.Games)
-                if (sources == null || !sources.ContainsKey(g) || sources[g] == null)
-                {
-                    Log.Info("world: not built (not all three games)");
-                    WithdrawCurrent(root);
-                    return "not all games";
-                }
+            // One Kingdom needs Kingdom Rush plus Frontiers or Origins (it runs in KR1's
+            // exe), so KR1 with one or both of the others builds; any other set builds nothing.
+            List<string> owned = Owned(sources);
+            if (!owned.Contains("kr1") || owned.Count < 2)
+            {
+                Log.Info("world: not built (" + owned.Count + " games, no One Kingdom set)");
+                WithdrawCurrent(root);
+                return "not all games";
+            }
             IDisposable held;
             try { held = TakeLock(root); }
             catch (WorldFail f)
@@ -1383,10 +1383,10 @@ namespace CoopLauncher
                 Log.Info("world: build failed (busy)");
                 return "failed: busy";
             }
-            using (held) return EnsureLocked(root, sources, progress, out worldKey);
+            using (held) return EnsureLocked(root, sources, owned, progress, out worldKey);
         }
 
-        // TASK-668 S648-3 (the manager's call, TASK-671 step 2): fewer than all three games, so
+        // Fewer than all three games, so
         // the world\current this launcher built from a former install goes, through ClearDir
         // (its cache names only, each by handle), under the builder lock. Nothing else: not
         // build.tmp, old or build.lock, never a game's folder. No current: nothing taken, no
@@ -1406,21 +1406,22 @@ namespace CoopLauncher
             catch (Exception ex) { Log.Info("world: old cache not removed (" + ex.GetType().Name + ")"); }
         }
 
-        static string EnsureLocked(string root, IDictionary<string, WorldSource> sources, Action<int> progress, out string worldKey)
+        static string EnsureLocked(string root, IDictionary<string, WorldSource> sources, List<string> owned, Action<int> progress, out string worldKey)
         {
             worldKey = null;
             try
             {
                 NoLinks(root);
                 WorldClock.Start();
-                SourceArt art = ReadArt(sources);
+                SourceArt art = ReadArt(sources, false, owned);
+                foreach (var g in WorldRecipe.Games) if (!owned.Contains(g)) art.Keys[g] = AbsentKey;
                 string key = WorldKey(art.Keys);
                 WorldClock.Lap("read_art");
                 progress(1);
                 string current = Path.Combine(root, "current");
                 string okBg;
                 string why = CheckCurrent(current, key, out okBg);
-                string keyLine = " key=" + key.Substring(0, 12) + " kr1=" + art.Keys["kr1"].Substring(0, 12) + " krf=" + art.Keys["krf"].Substring(0, 12) + " kro=" + art.Keys["kro"].Substring(0, 12);
+                string keyLine = " key=" + key.Substring(0, 12) + " kr1=" + art.Keys["kr1"].Substring(0, 12) + " krf=" + art.Keys["krf"].Substring(0, 12) + " kro=" + art.Keys["kro"].Substring(0, 12) + " games=" + owned.Count;
                 if (why == null)
                 {
                     Log.Info("world: cache ok" + keyLine);
@@ -1435,7 +1436,7 @@ namespace CoopLauncher
                 ClearDir(Path.Combine(root, "old"), true);
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 KeyValuePair<WorldTile, byte[]> bg, lod;
-                List<KeyValuePair<WorldTile, byte[]>> tiles = Build(art, sources, progress, out lod, out bg);
+                List<KeyValuePair<WorldTile, byte[]>> tiles = Build(art, sources, owned, progress, out lod, out bg);
                 Write(root, key, art.Keys, tiles, lod, bg);
                 WorldClock.Lap("write_files");
                 progress(Steps);
@@ -1456,14 +1457,13 @@ namespace CoopLauncher
             }
         }
 
-        // v 3: ClearUnderSeeThrough and BuildCanvas belong to the recipe port
-        // (v 2) and run only in the --world-compare tool and their own rows, not in a build.
-        // The fill is never visible inside a map's rectangle (the manager's call, 2026-12-20, on
-        // the owner's rule): wherever any map's own pixel is not fully opaque, the fill under it
+        // ClearUnderSeeThrough and BuildCanvas belong to the recipe port and run only in the
+        // --world-compare tool and their own rows, not in a build.
+        // The fill is never visible inside a map's rectangle: wherever any map's own pixel is not fully opaque, the fill under it
         // is cleared to transparent, in all three maps (the KR1/Frontiers overlap included); the
         // recipe's 2 px rim stays everywhere else. Same pixel sampler as the map-pixel check.
         // Returns the fill pixels cleared per map (kr1, krf, kro), counting only ones that were
-        // drawn. The one place to switch if the owner picks the other reading.
+        // drawn.
         public static int[] ClearUnderSeeThrough(byte[] fillBgra, IDictionary<string, byte[]> maps)
         {
             int W = WorldRecipe.W, H = WorldRecipe.H;
@@ -1471,7 +1471,7 @@ namespace CoopLauncher
             var grids = new GameGrid[3]; var src = new byte[3][];
             for (int k = 0; k < 3; k++) { grids[k] = GameGrid.Of(WorldRecipe.Games[k]); src[k] = maps[WorldRecipe.Games[k]]; }
             object gate = new object();
-            // TASK-682: rows in parallel; per pixel the same three steps in the same order
+            // Rows in parallel; per pixel the same three steps in the same order
             System.Threading.Tasks.Parallel.For(0, H, () => new int[3], (y, st, cnt) =>
             {
                 for (int x = 0; x < W; x++)
@@ -1513,14 +1513,24 @@ namespace CoopLauncher
         internal static Action<List<KeyValuePair<WorldTile, byte[]>>> TestTouchTiles { get; set; }
         internal static Action<byte[]> TestTouchWorld { get; set; }
 
-        // v 4: the pinned fill art (no fill inside the maps past the rim), the whole world composed
+        // The pinned fill art (no fill inside the maps past the rim), the whole world composed
         // from it and the player's three maps (opaque), its 16 tiles (which must decode back to
         // the world exactly), the preview of the whole world, and the launcher background composed
-        // as in v 3; the source art must still give the same keys.
+        // from it; the source art must still give the same keys.
         public static List<KeyValuePair<WorldTile, byte[]>> Build(SourceArt art, IDictionary<string, WorldSource> sources, Action<int> progress,
             out KeyValuePair<WorldTile, byte[]> lod, out KeyValuePair<WorldTile, byte[]> background)
         {
+            return Build(art, sources, WorldRecipe.Games, progress, out lod, out background);
+        }
+
+        // owned = the games on this PC (KR1 and one or both others). A game left out
+        // keeps the fill over the strip colour in its rectangle, and no pixel outside the owned
+        // maps may differ from that (tiles and background). All three: the same path as before.
+        internal static List<KeyValuePair<WorldTile, byte[]>> Build(SourceArt art, IDictionary<string, WorldSource> sources, IList<string> owned, Action<int> progress,
+            out KeyValuePair<WorldTile, byte[]> lod, out KeyValuePair<WorldTile, byte[]> background)
+        {
             if (progress == null) progress = s => { };
+            bool some = owned.Count < WorldRecipe.Games.Length;
             byte[] fill = DecodeFill(FillBytes());
             WorldClock.Lap("fill_decode");
             progress(2);
@@ -1530,9 +1540,15 @@ namespace CoopLauncher
             if (under != 0) throw new WorldFail("fill under maps");
             progress(3);
             byte[] krfFeathered;
-            byte[] world = ComposeWorld(fill, art.Maps, out krfFeathered);
+            byte[] world = ComposeWorld(fill, art.Maps, some, out krfFeathered);
             Log.Info("world: FeatherKrf river recolor off; north seam contour " + (TestNoSeam ? "off" : "on"));
             if (TestTouchWorld != null) TestTouchWorld(world);
+            if (some)
+            {
+                long leak = UnownedArtPixels(world, fill, owned);
+                Log.Info("world: tile pixels outside this PC's maps that are not the fill: " + leak);
+                if (leak != 0) throw new WorldFail("unowned pixels");
+            }
             for (int i = 3; i < world.Length; i += 4) if (world[i] != 255) throw new WorldFail("world not opaque");
             WorldClock.Lap("compose_world");
             progress(4);
@@ -1549,11 +1565,11 @@ namespace CoopLauncher
             lod = Lod(world);
             WorldClock.Lap("lod");
             progress(6);
-            SourceArt again = ReadArt(sources);
-            foreach (var g in WorldRecipe.Games) if (again.Keys[g] != art.Keys[g]) throw new WorldFail("source art changed");
+            SourceArt again = ReadArt(sources, false, owned);
+            foreach (var g in owned) if (again.Keys[g] != art.Keys[g]) throw new WorldFail("source art changed");
             WorldClock.Lap("read_art_again");
             progress(7);
-            // launcher_background.py's crop and Origins band on the world as v 3 draws it: the fill
+            // launcher_background.py's crop and Origins band on the world: the fill
             // over the strip colour, then the maps as the source decoded them. The fill has no
             // recipe land mask, so the band may blend over any fill (never over KR1 or Frontiers).
             int n = WorldRecipe.W * WorldRecipe.H;
@@ -1561,8 +1577,14 @@ namespace CoopLauncher
             for (int i = 0; i < n; i++) o.Gap[i] = true;
             WorldClock.Lap("fill_on_canvas");
             var bgMaps = new Dictionary<string, byte[]>(again.Maps);
-            bgMaps["krf"] = krfFeathered;
-            byte[] wimg = WorldRecipe.WorldImage(o, bgMaps);
+            if (krfFeathered != null) bgMaps["krf"] = krfFeathered;
+            byte[] wimg = some ? WorldRecipe.WorldImage(o, bgMaps, true) : WorldRecipe.WorldImage(o, bgMaps);
+            if (some)
+            {
+                long bleak = UnownedPixels(wimg, o.Bgra, owned);
+                Log.Info("world: background pixels outside this PC's maps that are not the fill: " + bleak);
+                if (bleak != 0) throw new WorldFail("unowned pixels");
+            }
             WorldClock.Lap("world_image");
             progress(9);
             byte[] bgr = WorldRecipe.LauncherBackground(wimg, new bool[n]);
@@ -1612,7 +1634,7 @@ namespace CoopLauncher
             var list = new List<KeyValuePair<WorldTile, byte[]>>();
             int cols = Cols, rows = Rows;
             var made = new KeyValuePair<WorldTile, byte[]>?[cols * rows];
-            // TASK-682: tiles cut, encoded and hashed in parallel, listed in the same order
+            // Tiles cut, encoded and hashed in parallel, listed in the same order
             System.Threading.Tasks.Parallel.For(0, cols * rows, ti =>
                 {
                     int r = ti / cols, c = ti % cols;
@@ -1695,7 +1717,7 @@ namespace CoopLauncher
             { fs.Write(idx, 0, idx.Length); fs.Flush(true); }
             WorldClock.Lap("write_tmp");
             if (TestBeforeSwap != null) TestBeforeSwap(tmp);
-            // build.tmp must hold exactly what this build wrote (code review r2 item 1)
+            // build.tmp must hold exactly what this build wrote
             if (CheckCurrent(tmp, key) != null) { ClearDir(tmp); throw new WorldFail("build.tmp changed"); }
             NoLinks(root);
             bool hadCurrent = Directory.Exists(current);
@@ -1721,12 +1743,12 @@ namespace CoopLauncher
             }
         }
 
-        // ---------- TASK-701: the home map (the launcher only; the game never reads it) ----------
-        // The owner (2026-12-22 02:11): Home shows the whole undistorted world, zooms into each
+        // ---------- the home map (the launcher only; the game never reads it) ----------
+        // Home shows the whole undistorted world, zooms into each
         // game's own map, and still builds when one or two games are missing. world\home holds
         // home.json, world_full.png (the 3396 x 3396 world at 1:1: the fill over the strip colour,
         // then ONLY the maps of the games on this PC, Frontiers feathered as in the tiles) and
-        // world_overview.png (the same square, Lanczos-3 to 1440 x 1440; designer w9e: the in-game
+        // world_overview.png (the same square, Lanczos-3 to 1440 x 1440: the in-game
         // map unmodified, no added terrain). A game not on this PC is never opened: its rectangle
         // keeps the bundled fill (clear there, so the strip colour), which the build checks pixel by
         // pixel. world\current (the game's tiles, world.json) is untouched by this: it is still
@@ -1788,6 +1810,35 @@ namespace CoopLauncher
                     if (mine) continue;
                     int i = y * W + x;
                     if (fullBgr[i * 3] != fillCanvas[i * 4] || fullBgr[i * 3 + 1] != fillCanvas[i * 4 + 1] || fullBgr[i * 3 + 2] != fillCanvas[i * 4 + 2]) n++;
+                }
+            return n;
+        }
+
+        // The art-grid twin of UnownedPixels for the tiles. Art pixels outside every
+        // owned map's footprint (as ComposeWorld lays it: a column and a row with map pixels under
+        // them) whose BGRA differs from the fill over the strip colour (sea in 2 of 3) alone. Must be 0.
+        internal static long UnownedArtPixels(byte[] worldArt, byte[] fill, IList<string> owned)
+        {
+            if (worldArt == null || worldArt.Length != ArtW * ArtH * 4 || owned == null) throw new WorldFail("world compose");
+            byte[] none;
+            byte[] baseArt = ComposeWorld(fill, new Dictionary<string, byte[]>(), true, out none);
+            var cols = new List<int[]>(); var rows = new List<int[]>();
+            foreach (var g in owned)
+            {
+                int[] cs, cn, rs, rn; double[][] cw, rw;
+                Footprints(ArtW, ArtSx, WorldRecipe.LX(g) - WorldRecipe.X0, WorldRecipe.LS(g), WorldRecipe.MapW, out cs, out cn, out cw);
+                Footprints(ArtH, ArtSy, WorldRecipe.LY(g) - WorldRecipe.Y0, WorldRecipe.LS(g), WorldRecipe.MapH, out rs, out rn, out rw);
+                cols.Add(cn); rows.Add(rn);
+            }
+            long n = 0;
+            for (int y = 0; y < ArtH; y++)
+                for (int x = 0; x < ArtW; x++)
+                {
+                    bool mine = false;
+                    for (int k = 0; k < cols.Count && !mine; k++) mine = cols[k][x] > 0 && rows[k][y] > 0;
+                    if (mine) continue;
+                    int i = (y * ArtW + x) * 4;
+                    if (worldArt[i] != baseArt[i] || worldArt[i + 1] != baseArt[i + 1] || worldArt[i + 2] != baseArt[i + 2] || worldArt[i + 3] != baseArt[i + 3]) n++;
                 }
             return n;
         }

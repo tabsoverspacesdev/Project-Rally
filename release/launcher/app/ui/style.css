@@ -1,6 +1,6 @@
 /* Launcher pages. All pictures come from the installed games, read by the launcher
    into its local cache at run time. This file only places them and sets text.
-   Fonts are system fonts; nothing is fetched. (From prototype/style.css.) */
+   Fonts are system fonts; nothing is fetched. */
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
@@ -20,7 +20,7 @@ body {
   overflow: visible;
 }
 
-/* ---------- the window's own title bar (TASK-283) ----------
+/* ---------- the window's own title bar ----------
    Window coordinates, not the stage's: the buttons keep their size at any window size.
    Only its buttons and top edge take the mouse: a press anywhere else in the top 32 px goes to
    the page, which drags the window unless a control is under it (app.js). */
@@ -51,7 +51,7 @@ body.plain .wb-close:hover, body.plain .wb-close:focus-visible { background: var
 .spr { position: relative; display: inline-block; flex: none; }
 .spr > span { position: absolute; background-repeat: no-repeat; }
 
-/* ---------- background: one world, the games' own maps blended (board 41, SPEC 2) ---------- */
+/* ---------- background: one world, the games' own maps blended ---------- */
 #stage { background: #050608; }
 #bgroot, #ui { position: absolute; inset: 0; }
 /* Own stacking layers, so nothing in the background rises above the UI. */
@@ -64,7 +64,7 @@ body.plain .wb-close:hover, body.plain .wb-close:focus-visible { background: var
 #lcroot > * { pointer-events: auto; }
 .bgset { position: absolute; inset: 0; z-index: 0; transition: filter .6s ease, transform .6s ease; }
 .bgp { position: absolute; top: 0; height: 720px; overflow: hidden; transition: filter .6s ease; }
-/* A single campaign picked on Home: the other maps dim (shot 33). */
+/* A single campaign picked on Home: the other maps dim. */
 .bgp.dimmed { filter: brightness(.35) saturate(.25); }
 /* Each panel fades into the next, so the maps read as one land. */
 .bgp.n2.p0 { -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 82%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 82%, transparent 100%); }
@@ -85,7 +85,7 @@ body.plain .wb-close:hover, body.plain .wb-close:focus-visible { background: var
 /* The blur fades the picture's own edge toward the bare window; 2% larger (7 px past each edge
    of the 720 px stage, about 3.5 blur radii) keeps real picture under #bgroot's clip. */
 #stage.dim .bgset { filter: brightness(.4) blur(2px); transform: scale(1.02); }
-/* TASK-701 (designer w9e): the in-game world map itself, unmodified: no shade, no strip, no
+/* The in-game world map itself, unmodified: no shade, no strip, no
    band. .w-world cancels #bgroot's cover scale, so .w-img's matrix is in stage pixels; .w-img is
    the 3396 x 3396 square (c units), the overview under the 1:1 picture, the mist over both. */
 .w-world { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform: scale(calc(1 / var(--cov, 1))); transform-origin: 640px 360px; }
@@ -96,7 +96,7 @@ body.plain .wb-close:hover, body.plain .wb-close:focus-visible { background: var
 .wm-c1 { animation: wmdrift 90s linear infinite alternate; }
 .wm-c2 { animation: wmdrift 140s linear infinite alternate-reverse; }
 @keyframes wmdrift { from { transform: translate(-120px, 0); } to { transform: translate(120px, 40px); } }
-/* TASK-710 (t710 spec 1.3): the player's own games' map clouds over each missing region, clipped to its coast
+/* The player's own games' map clouds over each missing region, clipped to its coast
    (inline clip-path), above the mist, under every control; transform-only drift (app.js skyStart). */
 .wm-sky { position: absolute; left: 0; top: 0; width: 3396px; height: 3396px; pointer-events: none; contain: strict; }
 .w-img img.wm-cl { position: absolute; left: 0; top: 0; width: auto; height: auto; transform-origin: 0 0; opacity: var(--o); will-change: transform; pointer-events: none; }
@@ -110,14 +110,14 @@ body.plain .wb-close:hover, body.plain .wb-close:focus-visible { background: var
 }
 h1, h2 { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; }
 
-/* ---------- top bar (board 41, SPEC 6): the same on every screen ---------- */
+/* ---------- top bar: the same on every screen ---------- */
 :root { --acc: #e9a63c; --acc2: #d9622f; --ink: #f3ece0; --mute: rgba(243,236,224,.55); --line: rgba(255,255,255,.07); --card: rgba(14,15,19,.72);
   --gold: #f6d79b; --ring: #f2b84b; --night: #0b1018; --body: #e6e0d4; --soft: #c9c2b4; }
 /* The nav ends 160 px from the right, or further when the window buttons need it (--wb-clear). */
 .topbar {
   position: absolute; left: 0; right: 0; top: 0; height: 72px; z-index: 5; display: flex; align-items: center;
   padding: 0 max(160px, var(--wb-clear, 160px)) 0 40px; font-family: "Segoe UI", system-ui, sans-serif;
-  pointer-events: none;   /* board 71: KR1's marker sits under the bar's empty middle */
+  pointer-events: none;   /* KR1's marker sits under the bar's empty middle */
 }
 .topbar > * { pointer-events: auto; }
 .tb-logo {
@@ -128,7 +128,7 @@ h1, h2 { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, se
   width: 22px; height: 22px; margin: 0 4px; border-radius: 6px; transform: rotate(45deg); flex: none;
   background: linear-gradient(135deg, #ffcf6a, var(--acc2)); box-shadow: 0 0 16px rgba(255,160,60,.45);
 }
-/* Rally logo #3, the waving pennant (owner 2026-12-24): 128 px art drawn at 32 px; a url() in CSS
+/* Rally logo, the waving pennant: 128 px art drawn at 32 px; a url() in CSS
    resolves beside this file, so the page and the ui harness both find it. The glow is a
    drop-shadow, which follows the pennant's outline (a box-shadow would light a square). */
 .tb-mark {
@@ -151,9 +151,9 @@ h1, h2 { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, se
 .main.enter, .home.enter { animation: slidein .45s cubic-bezier(.2,.7,.2,1) both; }
 @keyframes slidein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-/* ---------- Home (board 41, SPEC 1-5) ---------- */
+/* ---------- Home ---------- */
 .home { position: absolute; inset: 0; font-family: "Segoe UI", system-ui, sans-serif; color: var(--body); }
-/* Board 71 (SPEC 3): left 40, top 96, 520 wide, 14 px between the rows. */
+/* Left 40, top 96, 520 wide, 14 px between the rows. */
 .hm-menu { position: absolute; left: 40px; top: 96px; width: 520px; z-index: 3; }
 .hm-seal { display: flex; align-items: center; gap: 14px; height: 64px; }
 .hm-rec {
@@ -168,7 +168,7 @@ h1, h2 { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, se
 .hm-status { display: flex; align-items: center; height: 20px; font-size: 13px; color: var(--body); text-shadow: 0 1px 6px rgba(0,0,0,.9); white-space: nowrap; overflow: hidden; }
 .hm-pitch { margin: 14px 0 0; max-width: 480px; font-size: 16px; line-height: 26px; color: #f1ece2; text-shadow: 0 1px 4px #000; }
 .hm-btns { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
-/* ===== A. The main go button: Forged Obsidian & Burnished Gold (owner w25e, option 2) ===== */
+/* ===== A. The main go button: Forged Obsidian & Burnished Gold ===== */
 .hm-host, .hm-play {
   flex: none; position: relative; isolation: isolate; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
   gap: 14px; height: 60px; padding: 0 34px; border-radius: 4px; cursor: pointer; white-space: nowrap;
@@ -233,7 +233,7 @@ h1, h2 { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, se
   position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; border-radius: 4px;
   background: linear-gradient(90deg, #f2b84b 0%, #e9925a 50%, #8ed07a 100%); animation: bootbar 1.7s cubic-bezier(.45,.05,.55,.95) infinite;
 }
-/* The way back from a single campaign to One Kingdom (shot 33). */
+/* The way back from a single campaign to One Kingdom. */
 .hm-back {
   display: flex; align-items: center; gap: 16px; width: 100%; margin-top: 24px; padding: 12px 16px; border-radius: 12px; cursor: pointer; text-align: left;
   border: 1px dashed rgba(242,184,75,.6); background: rgba(11,16,24,.88); color: var(--body); font-family: "Segoe UI", system-ui, sans-serif; transition: border-color .2s;
@@ -275,7 +275,7 @@ h1, h2 { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, se
 .mk-name { max-width: 180px; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-ptr { width: 0; height: 0; border: 6px solid transparent; border-top-color: rgba(11,16,24,.9); }
 .mk-cap { padding: 4px 12px; border-radius: 6px; background: rgba(11,16,24,.85); color: var(--body); font-size: 12px; white-space: nowrap; }
-/* The single-campaign cards (designer w9 section 3): 158 x 124, 12 apart, bottom left over the
+/* The single-campaign cards: 158 x 124, 12 apart, bottom left over the
    bay under Host / Join (stage x 40..538, y 500..624). */
 .dock { position: absolute; left: 40px; right: auto; bottom: 96px; height: 124px; z-index: 3; display: flex; gap: 12px; }
 .dk-tile {
@@ -305,14 +305,14 @@ button.dk-tile:active { transform: translateY(1px); }
 .dk-tile.gone .dk-name { bottom: 84px; color: var(--soft); }
 .dk-tile.gone .dk-sub { bottom: 62px; }
 .dk-tile .ghostbtn { left: 12px; bottom: 12px; max-width: calc(100% - 24px); }
-/* Co-op progress on a game's own stars plate (TASK-554): the count left of the plate's star. */
+/* Co-op progress on a game's own stars plate: the count left of the plate's star. */
 .st-plate { position: relative; display: block; }
 .st-count {
   position: absolute; left: 19%; right: 29%; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center;
   font: 400 12px/1 GameTitle, "Segoe UI", system-ui, sans-serif; color: #fbe7b0; text-shadow: 0 1px 2px rgba(0,0,0,.95); white-space: nowrap;
 }
 .mk-plate { margin: 2px 0 4px; }
-/* Owner 2026-12-22: the status foot sits bottom right (24 / 16 px in), no bar or box; on the world
+/* The status foot sits bottom right (24 / 16 px in), no bar or box; on the world
    map it takes --ink-sm. No overflow clip: it would cut the text's halo, and the longest line
    (about 560 px) can't reach the Origins pin (x 430 or less) or the cards (y 624 or less). */
 .hm-foot {
@@ -320,8 +320,8 @@ button.dk-tile:active { transform: translateY(1px); }
   text-align: right; font-size: 12px; line-height: 16px; color: var(--body); text-shadow: 0 1px 3px #000; white-space: nowrap;
 }
 .home ~ .toast { left: 920px; bottom: 46px; }
-/* ---------- TASK-701: Home on the world map (#stage.w9) ---------- */
-/* Owner 2026-12-22 (51b42141 shots): text floats on the map with no box or pill behind it, a
+/* ---------- Home on the world map (#stage.w9) ---------- */
+/* Text floats on the map with no box or pill behind it, a
    crisp 8-way #0b1018 outline and a soft dark halo (--ink-sm 12-18 px, --ink-lg the titles).
    Only controls and the why-chip keep a pill. The map everywhere else is untouched. */
 #stage.w9 {
@@ -341,7 +341,7 @@ button.dk-tile:active { transform: translateY(1px); }
 #stage.w9 .tb-logo { text-shadow: var(--ink-sm); }
 #stage.w9 .tb-logo:hover { color: #fff3cf; }
 #stage.w9 .tb-logo .tb-mark { filter: drop-shadow(0 1px 2px rgba(11,16,24,.9)) drop-shadow(0 0 6px rgba(255,160,60,.35)); }
-/* v5b (owner): off Home the RALLY logo pulses warm gold, ~0.85 s a cycle (the way back to Home); still under reduced motion */
+/* Off Home the RALLY logo pulses warm gold, ~0.85 s a cycle (the way back to Home); still under reduced motion */
 .tb-logo.tb-home-glow { animation: tbglow .85s ease-in-out infinite; }
 .tb-logo.tb-home-glow .tb-mark { animation: tbmark .85s ease-in-out infinite; animation-delay: inherit; }
 @keyframes tbglow {
@@ -353,7 +353,7 @@ button.dk-tile:active { transform: translateY(1px); }
   50% { filter: drop-shadow(0 1px 2px rgba(11,16,24,.9)) drop-shadow(0 0 9px rgba(255,206,80,.95)); }
 }
 #stage.w9 .hm-foot, #stage.w9 .hm-foot .dlink { font-weight: 600; text-shadow: var(--ink-sm); }
-/* Controls that keep their own night patch (not text): the link. The top nav floats (owner v4). */
+/* Controls that keep their own night patch (not text): the link. The top nav floats. */
 #stage.w9 .hm-link {
   width: fit-content; border-radius: 14px; background-color: rgba(11,16,24,var(--a));
   box-shadow: 0 0 0 6px rgba(11,16,24,var(--a)), 0 0 22px 16px rgba(11,16,24,calc(var(--a) * .8));
@@ -361,7 +361,7 @@ button.dk-tile:active { transform: translateY(1px); }
   text-shadow: 1px 0 0 #0b1018, -1px 0 0 #0b1018, 0 1px 0 #0b1018, 0 -1px 0 #0b1018, 0 2px 3px rgba(0,0,0,.8);
 }
 #stage.w9 .hm-link { --a: .70; }
-/* Owner v4 (2026-12-22): the top nav floats on the map like RALLY and ONE KINGDOM: no patch, --ink-sm on
+/* The top nav floats on the map like RALLY and ONE KINGDOM: no patch, --ink-sm on
    every link, a gold underline with a night rim for the page you're on, a pale one on hover. */
 #stage.w9 .tb-link { font-weight: 600; color: var(--body); background: none; border-radius: 6px; text-shadow: var(--ink-sm); }
 #stage.w9 .tb-link::after {
@@ -380,7 +380,7 @@ button.dk-tile:active { transform: translateY(1px); }
 #stage.w9 .tb-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; box-shadow: 0 0 0 1px #0b1018, 0 0 0 5px rgba(11,16,24,.85); }
 #stage.w9 .nav-dot { box-shadow: 0 0 0 1.5px #0b1018, 0 0 8px var(--acc); }
 #stage.w9 .hm-rec { background: rgba(11,16,24,.78); }
-/* R4 + v4b (owner 2026-12-22): the why-line's status text floats like the pitch (no box, --ink-sm outline), so it
+/* The why-line's status text floats like the pitch (no box, --ink-sm outline), so it
    never reads as a button; only the co-op button is a 30 px pill. Flush left with Host (x 40). */
 #stage.w9 .hm-why > span {
   display: inline-flex; align-items: center; min-height: 30px; padding: 0; border: 0; border-radius: 0;
@@ -389,7 +389,7 @@ button.dk-tile:active { transform: translateY(1px); }
 #stage.w9 .hm-why > .ghostbtn { height: 30px; padding: 0 12px; color: var(--ink); background: rgba(11,16,24,.82); border-color: rgba(244,241,234,.22); box-shadow: 0 2px 8px rgba(0,0,0,.35); text-shadow: none; }
 #stage.w9 .hm-why > .ghostbtn:hover, #stage.w9 .hm-why > .ghostbtn:focus-visible { background: #1c2230; border-color: var(--ring); }
 #stage.w9 .hm-why > .ghostbtn[disabled] { opacity: 1; color: #bdb4a4; background: rgba(11,16,24,.82); border: 1px dashed rgba(244,241,234,.32); }
-/* TASK-710 (t710 spec 3.4): Home's one boxless rules line, after the why-line, flush left with Host (x 40);
+/* Home's one boxless rules line, after the why-line, flush left with Host (x 40);
    --ink-sm outline like the nav, the name in gold, the nav's underline on hover and its gold ring on focus. */
 .hm-rules {
   position: relative; display: inline-flex; align-items: center; height: 32px; margin-top: 8px; padding: 0; border: 0; background: none; cursor: pointer;
@@ -402,7 +402,7 @@ button.dk-tile:active { transform: translateY(1px); }
   background: var(--body); box-shadow: 0 0 0 1px #0b1018, 0 1px 4px rgba(11,16,24,.9);
   transform: scaleX(0); opacity: 0; transition: transform .16s ease-out, opacity .16s ease-out; pointer-events: none;
 }
-/* v5b (owner): a crisp gold hover, so the line reads as a link to Settings, Rules */
+/* A crisp gold hover, so the line reads as a link to Settings, Rules */
 .hm-rules:hover { color: #ffe08a; text-shadow: var(--ink-sm), 0 0 8px rgba(255,200,72,.55); }
 .hm-rules:hover b { color: #ffe9a8; }
 .hm-rules:hover::after { transform: scaleX(1); opacity: .95; background: var(--gold); }
@@ -420,7 +420,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
 /* Zoomed onto a game: the pins and road fade out (220 ms) and leave the Tab order. */
 .mk-layer { transition: opacity .22s linear, visibility 0s linear 0s; }
 #stage.wz .mk-layer { opacity: 0; visibility: hidden; transition: opacity .22s linear, visibility 0s linear .22s; }
-/* Origins' side pin (w9e section 5): plate and caption left of the pill, the road meets its right. */
+/* Origins' side pin: plate and caption left of the pill, the road meets its right. */
 .mk.side { display: grid; grid-template-columns: auto auto; grid-template-areas: "plate pill" "cap pill"; align-items: center; column-gap: 8px; row-gap: 2px; }
 .mk.side .mk-pill { grid-area: pill; }
 .mk.side .mk-ptr { display: none; }
@@ -429,7 +429,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
 .mk.side:not(:has(.mk-plate)) .mk-cap { grid-row: 1 / 3; }
 .mk-chev { display: none; width: 8px; height: 8px; margin: -4px 0 0 -4px; border: solid var(--gold); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .mk.edge .mk-chev { display: inline-block; }
-/* A game not on this PC (w9 section 7): dashed pill, hatched portrait, no lift. */
+/* A game not on this PC: dashed pill, hatched portrait, no lift. */
 .mk.gone { cursor: default; }
 .mk.gone .mk-pill { border: 1px dashed rgba(244,241,234,.45); background: rgba(11,16,24,.9); }
 .mk.gone:hover .mk-pill, .mk.gone:focus-visible .mk-pill { border-color: var(--ring); }
@@ -496,7 +496,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
 @keyframes spin { to { transform: rotate(360deg); } }
 .lc-title { margin-top: 14px; font-size: 21px; font-weight: 700; color: #fff; }
 .lc-sub { margin-top: 3px; font-size: 13px; color: var(--mute); }
-/* Progress bars (TASK-302): a dark inset track with a gold rim, a gold fill with a moving sheen. */
+/* Progress bars: a dark inset track with a gold rim, a gold fill with a moving sheen. */
 .lc-bar, .boot-bar {
   position: relative; width: 100%; height: 10px; margin-top: 20px; border-radius: 6px; overflow: hidden;
   background: linear-gradient(180deg, #0a0705, #1a120a); border: 1px solid rgba(233,166,60,.35);
@@ -514,7 +514,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
   animation: bootbar 1.7s cubic-bezier(.45,.05,.55,.95) infinite; }
 @keyframes bootbar { from { left: -40%; } to { left: 100%; } }
 
-/* ---------- startup screen (TASK-302): before any game art is read ---------- */
+/* ---------- startup screen: before any game art is read ---------- */
 /* The whole window, past the stage (--bx, --by); the card and the foot stay centred in it. */
 .boot { position: absolute; inset: calc(-1 * var(--by, 0px)) calc(-1 * var(--bx, 0px)); overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink);
   background: radial-gradient(ellipse 70% 60% at 50% 42%, #22170c 0, #0d0906 58%, #050608 100%); }
@@ -555,7 +555,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
 .lc-line.bad { color: #ff9a8a; white-space: normal; }
 .lc-body .ghostbtn { margin-top: 12px; }
 
-/* ---------- One Kingdom (TASK-384): a map cropped to a box (seal, dock, launch card) ---------- */
+/* ---------- One Kingdom: a map cropped to a box (seal, dock, launch card) ---------- */
 .rl-map { position: absolute; left: 50%; top: 50%; filter: saturate(.9) brightness(.85); }
 /* The card: the maps stacked, gaps closing with the bar (--g), one flash on the seams at 100%. */
 .lr-stack { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--g, 24px); transition: gap .5s ease; }
@@ -645,7 +645,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
 .gbtn[disabled] { cursor: not-allowed; filter: grayscale(1) brightness(.7); }
 .gbtn[disabled]:hover .h { opacity: 0; }
 .gbtn[disabled]:hover .n { opacity: 1; }
-/* Addons is coming soon (owner 2026-12-24): its tab is greyed with a badge, the page's controls are off. */
+/* Addons is coming soon: its tab is greyed with a badge, the page's controls are off. */
 .gbtn.soon .spr, .gbtn.soon .label { filter: grayscale(1) brightness(.7); }
 .gbtn.soon .label { opacity: .75; }
 .soon-badge {
@@ -666,7 +666,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
 .panelbox > .spr { position: absolute; left: 0; top: 0; }
 .panelbox > .content { position: absolute; }
 /* The plaque titles in the game's own lettering: GameTitle (ObelixPro, read from the player's install at
-   run time, never shipped), carved gold-cream with a dark outline like the in-game panels (w25a-09). */
+   run time, never shipped), carved gold-cream with a dark outline like the in-game panels. */
 .tab-title {
   position: absolute; left: 0; right: 0; text-align: center;
   font-family: GameTitle, "Segoe UI Black", "Arial Black", sans-serif; font-weight: 400; line-height: 1;
@@ -781,7 +781,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
 /* Settings, Rally: a tighter rhythm so every row and note sits inside the wood, above the bottom border;
    a busy, error or running note scrolls inside the wood instead of over the frame. The box reaches
    4/8 px past the content edges (padding gives them back) so ink outlines and the Rules highlight
-   aren't cut by the scroll clip (w25a-09). */
+   aren't cut by the scroll clip. */
 .rally-tab { position: absolute; inset: -3px -8px 0 -4px; padding: 3px 8px 4px 4px; overflow-x: hidden; overflow-y: auto; }
 .rally-tab::-webkit-scrollbar { width: 6px; }
 .rally-tab::-webkit-scrollbar-thumb { background: rgba(255,244,214,.3); border-radius: 3px; }
@@ -839,7 +839,7 @@ body.w9 .wb-btn:hover, body.w9 .wb-btn:focus-visible { background-color: #262b34
 .steps li.now::before { content: "➜"; color: #ffd75e; }
 .modal .actions { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 14px; }
 
-/* The world map build (TASK-646): a small card under the top bar, right, with the same gold bar;
+/* The world map build: a small card under the top bar, right, with the same gold bar;
    never blocks clicks and keeps clear of Home's tiles and footer. */
 .wb { position: absolute; z-index: 7; right: 18px; top: 64px; width: 260px; padding: 9px 13px 11px;
   background: rgba(20,12,4,.88); border: 1px solid #b89a5a; border-radius: 10px; pointer-events: none; animation: fadein .3s ease both; }

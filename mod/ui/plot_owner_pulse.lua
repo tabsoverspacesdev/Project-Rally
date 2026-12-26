@@ -1,12 +1,10 @@
--- w25b-06: plot owner pulse. When the local player clicks a plot or a tower
--- that another player owns (the NOT YOUR SPOT case), the plot's own hover
--- glow pulses in the owner's lobby colour (top_gold_bar.PLAYER_COLORS).
+-- ui/plot_owner_pulse.lua: when the local player clicks a plot or a tower
+-- that another player owns, the plot's own hover glow pulses in the owner's
+-- lobby colour (top_gold_bar.PLAYER_COLORS).
 --
--- The art is the game's own: a plot or tower base is render.sprites[1], and
--- the game's hover swaps it for name .. "_over" (all-desktop/game_gui.lua:6336,
--- PickView show_tower_hover). In KR1 that frame is the plot plus a yellow halo
--- (build_terrain_0001_over, go_towers-1). Tinting the yellow frame would turn
--- the halo muddy, so the halo is cut out once per frame name: a white mask
+-- The game's hover swaps a plot sprite for name .. "_over", the plot plus a
+-- yellow halo. Tinting that frame would turn the halo muddy, so the halo is
+-- cut out once per frame name: a white mask
 -- whose alpha is the _over frame's alpha minus the plain frame's alpha (the
 -- two frames aligned on their anchor as RU.frame_draw_params does). Drawn
 -- with setColor(owner colour) it is the exact halo shape in a clean colour.
@@ -15,7 +13,7 @@
 --
 -- Client-local and read only: it never writes the store, entities or sprites.
 --
--- Public contract (wiring is the software engineer's, see the w25b-06 note):
+-- Public contract:
 --   M.trigger(entity, owner_pid)  start (or restart) the pulse on that plot.
 --   M.update(dt)                  advance the clock (seconds).
 --   M.draw(game)                  draw from the present() hook; game is
@@ -33,7 +31,7 @@ M.MAX_PULSES = 3        -- at most this many plots pulse at once; oldest goes
 M.GAIN = 1.25           -- halo alpha gain: the cut-out halo is a soft edge
 M.MIN_HALO_ALPHA = 16   -- a mask whose strongest pixel is under this is empty
 local OVER = "_over"
-local REF_H_DEFAULT = 768   -- all/constants.lua:7
+local REF_H_DEFAULT = 768
 local TWO_PI = 2 * math.pi
 
 M._pulses = {}          -- {key, entity, pid, t0}, oldest first
@@ -95,7 +93,7 @@ function M.update(dt)
 end
 
 -- Plain frame name of a plot sprite: the game's hover may have swapped in
--- the _over frame (game_gui.lua:6335 keeps the plain one in _orig_name).
+-- the _over frame (it keeps the plain one in _orig_name).
 local function plain_name(s)
   local name = s.name
   if type(name) ~= "string" then return nil end
@@ -197,7 +195,7 @@ local function game_of(arg)
   return nil
 end
 
--- World to screen, as game:draw_game (all/game.lua:763-787) sets it up.
+-- World to screen, as game:draw_game sets it up.
 local function world_view(game)
   local gs = tonumber(game.game_scale)
   if not gs then return nil end

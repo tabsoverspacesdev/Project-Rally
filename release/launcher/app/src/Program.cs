@@ -4,13 +4,13 @@
 //   --shot <png>     save a picture of the window a few seconds after start, then exit (testing)
 //   --size <W>x<H>   start with this client size, e.g. 640x400 (testing)
 // With no ui\ or WebView2 DLLs beside it, the exe runs first-run setup instead (Setup.cs).
-// Started by the launcher itself during an update (release/docs/updates.md section 5):
+// Started by the launcher itself during an update:
 //   --apply-update --wait-pid <pid>   the staged new exe: swap the files, start the new launcher, watch it (no window)
 //   --updated-from <X.Y.Z>            the new launcher's first start after an update
 //   --update-failed <X.Y.Z>           the old launcher, back after an update to X.Y.Z failed
-// Started by the launcher itself for the friends list (TASK-313, SteamFriends.cs):
+// Started by the launcher itself for the friends list (SteamFriends.cs):
 //   --steam-helper                    the Steam helper: no window, commands on stdin, answers on stdout
-// Test builds only (build.ps1 -TestRun; TASK-402a, TASK-423, TestRun.cs): the rig's headless install,
+// Test builds only (build.ps1 -TestRun; TestRun.cs): the rig's headless install,
 // remove, rally and uninstall flags.
 using System;
 using System.Diagnostics;
@@ -34,21 +34,21 @@ namespace CoopLauncher
         static int Main(string[] args)
         {
             // First, before anything can load a DLL: system DLLs only from System32, never from
-            // this exe's folder, which for a lone exe is usually Downloads (S197-8). The one DLL
+            // this exe's folder, which for a lone exe is usually Downloads. The one DLL
             // the window needs from the install folder, WebView2Loader.dll, is loaded by its full
             // path (MainForm: SetLoaderDllFolderPath).
             SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
 #if FRIENDS
-            // TASK-313: the Steam friends helper, started by the launcher only (SteamFriends.cs).
+            // The Steam friends helper, started by the launcher only (SteamFriends.cs).
             if (args.Length == 1 && args[0] == SteamHelper.Flag) return SteamHelper.RunHelper();
 #endif
             if (Array.IndexOf(args, "--apply-update") >= 0) return ApplyUpdate(args);
 #if TESTRUN
-            // TASK-402a: test runs, no window and no setup (TestRun.cs). Test builds only (S402a-1).
+            // Test runs, no window and no setup (TestRun.cs). Test builds only.
             if (TestRun.Wants(args)) return TestRun.RunFlags(args, AppDomain.CurrentDomain.BaseDirectory);
 #endif
-            // A lone exe (no ui\ or WebView2 DLLs beside it) sets itself up first (TASK-197); an
-            // install that fails its checks repairs itself, once (S257-4).
+            // A lone exe (no ui\ or WebView2 DLLs beside it) sets itself up first; an
+            // install that fails its checks repairs itself, once.
             var start = Setup.Decide(AppDomain.CurrentDomain.BaseDirectory, Array.IndexOf(args, Setup.RepairedFlag) >= 0);
             if (start == Setup.Start.RepairFailed) return RunRepairFailed();
             if (start == Setup.Start.Setup) return RunSetup();
@@ -128,7 +128,7 @@ namespace CoopLauncher
             Application.SetCompatibleTextRenderingDefault(false);
             var launcher = new Launcher(BuildInfo.ExpectedMainLuaSha256, ModInstaller.FromBuild(install), shot != null);
             launcher.SetUpdateStart(updatedFrom, failedTo ?? (Flag(args, "--update-failed") != null ? "unknown" : null));
-            // TASK-683: the games, their art and the world check or build start on a worker first,
+            // The games, their art and the world check or build start on a worker first,
             // so they run while the window and its loading screen come up.
             var form = StartOrder.EarlyThenWindow(launcher.EarlyScan,
                 () => new MainForm(dev, launcher, page, shot == null ? null : Path.GetFullPath(shot), ClientSizeFlag(Flag(args, "--size"))));
@@ -139,7 +139,7 @@ namespace CoopLauncher
             return 0;
         }
 
-        // TASK-315 c, after the window and its WebView2 are gone. Nothing logs from here on:
+        // Runs after the window and its WebView2 are gone. Nothing logs from here on:
         // the log lives in the folder being deleted and would make it again.
         static int RunUninstall(string install)
         {
@@ -170,7 +170,7 @@ namespace CoopLauncher
                 ? AppInfo.DisplayName + " is uninstalled. Its folder goes a few seconds after this closes." + kept
                 : AppInfo.DisplayName + " is mostly uninstalled. Delete this folder to finish: " + root + kept,
                 AppInfo.DisplayName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            // WARDEN-194: when the finish can't start after all, say the folder stays.
+            // When the finish can't start after all, say the folder stays.
             if (finishing && r.Left.Count > 0 && !Uninstall.StartFinish(root, r.Left, r.ResolvedRoot))
                 MessageBox.Show("The last files couldn't be removed after all. Delete this folder to finish: " + root,
                     AppInfo.DisplayName, MessageBoxButtons.OK, MessageBoxIcon.Warning);

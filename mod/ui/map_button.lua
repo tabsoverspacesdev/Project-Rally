@@ -1,7 +1,7 @@
--- ui/map_button.lua — Add MULTIPLAYER button to map screen
+-- ui/map_button.lua — the MULTIPLAYER button on the map screen.
 --
--- Instead of hooking init (which runs before our mod loads), we detect
--- when screen_map.window exists and add our button directly.
+-- screen_map's init runs before the mod loads, so update() waits for
+-- screen_map.window and adds the button to it.
 
 local M = {}
 
@@ -11,7 +11,7 @@ local M = {}
 
 M._button_added = false
 M._button = nil
-M._last_window = nil  -- Track window to detect screen changes
+M._last_window = nil
 
 --------------------------------------------------------------------------------
 -- Logging
@@ -28,25 +28,20 @@ end
 --------------------------------------------------------------------------------
 
 -- The KUI vector constructor. Not the global `v`: the game's image_db:add_image
--- leaks a global table named v (decompiled/kr1/lib/klove/image_db.lua:610) when
--- a level shows text entities, so after such a level it is not a function
--- (TASK-220).
+-- leaks a global table named v when a level shows text entities.
 local function vector()
   return require("klua.vector").v
 end
 
 --------------------------------------------------------------------------------
--- W23E-03: the mod's own MULTIPLAYER art (Allied Gauntlets & Sunburst)
+-- The mod's own MULTIPLAYER art
 --------------------------------------------------------------------------------
--- mod/assets/mp_map_button.png (owner-made, no game pixels) is a 2x2 page of
--- untrimmed 226x184 frames, the canvas of every native mapButtons-notxt_*
--- frame in KR1, Frontiers and Origins (maps/_art_library/game_refs/
--- map_buttons_spec.json). Registered like image_db:add_image / preload_atlas
--- (decompiled/kr1/lib/klove/image_db.lua:388-415, :604-640) and like
--- mod/content/shop_kro_atlas.lua: one db_images page, then one db_atlas frame
--- per name in our own group. KImageView draws size * ref_scale (kui.lua:676),
--- so our ref_scale = native ref_scale * native width / 226: the same on-screen
--- size as the game's own map buttons at every texture scale.
+-- mod/assets/mp_map_button.png is a 2x2 page of untrimmed 226x184 frames, the
+-- canvas of every native mapButtons-notxt_* frame. Registered like
+-- image_db:add_image / preload_atlas: one db_images page, then one db_atlas
+-- frame per name in our own group. KImageView draws size * ref_scale, so our
+-- ref_scale = native ref_scale * native width / 226: the same on-screen size
+-- as the game's own map buttons at every texture scale.
 
 M.PAGE_FILE = "mp_map_button.png"
 M.PAGE_KEY = "mp_map_button"              -- db_images key (a_name without .png)
@@ -55,7 +50,7 @@ M.GROUP = "mod_mp_map_button"
 M.A_SIZE = {452, 368}
 M.FRAME_W, M.FRAME_H = 226, 184
 
--- name = {x, y, w, h} (maps/_art_library/mp_buttons/packed/mp_buttons.json)
+-- name = {x, y, w, h}
 M.FRAMES = {
   mp_btn_kr_normal = {0, 0, 226, 184},
   mp_btn_kr_hover = {226, 0, 226, 184},
@@ -68,9 +63,8 @@ M.FALLBACK_SPRITE = "mapButtons-notxt_0003"
 M.REF_FRAMES = {M.FALLBACK_SPRITE, "mapButtons-notxt_0001", "mapButtons-notxt_0010"}
 
 -- Per art set: frames and the label box inside its plaque (canvas units).
--- KR plaque {40, 110, 145, 46}: the native HERO ROOM label box (50, 121,
--- 126x30, screen_map.lua:509-512). Origins' mossy plaque {36, 111, 152, 44}
--- is wider: same 10 px side margin, same y (centre 3 below the plaque's).
+-- KR uses the native HERO ROOM label box; Origins' plaque is wider, with the
+-- same 10 px side margin and y.
 M.STYLES = {
   kr = {normal = "mp_btn_kr_normal", hover = "mp_btn_kr_hover",
         label_pos = {50, 121}, label_size = {126, 30}},
@@ -210,7 +204,6 @@ function M.create_button()
   log("Creating MULTIPLAYER button...")
 
   local ok, result = pcall(function()
-    -- Get GGButton class (used by all map screen buttons)
     local GGButton = rawget(_G, "GGButton")
 
     if not GGButton then
@@ -218,9 +211,8 @@ function M.create_button()
       return nil
     end
 
-    -- W23E-03: our art (Origins set on kr3, KR set on kr1/kr2); the native
-    -- mapButtons-notxt_0003 only when it could not be registered.
-    -- Pattern matches screen_map.lua: default sprite, hover sprite
+    -- Our art, or the native mapButtons-notxt_0003 when it could not be
+    -- registered.
     local style = M.pick_style()
     log("Creating GGButton with %s / %s", style.normal, style.hover)
     M._button = GGButton:new(style.normal, style.hover)
@@ -232,7 +224,6 @@ function M.create_button()
 
     local v = vector()
 
-    -- Configure label (same pattern as HERO ROOM button in screen_map.lua)
     if M._button.label then
       M._button.label.pos = v(style.label_pos[1], style.label_pos[2])
       M._button.label.size = v(style.label_size[1], style.label_size[2])
@@ -247,11 +238,9 @@ function M.create_button()
       log("WARNING: Button has no label property")
     end
 
-    -- Set up click handler
     M._button.on_click = function(this, button, x, y)
       log("MULTIPLAYER button clicked!")
 
-      -- Play sound
       pcall(function()
         local S = rawget(_G, "S") or package.loaded["sound_db"]
         if S and S.queue then
@@ -274,7 +263,6 @@ function M.create_button()
         return
       end
 
-      -- Open lobby
       pcall(function()
         local lobby = require("mod.ui.lobby")
         lobby.show()
@@ -311,19 +299,16 @@ function M.add_button_to_window(window, sw, sh)
 
   local v = vector()
 
-  -- Position: left of the Shop (TASK-718). Button bar: UPGRADES sw-440,
-  -- HERO ROOM sw-610, SHOP sw-780 (screen_map.lua:647), so MULTIPLAYER
-  -- sw-950, never left of x 82 (4:3). Same y and centre anchor as the others.
+  -- Button bar: UPGRADES sw-440, HERO ROOM sw-610, SHOP sw-780, so
+  -- MULTIPLAYER sw-950. Same y and centre anchor as the others.
   local button_x = M.button_x(sw)
   local button_y = sh - 90
 
-  -- Set anchor (centered, same as other map buttons)
   if M._button.size then
     M._button.anchor = v(M._button.size.x / 2, M._button.size.y / 2)
   end
   M._button.pos = v(button_x, button_y)
 
-  -- Add to window
   window:add_child(M._button)
 
   log("Button added to window at (%d, %d)", button_x, button_y)
@@ -335,8 +320,7 @@ end
 --------------------------------------------------------------------------------
 
 function M.update()
-  -- TASK-718: the Shop button, gem pill and modal (One Kingdom only). First,
-  -- so it also sees the map go (a level loading) and closes the shop.
+  -- The shop runs first so it also sees the map go and closes itself.
   if M._shop == nil then
     local ok, sp = pcall(require, "mod.ui.shop_pages")
     M._shop = ok and type(sp) == "table" and sp or false
@@ -344,30 +328,26 @@ function M.update()
   end
   if M._shop then M._shop.update() end
 
-  -- Find screen_map
   local screen_map = rawget(_G, "screen_map")
 
   if not screen_map then
-    -- Not on map screen or not loaded yet
     return
   end
 
   local window = screen_map.window
 
   if not window then
-    -- Map screen not initialized yet
     return
   end
 
-  -- Check if window changed (we returned to map from a level)
+  -- A new window means we returned to the map from a level.
   if window ~= M._last_window then
     log("Window changed, resetting button state")
     M._button_added = false
-    M._button = nil  -- Create fresh button for new window
+    M._button = nil
     M._last_window = window
   end
 
-  -- Add button if not already added
   if not M._button_added then
     local sw = screen_map.sw or 1920
     local sh = screen_map.sh or 1080

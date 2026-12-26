@@ -1,12 +1,10 @@
--- mod/net/give_gold.lua: the receive check for a give_gold request (TASK-713).
+-- Receive check for a give_gold request.
 --
--- give_gold is HOST_AUTHORITY_COMPLEX (lockstep.lua): a player's donation of
--- gold from its own wallet to another player's. The host checks the request
--- here before anything else reads it (a peer's on arrival in
--- handle_game_cmd, the host's own in send_game_command), then the handler
--- (command_exec, software-engineer) clamps it to the giver's wallet and
--- queues the confirmed result for tick sync.
--- The checks (security, TASK-713 brief item 3):
+-- give_gold is HOST_AUTHORITY_COMPLEX: a player's donation of gold from its
+-- own wallet to another player's. The host checks the request here before
+-- anything else reads it, then command_exec clamps it to the giver's wallet
+-- and queues the confirmed result for tick sync.
+-- The checks:
 --   from_pid: the transport's sender only. A body's from_pid that is not the
 --     sender's pid is a forgery and refuses the request; an absent one is
 --     filled in. The body's pid is never read.

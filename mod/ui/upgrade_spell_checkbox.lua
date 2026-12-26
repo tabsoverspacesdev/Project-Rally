@@ -1,9 +1,8 @@
--- ui/upgrade_spell_checkbox.lua: the power 1 pick inside the Upgrade Tree
--- (TASK-705). On KR1's and Frontiers' tree with Origins' thunder column
--- (coop/upgrades_view.lua, TASK-429b), a round checkbox sits under each of
--- the two spells' emblems: Rain of Fire's and Thunderbolt's. Exactly one is
--- checked, the player's power 1 (mod/coop/thunder.lua pick/set_pick, the
--- same store as the lobby pick in ui/thunder_pick.lua).
+-- ui/upgrade_spell_checkbox.lua: the power 1 pick inside the Upgrade Tree.
+-- On KR1's and Frontiers' tree with Origins' thunder column, a round
+-- checkbox sits under each of the two spells' emblems: Rain of Fire's and
+-- Thunderbolt's. Exactly one is checked, the player's power 1 (thunder.pick /
+-- set_pick, the same store as the lobby pick in ui/thunder_pick.lua).
 --
 -- Look, from the tree's own state art (no checkbox frame is loaded on any
 -- map screen): checked = the bought ring (Upgrades_Icons_Bought, gold) with
@@ -20,9 +19,8 @@
 -- nothing is added, one log line per new reason.
 --
 -- Driven every frame by thunder_pick.update_button (lobby.update).
--- One pick for the whole lobby (owner, 2026-12-22 17:51): solo and the host
--- click as above, and set_pick sends the host's pick to the lobby
--- (mod/coop/thunder.lua). A joined client's boxes show the host's pick
+-- One pick for the whole lobby: solo and the host click as above, and
+-- set_pick sends the host's pick to the lobby. A joined client's boxes show the host's pick
 -- (thunder.lobby_pick when the module has it, else thunder.pick) and are
 -- read only: no hover ring, no press, a click changes nothing, and the tip
 -- says the host picks. A pick the host makes while the tree is open is
@@ -40,11 +38,10 @@ M.TIP_OFF = "Click to make this power 1 instead. As host, it is the whole lobby'
 M.HOST_PICKS = "Host picks the lobby spell."
 M.TIP_CLIENT_ON = M.HOST_PICKS .. " This is power 1 for everyone."
 M.TIP_CLIENT_OFF = M.HOST_PICKS .. " Only the host can switch to this one."
-M.RAIN_CLASS = "rain"                     -- kr1/upgrades.lua:179-215 (KRF: same)
+M.RAIN_CLASS = "rain"
 M.ORIGINS = "kr3"
 
--- Frames (all used by the shared all-desktop/screen_map.lua, so every game's
--- map atlas has them): rings :3640/:3647, stars :2715.
+-- Frames used by the shared screen_map.lua, so every game's map atlas has them.
 M.RING = "Upgrades_Icons_Bought"          -- 76x78 frame, 72 ring
 M.HOVER_RING = "Upgrades_Icons_over"      -- 82x82 frame, 80 ring
 M.STAR_ON = "levelSelect_badges_0001"     -- gold, 34x32 frame
@@ -52,14 +49,13 @@ M.STAR_OFF = "levelSelect_badges_0002"    -- grey
 M.FRAMES = { M.RING, M.HOVER_RING, M.STAR_ON, M.STAR_OFF }
 M.RING_PX, M.HOVER_PX = 72, 80
 
--- GGUpgradesButton's disabled_tint_color is 150 (gg_views_custom.lua:303);
+-- GGUpgradesButton's disabled_tint_color is 150;
 -- 180 keeps the empty ring at 4.3:1 on the board's wood (3:1 needed).
 M.OFF_TINT = { 180, 180, 180, 255 }
 
 -- Board units (fullhd pixels of Upgrades_BG_notxt; every texture size draws
 -- the board in these units). Measured on the KR1 frame: an emblem's frame
--- and shadow end at y 607; Undo/Done sit at y 630 (screen_map.lua:3254-3265)
--- and paint from 637 (Upgrades_Btns_notxt trim 7). The box: 26 across,
+-- and shadow end at y 607; Undo/Done sit at y 630 and paint from 637 (Upgrades_Btns_notxt trim 7). The box: 26 across,
 -- centred at 622 (609..635 painted); clicks only in 609..629, so the Undo
 -- and Done frames (from 630) keep every click of theirs.
 M.BOX = 26
@@ -95,7 +91,7 @@ local function shown_item()
   return type(ai) == "table" and ai.item_name or nil
 end
 
--- The map screen's Upgrade Tree view (screen_map.lua:694-700), or nil.
+-- The map screen's Upgrade Tree view, or nil.
 local function tree_view()
   local sm = package.loaded["all-desktop.screen_map"] or package.loaded["screen_map"]
   local view = type(sm) == "table" and sm.upgrades or nil
@@ -280,7 +276,7 @@ local function set_looks(st)
   for _, spell in ipairs(M.SPELLS) do set_look(st, st.boxes[spell]) end
 end
 
--- The tree's tip panel (UpgradesView:set_tip_panel, screen_map.lua:3433)
+-- The tree's tip panel (UpgradesView:set_tip_panel)
 -- with no price: its star is hidden while a box owns the panel.
 local function show_tip(view, st, spell)
   local tp = view.tip_panel
@@ -428,9 +424,8 @@ function M.update()
   if not th then return end
   local client = M.joined_client()
   local now = M.active_pick(th)
-  -- W23B: the tree's show() runs UpgradesView:enable(), whose KView
-  -- remove_disabled_tint clears every child's tint (kui.lua:1127-1135), so
-  -- the unchecked ring lost its dim on each open: put the looks back.
+  -- The tree's show() runs UpgradesView:enable(), whose
+  -- remove_disabled_tint clears every child's tint: put the looks back.
   local off = st.boxes[now == "rain" and "thunder" or "rain"]
   local wiped = off ~= nil and off.ring.colors.tint == nil
   if now ~= st.pick or client ~= st.client or wiped then

@@ -1,4 +1,4 @@
-// Tests for the built-in co-op installer (src/StubInstall.cs, TASK-197) on fake fused
+// Tests for the built-in co-op installer (src/StubInstall.cs) on fake fused
 // exes in the temp folder, plus FakeEngine for the ModInstaller tests and the
 // --stub-cli entry that tests/cross_check.py drives. No real game file is read or
 // written: the fake main.lua "bytecode" is a made-up string whose hash the tests pass
@@ -44,7 +44,7 @@ namespace CoopLauncher
                 { "detail", updated ? "main.lua is from another game build" : null } };
         }
 
-        // fake_test_build: the exe holds a whole dev build (TASK-434).
+        // fake_test_build: the exe holds a whole dev build.
         public string TestBuild(string exe)
         {
             Calls.Add("testbuild|" + exe);
@@ -324,7 +324,7 @@ namespace CoopLauncher
             File.WriteAllBytes(bx, raw);
             StubThrows(() => si2.Install(bx), "repeats an entry", "a NUL-cut name that repeats main.lua is refused");
 
-            // S198-2: an install with no main.lua is never "removed" into an exe that can't boot.
+            // An install with no main.lua is never "removed" into an exe that can't boot.
             File.WriteAllBytes(bx, clean);
             si2.Install(bx);
             File.Delete(StubInstaller.VanillaPath(bx));
@@ -397,7 +397,7 @@ namespace CoopLauncher
             StubAssetPngTests(tmp);
         }
 
-        // w17b-08: mod/assets/<name>.png (owner-made art) is pinned, packed byte for byte and
+        // mod/assets/<name>.png is pinned, packed byte for byte and
         // hashed into b like a .lua; any other PNG path or non-PNG bytes are refused.
         static void StubAssetPngTests(string tmp)
         {
@@ -515,7 +515,7 @@ namespace CoopLauncher
             return all.ToArray();
         }
 
-        // S197-7: a STORED entry whose two sizes differ is refused, and a small entry's stored
+        // A STORED entry whose two sizes differ is refused, and a small entry's stored
         // size is capped before anything is read.
         static void StoredSizeTests(string root, StubInstaller si)
         {
@@ -588,7 +588,7 @@ namespace CoopLauncher
             Check((string)r["state"] == "not_installed" && ((string)r["message"]).Contains("exact copy") && File.ReadAllBytes(Path.Combine(dir, spec.ExeName)).SequenceEqual(clean),
                 "page: remove restores the exact exe");
 #if TESTRUN
-            // TASK-402a: --test-install runs the button's path and leaves the same exe bytes.
+            // --test-install runs the button's path and leaves the same exe bytes.
             r = m.Act(find(), "install");
             byte[] byButton = File.ReadAllBytes(Path.Combine(dir, spec.ExeName));
             string dir2 = Path.Combine(tmp, "stub page", "game2");
@@ -603,7 +603,7 @@ namespace CoopLauncher
                 "test-install: a current install is left alone");
             File.WriteAllBytes(Path.Combine(dir2, spec.ExeName), byTest.Take(100).ToArray());
             Throws<InvalidOperationException>(() => TestRun.Install(m, Detect.FromFolder(spec, dir2, sha), out code), "test-install: a broken exe fails");
-            // TASK-423: --test-remove runs Remove's path: the same exact copy back as the button's remove.
+            // --test-remove runs Remove's path: the same exact copy back as the button's remove.
             string dir3 = Path.Combine(tmp, "stub page", "game3");
             byte[] clean3 = WriteFakeExe(Path.Combine(dir3, spec.ExeName), GameEntries("kr1"));
             TestRun.Install(m, Detect.FromFolder(spec, dir3, sha), out code);
@@ -618,7 +618,7 @@ namespace CoopLauncher
             TestBuildTests(tmp);
         }
 
-        // TASK-434: a whole dev or newer build the launcher didn't pack is a test build; a
+        // A whole dev or newer build the launcher didn't pack is a test build; a
         // damaged, edited or older one is not. Each refusal case below is a build whose
         // mod/version.lua is rewritten to match it (Reversion), so only the rule named fails.
         static void TestBuildTests(string tmp)
@@ -691,7 +691,7 @@ namespace CoopLauncher
             var big = devEntries.ToList();
             big.Add(E("mod/big.lua", new byte[4 * 1024 * 1024 + 1]));
             Check(asBuild(big, "dev") == null, "test build: a mod file over the size cap is not one");
-            // S434-1: the 64 MB total counts size AND compressed size. 2.2 MB of noise per entry
+            // The 64 MB total counts size AND compressed size. 2.2 MB of noise per entry
             // stores about as big as it is: 14 entries (~62 MB counted) pass, 16 (~70 MB) don't,
             // though their sizes alone (~35 MB) are under the cap.
             var noise = new Random(434);
@@ -745,7 +745,7 @@ namespace CoopLauncher
 
         // --stub-cli <status|install|remove> <exe> <payload folder> <known sha256>: for
         // tests/cross_check.py. Only under the temp folder, so it can't reach a real game.
-        // tools/test_inject_mod.py VersionLuaTest, the same sample and the same answers (TASK-258).
+        // tools/test_inject_mod.py VersionLuaTest, the same sample and the same answers.
         static void VersionLuaTests()
         {
             var pins = new Dictionary<string, string>

@@ -1,16 +1,9 @@
--- TASK-712: Origins (KRO) hero rebalance data, Option A (owner approved 2026-12-23).
--- Source: docs/research/rebbb-origins-hero-proposal.md section 5.
--- Pure data, no engine access. Nothing applies it yet; a hook that copies
--- `level_stats` into a live hero template belongs to the software engineer.
+-- Origins hero rebalance data. Pure data, no engine access.
+-- Scales the hero's basic attack damage (level_stats.*_damage_min/max) by k;
+-- skills, spells, HP, armor and cooldowns stay vanilla.
 --
--- Lever: the hero's BASIC attack damage (level_stats.*_damage_min/max, levels 1..10)
--- times k. Skills, spells, HP, armor and cooldowns stay vanilla.
--- Vanilla arrays are the 2026 KRO game_templates.lua (decompiled 2026-12-22, GT line
--- of each hero's register_t given below).
---
--- Rounding: k is kept as whole percent (mult_pct) and every value is
--- floor((v * mult_pct + 50) / 100) in integer math, so 25 x 1.90 = 47.5 -> 48 on
--- every machine (no float half-way drift). Level-10 results equal section 5's table.
+-- k is a whole percent and values use floor((v * mult_pct + 50) / 100) in integer
+-- math, so every machine rounds half-way values the same.
 
 local M = {}
 
@@ -64,7 +57,7 @@ local BUFFED = {
     } },
 }
 
--- On or above the band under Option A: vanilla, no cuts.
+-- On or above the band: vanilla, no cuts.
 local VANILLA = {
   "hero_wilbur", "hero_faustus", "hero_phoenix", "hero_elves_archer", "hero_regson",
   "hero_bruce", "hero_durax", "hero_veznan", "hero_catha",

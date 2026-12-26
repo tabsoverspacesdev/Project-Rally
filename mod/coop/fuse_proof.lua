@@ -1,12 +1,8 @@
--- Fuse first proof (TASK-397, docs/research/fuse-feasibility.md section 6):
--- drives mod/coop/fuse_switch.lua through the director. Called through
--- mod/coop/fuse_journey.lua (TASK-387): the autotest's --mp-fuse-proof
--- (solo; mod/autotest/runner.lua M.step_fuse_map / M.step_fuse_back) and,
--- from TASK-387b, the map edge in a One Kingdom.
+-- Drives fuse_switch.lua through the director. Called through fuse_journey.lua
+-- (the autotest's --mp-fuse-proof and the map edge in a One Kingdom).
 --
--- While switched, each level load (queue_load_item_named("game")) runs the
--- tree check again (S397-2); a failure loads KR1's map instead, switching
--- back.
+-- While switched, each level load runs the tree check again; a failure loads
+-- KR1's map instead, switching back.
 -- M.request(game, go): checks the target tree (switch.tree_ok), arms the director wraps and
 -- calls go(), which makes the director load the map (next_item_name, or
 -- game_gui:go_to_map from a level). switch.prepare runs inside the wrapped
@@ -24,7 +20,7 @@ local M = {}
 
 M.pending = nil   -- {game, from, t0, applied, failed}
 M.last = nil      -- the last finished switch: {from, to, ms}
-M.driver = nil    -- TASK-659: mod/coop/world_move.lua once a world map move asked
+M.driver = nil    -- world_move.lua once a world map move asked
 
 local function now()
   local l = rawget(_G, "love")
@@ -36,9 +32,8 @@ local function first_line(s)
   return (tostring(s):match("^[^\n]*"))
 end
 
--- S397-2: a level load while switched checks the tree again; a failure
--- turns the load into KR1's map (a switch back). Returns the item name the
--- director loads instead, or nil.
+-- A level load while switched checks the tree again; a failure turns the load
+-- into KR1's map (a switch back). Returns the item name to load instead, or nil.
 local function check_level_load()
   local game = rawget(_G, "KR_GAME")
   if game == "kr1" or M.pending then return nil end
@@ -48,15 +43,11 @@ local function check_level_load()
   return "map"
 end
 
--- TASK-387 (S4): the slots screen while switched. It has no loading screen
--- (director_data slots show_loading = false), so the director inits it
--- (director.lua:669) before the old screen's unload_item (:692), where the
--- commit would run: switch back to kr1 in one step here, before the director
--- requires screen_slots, so its three cards read KR1's slot files and not
--- the rally save. S387a-3: a pending switch to kr1 is finished here too (its
--- commit would wait for an unload that comes after the slots screen's init)
--- and dropped: the slots screen replaces the map it waited for. A pending
--- switch to another game is left alone; a failed one is dropped first.
+-- The slots screen has no loading screen, so the director inits it before the
+-- old screen's unload_item (where commit would run). Switch back to kr1 here,
+-- before screen_slots is required, so its cards read KR1's slot files. A
+-- pending switch to kr1 is finished and dropped here too; a pending switch to
+-- another game is left alone; a failed one is dropped first.
 local function back_for_slots()
   local game = rawget(_G, "KR_GAME")
   local p = M.pending
@@ -128,9 +119,8 @@ local function on_unload()
   if p.refused_level then M.pending = nil end
 end
 
--- TASK-659: mod/coop/world_move.lua when this session moves on the One
--- Kingdom world map (--mp-world-map in a One Kingdom), else nil; without the
--- flag it is never loaded.
+-- world_move.lua when this session moves on the One Kingdom world map, else
+-- nil; without the world map it is never loaded.
 local function world_move()
   local wmap = package.loaded["mod.coop.world_map"]
   if not (type(wmap) == "table" and type(wmap.enabled) == "function"
@@ -142,12 +132,10 @@ local function world_move()
   return nil
 end
 
--- TASK-659 steps: fn(...) with the global collectgarbage timed: each full
--- collect (no option or "collect") is a step called name of the running
--- move; every call is the real one. An error in fn is raised again.
--- TASK-659 split: with held (a covered move, world_move.gc_split()) a full
--- collect is not run but owed: world_move.held_collect(name), and
--- world_move.gc_frame steps the collection over the next frames.
+-- fn(...) with the global collectgarbage timed: each full collect is a step
+-- called name of the running move. An error in fn is raised again.
+-- With held (a covered move) a full collect is not run but owed to
+-- world_move.held_collect, and world_move.gc_frame steps it over later frames.
 local function with_timed_collect(wm, name, fn, held, ...)
   local cg = rawget(_G, "collectgarbage")
   rawset(_G, "collectgarbage", function(opt, ...)
@@ -167,28 +155,24 @@ local function with_timed_collect(wm, name, fn, held, ...)
   return unpack(res, 2, table.maxn(res))
 end
 
--- TASK-659 split: true when the running move's full collects are owed to
--- world_move's stepped collection (route cover); a throw reads as false.
+-- True when the running move's full collects are owed to world_move's stepped
+-- collection; a throw reads as false.
 local function gc_split(wm)
   if type(wm.gc_split) ~= "function" then return false end
   local ok, on = pcall(wm.gc_split)
   return ok and on == true
 end
 
--- TASK-659 split: a world_move question in the director's frame; a throw
--- reads as false (the director goes on as today).
+-- A world_move question in the director's frame; a throw reads as false.
 local function gc_ask(wm, fn)
   local ok, r = pcall(wm[fn])
   return ok and r == true
 end
 
 -- Wraps the two director calls once (originals kept on the director).
--- TASK-659: while a world map move runs (M.driver.move), its map queue goes
--- through world_move.queue and the unload is timed for its probe.
--- Split: on route cover the full collects in the unload and in the
--- director's queued_item_ready are owed; while world_move.gc_frame says
--- hold (the old map's collect is owed), no new atlas lands; a ready answer
--- of true waits until the owed collection is done (gc_owed).
+-- While a world map move runs, its map queue goes through world_move.queue and
+-- the unload is timed. Under route cover the full collects are owed; while
+-- gc_frame says hold no new atlas lands, and a ready answer waits for gc_owed.
 function M.install(dir)
   if type(dir) ~= "table" then return false end
   if dir._mp_fuse_original_queue_load then return true end
@@ -222,8 +206,7 @@ function M.install(dir)
     if t0 then wm.note("unload", now() - t0) end
     return r
   end
-  -- TASK-659 steps: the director's wait for the queued atlases and sounds
-  -- (all/director.lua 2021 :617-619, the uploads land in it) timed per move.
+  -- The director's wait for the queued atlases and sounds, timed per move.
   local orig_ready = dir.queued_item_ready
   if type(orig_ready) == "function" then
     dir._mp_fuse_original_ready = orig_ready
@@ -250,16 +233,15 @@ function M.request(game, go)
   local wm = world_move()
   local t_req = wm and now()
   local from = rawget(_G, "KR_GAME")
-  local walk = nil   -- S3b: world_move.tree_later's walk, run under the clouds
+  local walk = nil   -- world_move.tree_later's walk, run under the clouds
   if switch.MOUNTS[game] == nil then return nil, "unknown game " .. tostring(game) end
   if game ~= "kr1" then   -- early refusal; switch.prepare checks again
-    -- TASK-659 S3: on the world map the walk ran ahead in pieces
-    -- (world_move.tree_pass, a pass only); else it runs here, as before.
+    -- On the world map the walk ran ahead in pieces; else it runs here.
     local tc, why = nil, nil
     if wm then
       local ok, res = pcall(wm.tree_pass, game)
       if ok then tc = res end
-      -- S3b: no pass yet: the walk goes on under the clouds (go() waits)
+      -- No pass yet: the walk goes on under the clouds (go() waits)
       if not tc then
         ok, res = pcall(wm.tree_later, game)
         if ok and res then walk, tc = res, true end
@@ -270,8 +252,8 @@ function M.request(game, go)
   end
   local dir = switch.director()
   if not M.install(dir) then return nil, "no director to wrap" end
-  -- W15e: a joiner the host's start_battle switches comes here without
-  -- fuse_journey.request, so KR1's achievements get gated here (idempotent).
+  -- A joiner switched by the host's start_battle skips fuse_journey.request,
+  -- so KR1's achievements get gated here (idempotent).
   if game ~= "kr1" then
     local gok, gres = pcall(function()
       return require("mod.coop.fuse_journey").gate_achievements()
@@ -282,8 +264,8 @@ function M.request(game, go)
     end
   end
   M.pending = { game = game, from = from, t0 = now() }
-  -- TASK-659 S2: a covered move keeps go() and calls it once the clouds
-  -- cover (world_move.map_frame); otherwise go() runs now, as before.
+  -- A covered move keeps go() and calls it once the clouds cover; otherwise
+  -- go() runs now.
   local m = nil
   if wm then
     M.driver = wm
@@ -291,7 +273,7 @@ function M.request(game, go)
     if b_ok then m = res else log.error("world move probe: %s", first_line(res)) end
   end
   if type(m) == "table" and m.go then return true end
-  if walk then   -- S3b: the clouds did not start: the walk now, as before
+  if walk then   -- the clouds did not start: walk now
     local tc, why = switch.tree_ok(game)
     if not tc then
       M.pending = nil

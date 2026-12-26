@@ -1,4 +1,4 @@
-// TASK-646: the world fill builder (src/WorldImg.cs, WorldRecipe.cs, WorldCache.cs) against
+// The world fill builder (src/WorldImg.cs, WorldRecipe.cs, WorldCache.cs) against
 // release/launcher/world-cache-format.md. Fast checks always; the full build on synthetic map
 // art with --world (about a minute per build); this PC's own art, read only, with
 // --world-real <root> (writes only under <root>, which must be in the test temp folder).
@@ -38,7 +38,7 @@ namespace CoopLauncher
                   string.Join(",", WorldRecipe.Order) == "kro,kr1,krf" && WorldCache.RecipeId == "unified-world-v9-20261221" && WorldCache.Port == 5,
                 "world v9: canvas -462, 0, 3396 x 3396, Frontiers drawn over KR1, recipe unified-world-v9-20261221 port 5 (mod/coop/world_cache.lua)");
             // world\current's launcher_background crop (world.json still lists it for the mod's reader;
-            // Home no longer draws it since TASK-701: it shows the home map's unmodified square)
+            // Home no longer draws it: it shows the home map's unmodified square)
             Check(WorldRecipe.BgX == -462 && WorldRecipe.BgY == 300 && WorldRecipe.BgWidth == 3396 && WorldRecipe.BgKroTop == 1740 && WorldRecipe.BgW == 2560 && WorldRecipe.BgH == 1440 &&
                   WorldRecipe.BgX - WorldRecipe.X0 >= 0 && WorldRecipe.BgX - WorldRecipe.X0 + WorldRecipe.BgWidth <= WorldRecipe.W && WorldRecipe.BgY + Math.Round(WorldRecipe.BgWidth * 9 / 16) <= WorldRecipe.H,
                 "world v9: the background crop (x -462, y 300, width 3396, Origins top 1740, 2560 x 1440) lies inside the canvas (no clamp, no squash)");
@@ -91,7 +91,7 @@ namespace CoopLauncher
             Check(reason(idx.Replace("\"lod\": {", "\"lodx\": {")) == "json schema", "world json: index without the lod refused");
             Check(reason(idx.Replace("\"w\": 512, \"h\": 512", "\"w\": 512, \"h\": 339")) == "tile size", "world json: v 3's 339-high bottom-row tiles refused (v9 tiles are all 512)");
             Check(reason(idx.Replace("\"tile\": 512", "\"tile\": 1024")) == "grid differs", "world json: a 1024 grid (v 2) refused");
-            // the launcher background (round 3): exact size 14,748,233 bytes, listed, checked
+            // the launcher background: exact size 14,748,233 bytes, listed, checked
             Check(WorldPng.FileSize(2560, 1440) == 14748233, "world png: background size 14,748,233 as the format");
             Check(reason(idx.Replace(",\n  \"background\": {\"w\": 2560, \"h\": 1440, \"sha256\": \"" + new string('9', 64) + "\"}\n", "\n")) == "json schema",
                 "world json: index without the background refused");
@@ -114,10 +114,15 @@ namespace CoopLauncher
                   WorldCache.WorldKey(keys) != WorldCache.WorldKey(keys2) &&
                   WorldCache.WorldKey(keys) == WorldCache.WorldKey(keys, WorldCache.V, WorldCache.RecipeId, WorldCache.Port),
                 "world key: v, recipe id, port and the fill key each change the key (a v 3 cache is rebuilt)");
+            // 2 of 3 sea strip: a 2-of-3 key differs from the pre-sea (charcoal) key; all three is unchanged
+            var keysAb = new Dictionary<string, string>(keys); keysAb["krf"] = WorldCache.AbsentKey;
+            Check(WorldCache.WorldKey(keysAb) != WorldCache.WorldKey(keysAb, WorldCache.V, WorldCache.RecipeId, WorldCache.Port, false) &&
+                  WorldCache.WorldKey(keys) == WorldCache.WorldKey(keys, WorldCache.V, WorldCache.RecipeId, WorldCache.Port, false),
+                "world key: a 2-of-3 charcoal-strip cache rebuilds with the sea strip; the all-three key is unchanged");
             Check(reason(idx.Replace("\"tile\": 512", "\"tile\": 5e2")) == "json grammar", "world json: exponent refused");
             Check(reason(idx.Replace("\"bytes\": 262488", "\"bytes\": inf")) == "json grammar", "world json: inf refused");
             Check(reason(idx.Replace("\"bytes\": 262488", "\"bytes\": 0x10")) == "json grammar", "world json: hex refused");
-            // TASK-671 S671-2: the number and hash patterns end in \z, so a trailing newline is no match
+            // The number and hash patterns end in \z, so a trailing newline is no match
             {
                 var jt = typeof(WorldJson);
                 var numRx = (System.Text.RegularExpressions.Regex)jt.GetField("Num", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
@@ -219,7 +224,7 @@ namespace CoopLauncher
                 int grey = 0;
                 for (int y = 100; y < 300; y++) for (int x = 400; x < 600; x++) if (Math.Abs(wc[(y * aw + x) * 4] - 128) <= 8) grey++;
                 Check(grey == 200 * 200, "world v4: maps are area-scaled (a 1 px checkerboard becomes grey, " + grey + " of 40000 within 8 of 128)");
-                // TASK-682 item 5: the edge pixel is exactly KR1's share of its footprint over the
+                // The edge pixel is exactly KR1's share of its footprint over the
                 // strip under it (f from the layout, not from the builder): f * 200 + (1 - f) * 34
                 {
                     double edgeF = (WorldRecipe.LY("kr1") + 1080 * WorldRecipe.LS("kr1") - WorldRecipe.Y0) / WorldCache.ArtSy - 651;
@@ -235,7 +240,7 @@ namespace CoopLauncher
                 Check(cfFill == "world compose" && cfMap == "world compose",
                     "world v4: ComposeWorld refuses a fill or a map of the wrong size (" + cfFill + ", " + cfMap + ")");
 
-                // v9 feather (TASK-699): Frontiers all sea (200,180,120 BGR, inside its sea HSV) with a
+                // v9 feather: Frontiers all sea (200,180,120 BGR, inside its sea HSV) with a
                 // land island (40,140,60) at map x 10..39, y 600..639 in the west band; the fill opaque
                 // sea everywhere (160,150,100). The outside pixel is the fill, so t = d / 96 gives
                 // map (24, y) = 170,158,105 (d 24.5), (48, y) = 180,165,110, (0, y) and (x, 1079) = 160,150,100 (d 0.5).
@@ -256,7 +261,7 @@ namespace CoopLauncher
                           fePx(feOut, 90, 700) != "200,180,120" && fePx(feOut, 96, 700) == "200,180,120" && fePx(feOut, 900, 700) == "200,180,120",
                         "world v9 feather: Frontiers' west sea band fades to the fill outside over 96 px, t = d / 96, x 96 on unchanged (" +
                         fePx(feOut, 0, 700) + " " + fePx(feOut, 24, 700) + " " + fePx(feOut, 48, 700) + " " + fePx(feOut, 90, 700) + ")");
-                    // 2 (TASK-709): the south band is off: no Frontiers pixel south of the west band changes
+                    // 2: the south band is off: no Frontiers pixel south of the west band changes
                     // (the gate removed too, so the row can't pass by the sea gate alone)
                     {
                         bool feSouth = true;
@@ -266,7 +271,7 @@ namespace CoopLauncher
                             "world v10 feather: Frontiers' south band is never recoloured (FeatherKrf river recolor off) (" +
                             fePx(feOut, 900, 1079) + " " + fePx(feOut, 900, 1031) + ")");
                     }
-                    // 2a (TASK-701 F2): one odd ocean pixel (KRO teal) on the art row just below Frontiers,
+                    // 2a: one odd ocean pixel (KRO teal) on the art row just below Frontiers,
                     // under map column 900, no longer runs up the band as a streak: its column takes the
                     // tent mean along the row (weight 29 of 841, about 160,150,99), not the pixel itself
                     {
@@ -330,18 +335,24 @@ namespace CoopLauncher
             File.WriteAllText(Path.Combine(root, "build.tmp", "notes.txt"), "x");
             Check(WorldCache.Ensure(root, FakeWorldSources(tmp, "rules", 0), null) == "failed: unexpected file in cache" &&
                   File.Exists(Path.Combine(root, "build.tmp", "notes.txt")), "world write: an unknown file in build.tmp stops the build and stays");
-            var two = FakeWorldSources(tmp, "two", 0); two.Remove("kro");
+            // M3 (0.0.2): One Kingdom needs KR1 plus Frontiers or Origins; Frontiers + Origins alone and
+            // KR1 alone build nothing (the KR1+1 builds are in WorldBuildTests, --world)
+            var two = FakeWorldSources(tmp, "two", 0); two.Remove("kr1");
             Check(WorldCache.Ensure(Path.Combine(tmp, "world-two"), two, null) == "not all games" && !Directory.Exists(Path.Combine(tmp, "world-two")),
-                "world: two games build nothing (plain sea)");
+                "world: Frontiers + Origins without KR1 build nothing (plain sea)");
             string noKey = "x";
-            Check(WorldCache.Ensure(Path.Combine(tmp, "world-two"), two, null, out noKey) == "not all games" && noKey == null, "world: no verified key without all three games");
+            Check(WorldCache.Ensure(Path.Combine(tmp, "world-two"), two, null, out noKey) == "not all games" && noKey == null, "world: no verified key without KR1");
+            var kr1Only = FakeWorldSources(tmp, "one", 0); kr1Only.Remove("krf"); kr1Only.Remove("kro");
+            Check(WorldCache.Ensure(Path.Combine(tmp, "world-one"), kr1Only, null, out noKey) == "not all games" && noKey == null && !Directory.Exists(Path.Combine(tmp, "world-one")),
+                "world: KR1 alone builds nothing");
+            Check(WorldCache.AbsentKey == new string('0', 64), "world: the absent game's key is 64 zeros");
 
-            // round 3: the tiles as written decode back to their pixels (the check reads these)
+            // the tiles as written decode back to their pixels (the check reads these)
             Check(WorldPng.DecodeStored(png, tw, th).SequenceEqual(px), "world png: DecodeStored gives back the encoded pixels");
             var badf = (byte[])png.Clone(); badf[8 + 25 + 8 + 2 + 5] = 1;   // first row's filter byte
             Check(WorldPng.DecodeStored(badf, tw, th) == null, "world png: DecodeStored refuses a row filter other than 0");
 
-            // S646b-3: the crop bound cannot wrap
+            // the crop bound cannot wrap
             Func<int, int, int, int, string> crop = (x, y, w, h) => { try { WorldCache.Crop(new byte[2048 * 2048 * 4], x, y, w, h); return null; } catch (WorldFail f) { return f.Reason; } };
             Check(crop(int.MaxValue - 10, 0, 100, 100) == "art read" && crop(0, int.MaxValue - 10, 100, 100) == "art read" && crop(1948, 1948, 100, 100) == null && crop(1949, 0, 100, 100) == "art read",
                 "world art: Crop refuses a box whose x + w would wrap (S646b-3)");
@@ -361,7 +372,7 @@ namespace CoopLauncher
                     for (int x = 0; x < W; x++)
                     {
                         // right of Origins' rectangle (canvas x 2059.78 on) from y 2300 down: another
-                        // colour, so moving the band up there would show (review item 3)
+                        // colour, so moving the band up there would show
                         byte[] col = WorldCache.Inside("kr1", x, y) || WorldCache.Inside("krf", x, y) ? new byte[] { 10, 20, 30 }
                             : (WorldCache.Inside("kro", x, y) ? new byte[] { 200, 100, 50 }
                             : (x + .5 >= WorldRecipe.LX("kro") - WorldRecipe.X0 + WorldRecipe.LS("kro") * 1920 && y >= 2300 ? new byte[] { 0, 0, 255 } : new byte[] { 255, 0, 0 }));
@@ -380,7 +391,7 @@ namespace CoopLauncher
                       kro(300, 1100) && kro(1300, 1200),
                     "world bg: KR1 and Frontiers untouched, Origins' band moved up over the sea (" + at(600, 50) + " " + at(2093, 884) + " " + at(1500, 1000) + " " +
                     at(300, 1100) + " " + at(1300, 1200) + " " + at(0, 1439) + ")");
-                // review item 3: background (1619, 1303) is canvas (2147.7, 2028.3), right of
+                // Background (1619, 1303) is canvas (2147.7, 2028.3), right of
                 // Origins' rectangle (canvas x 1920), 288 rows into the moved band (full strength
                 // there). The world is 255,0,0 at that row and 0,0,255 at its band source row
                 // (2604.3); the river-delta mask (x + .5 >= kx + kw) keeps the unmoved colour,
@@ -389,7 +400,7 @@ namespace CoopLauncher
                     "world bg: right of Origins' rectangle the band is not moved up (river-delta column mask) (" + at(1619, 1303) + ")");
             }
 
-            // S646b-5: oversized pages fail before the decoder (a GDI+ call would fail otherwise)
+            // oversized pages fail before the decoder (a GDI+ call would fail otherwise)
             {
                 var big = FakeWorldSources(tmp, "big", 0);
                 string pg = Path.Combine(big["krf"].ArtDir, "screen_map-1.png");
@@ -403,7 +414,7 @@ namespace CoopLauncher
                 Check(WorldCache.Ensure(Path.Combine(tmp, "world-big2"), big, null) == "failed: art read", "world art: a page over 16 MiB is refused unread");
             }
 
-            // S646b-5: a junction planted at the root, current, build.tmp or old: refused, and the
+            // a junction planted at the root, current, build.tmp or old: refused, and the
             // canary in its target is untouched
             var lsrc = FakeWorldSources(tmp, "links", 0);
             foreach (string at in new[] { "", "current", "build.tmp", "old" })
@@ -424,7 +435,7 @@ namespace CoopLauncher
                     "world write: a junction at " + (at == "" ? "the root" : at) + " is refused, its target untouched (" + res + ")");
             }
 
-            // S646b-2: a second builder on the same root is turned away at once
+            // a second builder on the same root is turned away at once
             {
                 string br = Path.Combine(tmp, "world-busy");
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -440,18 +451,19 @@ namespace CoopLauncher
             WorldSpeedRows();
         }
 
-        // TASK-668 S646c-3: another launcher's builder lock, as TakeLock holds it (build.lock, no sharing)
+        // Another launcher's builder lock, as TakeLock holds it (build.lock, no sharing)
         static FileStream HoldLock(string root)
         {
             Directory.CreateDirectory(root);
             return new FileStream(Path.Combine(root, WorldCache.LockFile), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
 
-        // TASK-668 S648-3: fewer than all three games: Ensure removes world\current (its cache
+        // Fewer than all three games: Ensure removes world\current (its cache
         // names only, through ClearDir's handles, under the builder lock) and nothing else.
         static void WorldWithdrawCurrentRows(string tmp)
         {
-            var two = FakeWorldSources(tmp, "wdc", 0); two.Remove("kro");
+            // M3 (0.0.2): KR1 with one other game builds now, so the withdraw set is Frontiers + Origins
+            var two = FakeWorldSources(tmp, "wdc", 0); two.Remove("kr1");
             Func<string, string> cur = r => Path.Combine(r, "current");
             Action<string> fill = r =>
             {
@@ -466,7 +478,7 @@ namespace CoopLauncher
                 File.WriteAllText(Path.Combine(r, "keep.txt"), "keep");
                 string res = WorldCache.Ensure(r, two, null);
                 Check(res == "not all games" && !Directory.Exists(cur(r)) && File.ReadAllText(Path.Combine(r, "old", "world.json")) == "old" &&
-                      File.ReadAllText(Path.Combine(r, "keep.txt")) == "keep" && Directory.Exists(two["kr1"].ArtDir),
+                      File.ReadAllText(Path.Combine(r, "keep.txt")) == "keep" && Directory.Exists(two["krf"].ArtDir),
                     "world withdraw: fewer than three games removes world\\current and nothing else (" + res + ")");
             }
             {
@@ -512,12 +524,16 @@ namespace CoopLauncher
                     "world source: no Local\\ mutex in WorldCache.cs or WorldHome.cs; Home takes WorldCache.TakeLock");
                 Check(body.Contains("TakeLock(root)") && body.Contains("ClearDir(current)") && !body.Contains("Directory.Delete") && !body.Contains("File.Delete"),
                     "world source: WithdrawCurrent removes world\\current only through ClearDir, under TakeLock");
-                Check(la.Contains("else if (state == \"not all games\")\n                {\n                    string whyGone;\n                    WorldHome.Withdraw(WorldCache.DefaultRoot, AppInfo.ArtDir, out whyGone);"),
-                    "world source: Launcher.cs withdraws Home's copy when Ensure says \"not all games\"");
+                Check(la.Contains("else if (state == \"not all games\" || !allThree)\n                {\n                    string whyGone;\n                    WorldHome.Withdraw(WorldCache.DefaultRoot, AppInfo.ArtDir, out whyGone);"),
+                    "world source: Launcher.cs withdraws Home's copy when Ensure says \"not all games\" or the set is 2 of 3");
+                // M3: Home's background is published only from an all-three build (a 2-of-3 build serves the game's tiles only)
+                Check(la.Contains("bool allThree = sources.Count == WorldRecipe.Games.Length;") &&
+                      la.Contains("if ((state == \"ok\" || state == \"built\") && allThree)\n                {\n                    try { bgKey = WorldHome.PublishRetry("),
+                    "world source: Launcher.cs publishes Home's background only with all three games");
             }
         }
 
-        // ---------- TASK-668: S646c-1 the clear by handle, S646c-3 the lock file, S646c-4 bounded reads ----------
+        // ---------- the clear by handle, the lock file, bounded reads ----------
         [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
         [return: MarshalAs(UnmanagedType.I1)]   // BOOLEAN, one byte
         static extern bool CreateSymbolicLinkW(string link, string target, int flags);
@@ -576,7 +592,7 @@ namespace CoopLauncher
 
         static void WorldClearLockReadRows(string tmp, Dictionary<string, WorldSource> src)
         {
-            // S646c-1 Row A: right after the first delete the folder is renamed away and a junction
+            // Clear row A: right after the first delete the folder is renamed away and a junction
             // to a canary folder put in its place. The held folder can't be renamed; had it been,
             // the next name's handle would show its final path outside: refused. The canary stays.
             {
@@ -602,7 +618,7 @@ namespace CoopLauncher
                 Check(moved == "refused", "world clear: the folder being cleared can't be renamed meanwhile (" + moved + ")");
             }
 
-            // S646c-1 Row B: a file symlink at a cache name. Listed: refused before any delete.
+            // Clear row B: a file symlink at a cache name. Listed: refused before any delete.
             // Planted after the listing (at a canary, and dangling): refused by its own handle.
             {
                 string probe = Path.Combine(tmp, "cd-b-probe.txt");
@@ -639,7 +655,7 @@ namespace CoopLauncher
                 }
             }
 
-            // S646c-1 Row B (no symlink right needed): a junction planted at world.json after the
+            // Clear row B (no symlink right needed): a junction planted at world.json after the
             // listing, at a canary folder and dangling: refused by its own handle, the canary kept
             {
                 string can = Path.Combine(tmp, "cd-j-canary");
@@ -665,7 +681,7 @@ namespace CoopLauncher
                 }
             }
 
-            // S646c-1 Row C (S646b-4 kept): read-only cache files are still deleted
+            // Clear row C: read-only cache files are still deleted
             {
                 string d = Path.Combine(tmp, "cd-c");
                 Directory.CreateDirectory(d);
@@ -679,7 +695,7 @@ namespace CoopLauncher
                 Check(res == null && !Directory.Exists(d), "world clear: read-only (and read-only hidden) cache files are deleted (" + res + ")");
             }
 
-            // S646c-1 Row D: a hard link at world.json to a file outside: only the link goes. A
+            // Clear row D: a hard link at world.json to a file outside: only the link goes. A
             // read-only one is refused: its flag is the outside file's too, and stays.
             {
                 string d = Path.Combine(tmp, "cd-d"), outside = Path.Combine(tmp, "cd-d-outside.txt");
@@ -699,7 +715,7 @@ namespace CoopLauncher
                 File.SetAttributes(ro, FileAttributes.Normal);
             }
 
-            // S646c-3 Row A: build.lock held elsewhere (FileShare.None): busy at once, nothing read or written
+            // Lock row A: build.lock held elsewhere (FileShare.None): busy at once, nothing read or written
             {
                 string r = Path.Combine(tmp, "world-lock-a");
                 foreach (var d in new[] { "current", "build.tmp", "old" })
@@ -716,7 +732,7 @@ namespace CoopLauncher
                 Check(res == "failed: busy" && CacheSnapshot(r) == before && sw.ElapsedMilliseconds < 5000,
                     "world lock: build.lock held by another opener: busy, current, build.tmp and old unchanged (" + res + ")");
             }
-            // S646c-3 Row B: build.lock with a deny-write entry for this user: busy, no exception
+            // Lock row B: build.lock with a deny-write entry for this user: busy, no exception
             {
                 string r = Path.Combine(tmp, "world-lock-b"), lp = Path.Combine(r, WorldCache.LockFile);
                 Directory.CreateDirectory(r);
@@ -734,7 +750,7 @@ namespace CoopLauncher
                 File.SetAccessControl(lp, acl);
                 Check(res == "failed: busy" && !Directory.Exists(Path.Combine(r, "current")), "world lock: a build.lock this user can't write: busy, no exception (" + res + ")");
             }
-            // S646c-3 Row C: build.lock is a junction or a file symlink: refused, the target untouched
+            // Lock row C: build.lock is a junction or a file symlink: refused, the target untouched
             {
                 string r = Path.Combine(tmp, "world-lock-c"), t = r + "-target";
                 Directory.CreateDirectory(r); Directory.CreateDirectory(t);
@@ -752,7 +768,7 @@ namespace CoopLauncher
                     Check(res2 == "failed: link in cache path" && File.ReadAllText(tf) == "canary", "world lock: a file symlink at build.lock is refused, its target untouched (" + res2 + ")");
                 }
             }
-            // S646c-3 Row D: one holder at a time; once released (or left by a killed launcher) the file opens again
+            // Lock row D: one holder at a time; once released (or left by a killed launcher) the file opens again
             {
                 string r = Path.Combine(tmp, "world-lock-d");
                 IDisposable l1 = WorldCache.TakeLock(r), l2 = WorldCache.TakeLock(r);
@@ -763,7 +779,7 @@ namespace CoopLauncher
                 Check(l1 != null && l2 == null && l3 != null && File.Exists(Path.Combine(r, WorldCache.LockFile)), "world lock: a second holder is turned away, the left lock file opens again after release");
             }
 
-            // S646c-4 Row B: world.json of 1 GiB (sparse): "json size", nothing that size allocated
+            // Read row B: world.json of 1 GiB (sparse): "json size", nothing that size allocated
             {
                 string cur = Path.Combine(tmp, "rd-b", "current");
                 Directory.CreateDirectory(cur);
@@ -774,7 +790,7 @@ namespace CoopLauncher
                 Check(why == "json size" && grew < 64L << 20 && peak < 64L << 20,
                     "world read: a 1 GiB world.json is refused on its handle's size, unread (" + why + ", +" + (grew >> 20) + " MiB, peak +" + (peak >> 20) + " MiB)");
             }
-            // S646c-4 Row C: a writer during the read is refused; a file that grows is never returned
+            // Read row C: a writer during the read is refused; a file that grows is never returned
             {
                 string f = Path.Combine(tmp, "rd-c.bin");
                 File.WriteAllBytes(f, new byte[1000]);
@@ -808,7 +824,7 @@ namespace CoopLauncher
             }
         }
 
-        // ---------- TASK-682: the faster builder gives the same values, bit for bit ----------
+        // ---------- the faster builder gives the same values, bit for bit ----------
         // Each faster function against the code it replaced (kept here as Ref*, verbatim), on
         // seeded random data, every value compared by its bits.
         static bool SameBits(float[] a, float[] b)
@@ -1048,7 +1064,7 @@ namespace CoopLauncher
             Check(lOk, "world speed: the sea texture's fill under weight .02 is blurred in the box of its pixels with the full blur's values" + (lOk ? "" : " (differs: " + lWhy + ")"));
         }
 
-        // TASK-648 (S646c-2, reader checklist 15): Home's verified copy in the art cache.
+        // Home's verified copy in the art cache.
         static void WorldHomeTests(string tmp)
         {
             var keys = new Dictionary<string, string> { { "kr1", new string('a', 64) }, { "krf", new string('b', 64) }, { "kro", new string('c', 64) }, { "fill", new string('7', 64) } };
@@ -1081,8 +1097,8 @@ namespace CoopLauncher
                 File.WriteAllBytes(b, bytes);
             };
             Func<byte[], bool> destIs = b => File.Exists(dest) && File.ReadAllBytes(dest).SequenceEqual(b);
-            // TASK-671 (S648-1): Publish takes the key this start's check verified
-            // TASK-671 (S671-1): and the background hash it listed; tok(null) = nothing verified
+            // Publish takes the key this start's check verified
+            // and the background hash it listed; tok(null) = nothing verified
             Func<string, string> tok = key => key == null ? null : WorldCache.Verified(key, lastSha);
             Func<string, string, string, string> pub = (r, a, key) => { string why; return WorldHome.Publish(r, a, tok(key), out why); };
             const string host = "art.launcher.example";
@@ -1104,19 +1120,19 @@ namespace CoopLauncher
             Check(k == keyB && destIs(bgB) && urlB != urlA && urlB.EndsWith("?k=2222222222222222"), "world home: a rebuild replaces the copy and changes ?k= (" + urlB + ")");
             Check(!File.Exists(dest.Replace(".png", ".tmp")), "world home: no temp file left");
 
-            // TASK-671 (B, S648-1): world.json swapped since the check (another key): refused
+            // world.json swapped since the check (another key): refused
             plant(root, keyA, bgA);
             string whyB;
             Check(WorldHome.Publish(root, art, tok(keyB), out whyB) == null && whyB == "keys changed" && destIs(bgB),
                 "world home: a world.json whose key is not the one the check verified is refused, the copy untouched (" + whyB + ")");
             Check(pub(root, art, null) == null && destIs(bgB), "world home: no verified key, no copy");
-            // TASK-671 (S671-1): the same key, but the check verified another background (hash): refused, copy untouched
+            // The same key, but the check verified another background (hash): refused, copy untouched
             string whyH = null, whyH2 = null, whyH3 = null;
             Check(WorldHome.Publish(root, art, WorldCache.Verified(keyA, sha(bgB)), out whyH) == null && whyH == "background changed" && destIs(bgB),
                 "world home: the same key with another background hash than the check verified is refused, the copy untouched (" + whyH + ")");
             Check(WorldHome.Publish(root, art, keyA, out whyH2) == null && whyH2 == "keys changed" && WorldHome.Publish(root, art, keyA + ":" + sha(bgA) + "\n", out whyH3) == null && whyH3 == "keys changed" && destIs(bgB),
                 "world home: a key with no hash, or a token with a trailing newline, is refused (" + whyH2 + ", " + whyH3 + ")");
-            // TASK-671 (C, review note 2): a read-only older copy is replaced by the verified new one
+            // A read-only older copy is replaced by the verified new one
             File.SetAttributes(dest, FileAttributes.ReadOnly);
             Check(pub(root, art, keyA) == keyA && destIs(bgA) && (File.GetAttributes(dest) & FileAttributes.ReadOnly) == 0,
                 "world home: a read-only older copy is replaced by the verified new one");
@@ -1181,7 +1197,7 @@ namespace CoopLauncher
                 using (HoldLock(root)) r4 = WorldHome.Publish(root, art4, tok(keyA), out why4);
                 Check(r4 == null && why4 == "busy" && !Directory.Exists(art4), "world home: while a builder holds the cache (build.lock), nothing is copied (" + why4 + ")");
             }
-            // TASK-668 S646c-3: the copy holds the builder's own lock, and a PC with no world folder gets none
+            // The copy holds the builder's own lock, and a PC with no world folder gets none
             {
                 string art8 = Path.Combine(tmp, "home-art8");
                 bool lockFree = true;
@@ -1195,7 +1211,7 @@ namespace CoopLauncher
                     "world home: no world folder: refused (no cache), no world folder or art folder made (" + why9 + ")");
             }
 
-            // TASK-671 (B, S648-1 / review note 1): "busy" is tried again, bounded; nothing else is
+            // "busy" is tried again, bounded; nothing else is
             Check(WorldHome.BusyTries > 1 && WorldHome.BusyTries * WorldHome.BusyDelayMs <= 15000, "world home: busy retry is bounded (" + WorldHome.BusyTries + " x " + WorldHome.BusyDelayMs + " ms)");
             Func<string, int, int, string[]> heldFor = (a, holdMs, tries) =>
             {
@@ -1232,8 +1248,8 @@ namespace CoopLauncher
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern uint GetShortPathNameW(string longPath, StringBuilder shortPath, uint chars);
 
-        // TASK-668 S648-2: the copy step holds art\world and acts on each name by its own handle;
-        // S648-3: with fewer than all three games, Withdraw removes only Home's copy (and its temp).
+        // The copy step holds art\world and acts on each name by its own handle;
+        // with fewer than all three games, Withdraw removes only Home's copy (and its temp).
         static void WorldHomeHandleTests(string tmp, string root, string keyA, string keyB, byte[] bgA, byte[] bgB,
             Action<string, string, byte[]> plant, Func<string, string, string, string> pub)
         {
@@ -1248,7 +1264,7 @@ namespace CoopLauncher
             };
             plant(root, keyA, bgA);
 
-            // S648-2: while the step runs, art\world (and the art folder above it) can't be moved away
+            // while the step runs, art\world (and the art folder above it) can't be moved away
             {
                 string a = Path.Combine(tmp, "home-pin"), w = Path.Combine(a, WorldHome.Folder);
                 bool wMoved = true, aMoved = true;
@@ -1259,7 +1275,7 @@ namespace CoopLauncher
                 Check(k == keyA && !wMoved && !aMoved && has(a, bgA) && !Directory.Exists(w + "-moved") && !Directory.Exists(a + "-moved"),
                     "world home: art\\world and the folder above it can't be moved during the copy step (world " + wMoved + ", art " + aMoved + ")");
             }
-            // S648-2: a junction above art\ (not checked by name) is caught by art\world's final path
+            // a junction above art\ (not checked by name) is caught by art\world's final path
             {
                 string real = Path.Combine(tmp, "home-jreal"), link = Path.Combine(tmp, "home-jlink");
                 Directory.CreateDirectory(Path.Combine(real, "art"));
@@ -1268,7 +1284,7 @@ namespace CoopLauncher
                 Check(made && r == null && !File.Exists(copyOf(Path.Combine(real, "art"))) && !File.Exists(tmpOf(Path.Combine(real, "art"))),
                     "world home: a junction above the art folder is refused, nothing written through it");
             }
-            // S648-2: an art folder named in its 8.3 form (TEMP often is: a user folder as ABCDEF~1) is
+            // an art folder named in its 8.3 form (TEMP often is: a user folder as ABCDEF~1) is
             // the same folder, not a link
             {
                 string a = Path.Combine(tmp, "home-short long name");
@@ -1279,7 +1295,7 @@ namespace CoopLauncher
                 if (shortA.Equals(a, StringComparison.OrdinalIgnoreCase)) Check(true, "world home: (no 8.3 names on this volume, short-name row skipped)");
                 else Check(pub(root, shortA, keyA) == keyA && has(a, bgA), "world home: an art folder given as its 8.3 name (" + Path.GetFileName(shortA) + ") is not refused");
             }
-            // S648-2: a refusal after the temp is written (a read-only copy swapped in after the
+            // a refusal after the temp is written (a read-only copy swapped in after the
             // clear) leaves the older copy and no temp file
             {
                 string a = Path.Combine(tmp, "home-swap");
@@ -1296,7 +1312,7 @@ namespace CoopLauncher
                 File.SetAttributes(copyOf(a), FileAttributes.Normal);
                 Check(pub(root, a, keyA) == keyA && has(a, bgA) && !File.Exists(tmpOf(a)), "world home: the next try replaces it");
             }
-            // S648-2: a hard link at the temp's name: refused, its file untouched
+            // a hard link at the temp's name: refused, its file untouched
             {
                 string a = Path.Combine(tmp, "home-tlink"), canary = Path.Combine(tmp, "home-tcanary.txt");
                 Directory.CreateDirectory(Path.Combine(a, WorldHome.Folder));
@@ -1307,7 +1323,7 @@ namespace CoopLauncher
                     "world home: a hard link at the temp's name is refused, its file untouched");
             }
 
-            // S648-3: Withdraw
+            // Withdraw
             Func<string, string, bool> withdraw = (x, y) => { string whyW; return WorldHome.Withdraw(x, y, out whyW); };
             {
                 string a = Path.Combine(tmp, "home-wd");
@@ -1358,7 +1374,7 @@ namespace CoopLauncher
                 using (HoldLock(root)) w = WorldHome.Withdraw(root, a, out why);
                 Check(!w && why == "busy" && has(a, bgA), "world home: while a builder holds the cache (build.lock), withdraw removes nothing (" + why + ")");
             }
-            // S646c-3: no world folder (a PC that never had all three games): the copy still goes,
+            // No world folder (a PC that never had all three games): the copy still goes,
             // and no world folder is made
             {
                 string a = Path.Combine(tmp, "home-wdn"), noRoot = Path.Combine(tmp, "home-wdn-world");
@@ -1368,7 +1384,7 @@ namespace CoopLauncher
             }
         }
 
-        // TASK-683: the world work starts before the window; Home waits for the world, bounded.
+        // The world work starts before the window; Home waits for the world, bounded.
         static void StartOrderTests()
         {
             const string host = "art.launcher.example";
@@ -1451,7 +1467,7 @@ namespace CoopLauncher
             catch (Exception) { threw = true; }
             Check(!threw && !gone && !never && !ran, "start order: a push after the window closed (or before it exists) posts nothing and does not throw");
 
-            // review 1 fix-now: the early scan's games are used once; every later scan reads them again
+            // The early scan's games are used once; every later scan reads them again
             {
                 var gate = new PageScanGate();
                 var sync = new object();
@@ -1509,7 +1525,7 @@ namespace CoopLauncher
                 "start times: one line per start, after the world's end and Home, no path in it (" + string.Join(" | ", lines) + ")");
         }
 
-        // TASK-671 (A: review note 4; D: review note 3): Home's world state as the page gets it.
+        // Home's world state as the page gets it.
         static void WorldViewTests()
         {
             const string host = "art.launcher.example";
@@ -1574,10 +1590,13 @@ namespace CoopLauncher
             string ra = WorldCache.Ensure(a, src, s => steps.Add(s));
             Console.WriteLine("  world build (synthetic art): " + ra + " in " + sw.ElapsedMilliseconds + " ms");
             Check(ra == "built", "world build: first build");
+            // M3: the all-three outputs as first built (later rows rewrite world-a's files)
+            string pin3 = ra == "built" ? ThreeGamePin(a) : "";
+            var fullIx = ra == "built" ? WorldCache.ReadIndex(File.ReadAllBytes(Path.Combine(a, "current", "world.json"))) : null;
             Check(steps.Count > 0 && steps[0] == 1 && steps.Last() == WorldCache.Steps && steps.SequenceEqual(steps.OrderBy(x => x)), "world build: progress runs 1..10 in order");
             Check(lines.Contains("world: fill pixels inside the maps past the rim: 0") && lines.Contains("world: tiles decode back to the composed world: 16 of 16"),
                 "world build: log has the 0 fill-under-maps and the 16 of 16 tiles decode-back lines");
-            // TASK-682 item 5: the per-stage timing line names the v 4 stages in build order
+            // The per-stage timing line names the v 4 stages in build order
             {
                 string stageLine = lines.FirstOrDefault(l => l.StartsWith("world: stage ms: ")) ?? "";
                 int stageAt = 0; bool stagesInOrder = stageLine.Length > 0;
@@ -1663,7 +1682,7 @@ namespace CoopLauncher
             Check(bgBytes != null && bgBytes.Length == 14748233 && WorldPng.Valid(bgBytes, 2560, 1440) && DecodeRgba(bgBytes, 2560, 1440).Where((v, i) => i % 4 == 3).All(v => v == 255),
                 "world build: launcher_background.png is 2560 x 1440, 14,748,233 bytes, passes the reader's walk, opaque");
             {
-                // v9 (TASK-699): the background is made from the feathered Frontiers map, not the raw one
+                // v9: the background is made from the feathered Frontiers map, not the raw one
                 var rsrc = WorldCache.ReadArt(src);
                 byte[] rfill = WorldCache.DecodeFill(WorldCache.FillBytesEmbedded());
                 byte[] rkf;
@@ -1696,10 +1715,10 @@ namespace CoopLauncher
 
             lines.Clear();
             Check(WorldCache.Ensure(a, src, null) == "ok" && lines.Any(l => l.StartsWith("world: cache ok key=")), "world: second start with the same art does not rebuild");
-            // TASK-668 S646c-3 Row D: the lock file stays after the build; the next start opens it at once
+            // Lock row D: the lock file stays after the build; the next start opens it at once
             Check(File.Exists(Path.Combine(a, WorldCache.LockFile)) && !File.Exists(Path.Combine(a, "current", WorldCache.LockFile)) && WorldCache.Ensure(a, src, null) == "ok",
                 "world lock: build.lock is left in the root (not in current) and the next start is ok");
-            // S646c-4 Row A: a listed tile grown to 2 GiB (sparse): "tile size", nothing that size allocated
+            // Read row A: a listed tile grown to 2 GiB (sparse): "tile size", nothing that size allocated
             {
                 string rdCur = Path.Combine(a, "current");
                 string rdKey = WorldCache.ReadIndex(File.ReadAllBytes(Path.Combine(rdCur, "world.json"))).WorldKey;
@@ -1713,7 +1732,7 @@ namespace CoopLauncher
                 Check(rdWhy == "tile size" && rdGrew < 64L << 20 && rdPeak < 64L << 20 && WorldCache.CheckCurrent(rdCur, rdKey) == null,
                     "world read: a tile grown to 2 GiB is refused on its handle's size, unread (" + rdWhy + ", +" + (rdGrew >> 20) + " MiB, peak +" + (rdPeak >> 20) + " MiB)");
             }
-            // TASK-671 (A, B): the real check's steps never read as building; Ensure hands over the key it verified
+            // The real check's steps never read as building; Ensure hands over the key it verified
             {
                 var view = new WorldView();
                 bool everB = false;
@@ -1751,7 +1770,7 @@ namespace CoopLauncher
             lines.Clear();
             Check(WorldCache.Ensure(a, changed, null) == "built" && lines.Any(l => l.StartsWith("world: rebuild (tile hash)")), "world: an edited tile rebuilds");
 
-            // round 3: an edited background rebuilds too
+            // An edited background rebuilds too
             string bgp = Path.Combine(a, "current", WorldCache.BgFile);
             byte[] bb = File.ReadAllBytes(bgp); bb[bb.Length / 3] ^= 1; File.WriteAllBytes(bgp, bb);
             lines.Clear();
@@ -1773,14 +1792,14 @@ namespace CoopLauncher
             lines.Clear();
             Check(WorldCache.Ensure(a, changed, null) == "built" && lines.Any(l => l.StartsWith("world: rebuild (format)")), "world: a v 3 cache (the fill with holes) is rebuilt");
 
-            // S646b-4: a read-only file left in old: the next build clears it and swaps
+            // A read-only file left in old: the next build clears it and swaps
             Directory.CreateDirectory(Path.Combine(a, "old"));
             string roOld = Path.Combine(a, "old", "world.json");
             File.WriteAllText(roOld, "x"); File.SetAttributes(roOld, FileAttributes.ReadOnly);
             File.WriteAllText(jp, File.ReadAllText(jp).Replace("\"v\": 4", "\"v\": 2"));
             Check(WorldCache.Ensure(a, changed, null) == "built" && !Directory.Exists(Path.Combine(a, "old")), "world write: a read-only file in old does not stop the build (S646b-4)");
 
-            // code review r2 item 1: build.tmp changed by someone else before the swap: no swap
+            // build.tmp changed by someone else before the swap: no swap
             File.WriteAllText(jp, File.ReadAllText(jp).Replace("\"v\": 4", "\"v\": 2"));
             byte[] jbefore = File.ReadAllBytes(jp);
             WorldCache.TestBeforeSwap = t => { string f = Directory.GetFiles(t, "fill_c*_r*.png").First(); byte[] x = File.ReadAllBytes(f); x[x.Length - 20] ^= 1; File.WriteAllBytes(f, x); };
@@ -1821,7 +1840,7 @@ namespace CoopLauncher
                     "world build (mutant): a written tile pixel changed after encoding fails the build");
             }
             finally { WorldCache.TestTouchTiles = null; }
-            // TASK-682 item 5: the decode-back check reads every tile, the last one too (tile c3 r3's
+            // The decode-back check reads every tile, the last one too (tile c3 r3's
             // pixel (0, 0) is art (1536, 1536), past the canvas' first half)
             WorldCache.TestTouchTiles = ts =>
             {
@@ -1856,12 +1875,115 @@ namespace CoopLauncher
             var st = FakeWorldSources(tmp, "see", 0, true);
             Check(WorldCache.Ensure(Path.Combine(tmp, "world-see"), st, null) == "built", "world build: maps with see-through edge pixels build");
             WorldHomeBuildTests(tmp, lines);
+            WorldTwoOfThreeRows(tmp, src, pin3, fullIx, lines);
             Log.Sink = null;
             Check(lines.All(l => l.IndexOf(tmp, StringComparison.OrdinalIgnoreCase) < 0 && l.IndexOf(Environment.UserName, StringComparison.OrdinalIgnoreCase) < 0),
                 "world: no log line holds a path or the user name");
         }
 
-        // ---------- TASK-701: the home map (world\home): fast rows ----------
+        // ---------- M3 (0.0.2): the in-game world tiles from 2 of 3 games ----------
+        // The all-three build in fullRoot (FakeWorldSources "full") as one line: its world key, then
+        // one sha256 over every file the index lists (tiles in order, fill_lod, background).
+        static string ThreeGamePin(string fullRoot)
+        {
+            string cur = Path.Combine(fullRoot, "current");
+            var ix = WorldCache.ReadIndex(File.ReadAllBytes(Path.Combine(cur, "world.json")));
+            var sb = new StringBuilder();
+            foreach (var t in ix.Tiles.OrderBy(t => t.R).ThenBy(t => t.C)) sb.Append(WorldCache.TileFile(t.C, t.R)).Append('=').Append(HomeSha(File.ReadAllBytes(Path.Combine(cur, WorldCache.TileFile(t.C, t.R))))).Append('\n');
+            sb.Append("lod=").Append(HomeSha(File.ReadAllBytes(Path.Combine(cur, WorldCache.LodFile)))).Append('\n');
+            sb.Append("bg=").Append(HomeSha(File.ReadAllBytes(Path.Combine(cur, WorldCache.BgFile)))).Append('\n');
+            return ix.WorldKey + " " + HomeSha(Encoding.ASCII.GetBytes(sb.ToString()));
+        }
+        // From HEAD 95d70927's builder (before M3) on the same synthetic art: the all-three path must
+        // stay byte-identical (key, 16 tiles, fill_lod and background).
+        const string ThreeGamePinWant = "18d8f470d27d4651dd46ab58d2b33f04d867b6ed4dc5912de00d9c34b68b26af 4000d4fc704a9d883b7abf69d8e501b85e45ec1d2150c60e294e43d61b005f0f";
+
+        static void WorldTwoOfThreeRows(string tmp, Dictionary<string, WorldSource> full, string pin, WorldCache.Index fullIx, List<string> lines)
+        {
+            Console.WriteLine("  world build pin (all three): " + pin);
+            Check(pin == ThreeGamePinWant, "world 2of3: the all-three key, tiles, fill_lod and background are byte-identical to before M3 (" + pin + ")");
+            if (fullIx == null) return;
+            int aw = WorldCache.ArtW;
+            byte[] fa0 = WorldCache.DecodeFill(WorldCache.FillBytesEmbedded());
+            byte[] strip = { 74, 146, 138 };   // RGB: the 2 of 3 sea strip
+            // the fill over the strip colour at art (x, y), RGB, as the tiles hold it
+            Func<int, int, string> fillAt = (x, y) =>
+            {
+                int i = (y * aw + x) * 4, fal = fa0[i + 3];
+                var c = new int[3];
+                for (int ch = 0; ch < 3; ch++) c[ch] = (int)Math.Round((fa0[i + 2 - ch] * fal + strip[ch] * (255 - fal)) / 255.0, MidpointRounding.ToEven);
+                return c[0] + "," + c[1] + "," + c[2];
+            };
+            foreach (var missing in new[] { "kro", "krf" })
+            {
+                var set = new Dictionary<string, WorldSource>(full);
+                set.Remove(missing);
+                string root = Path.Combine(tmp, "world-2of3-" + missing), key;
+                lines.Clear();
+                string res = WorldCache.Ensure(root, set, null, out key);
+                Check(res == "built" && key != null, "world 2of3: KR1 without " + missing + " builds the game's tiles (" + res + ")");
+                if (res != "built") continue;
+                string cur = Path.Combine(root, "current");
+                var ix = WorldCache.ReadIndex(File.ReadAllBytes(Path.Combine(cur, "world.json")));
+                Check(ix.Keys[missing] == WorldCache.AbsentKey && ix.Keys.Count == 4 && ix.Tiles.Count == 16 && WorldCache.CheckCurrent(cur, ix.WorldKey) == null,
+                    "world 2of3: world.json keeps the v 4 shape, " + missing + "'s key is " + WorldCache.AbsentKey.Substring(0, 8) + "…, ReadIndex and CheckCurrent accept it");
+                bool sameOwned = true;
+                foreach (var g in WorldRecipe.Games) if (g != missing && ix.Keys[g] != fullIx.Keys[g]) sameOwned = false;
+                Check(sameOwned && ix.Keys["fill"] == fullIx.Keys["fill"] && ix.WorldKey != fullIx.WorldKey,
+                    "world 2of3: the owned games' keys are the all-three build's; the world key differs (a later install rebuilds)");
+                Check(lines.Contains("world: tile pixels outside this PC's maps that are not the fill: 0") && lines.Contains("world: background pixels outside this PC's maps that are not the fill: 0"),
+                    "world 2of3: zero pixels outside the owned maps differ from the fill, in the tiles and the background");
+                // the tiles back together: the absent game's own land is fill art there, never its map
+                var w = new byte[aw * aw * 4];
+                foreach (var t in ix.Tiles)
+                {
+                    byte[] rgba = DecodeRgba(File.ReadAllBytes(Path.Combine(cur, WorldCache.TileFile(t.C, t.R))), t.W, t.H);
+                    for (int y = 0; y < t.H; y++) Buffer.BlockCopy(rgba, y * t.W * 4, w, ((t.R * 512 + y) * aw + t.C * 512) * 4, t.W * 4);
+                }
+                Func<int, int, string> wq = (x, y) => w[(y * aw + x) * 4] + "," + w[(y * aw + x) * 4 + 1] + "," + w[(y * aw + x) * 4 + 2];
+                // (500, 400) KR1 land; (600, 1700) Origins land; (1700, 1000) Frontiers sea (as WorldBuildTests)
+                int[] gone = missing == "kro" ? new[] { 600, 1700 } : new[] { 1700, 1000 };
+                int[] kept = missing == "kro" ? new[] { 1700, 1000 } : new[] { 600, 1700 };
+                string keptWant = missing == "kro" ? "122,192,200" : "140,90,40";
+                Check(wq(500, 400) == "140,90,40" && wq(kept[0], kept[1]) == keptWant && wq(gone[0], gone[1]) == fillAt(gone[0], gone[1]),
+                    "world 2of3: KR1 and the owned game are in the tiles, " + missing + "'s rectangle is the fill (" + wq(500, 400) + " " + wq(kept[0], kept[1]) + " " + wq(gone[0], gone[1]) + ")");
+                Check(WorldCache.Ensure(root, set, null) == "ok", "world 2of3: a second start with the same two games says ok");
+                // the third game installed later: another key, so it rebuilds with all three
+                Check(WorldCache.Ensure(root, full, null) == "built", "world 2of3: installing " + missing + " later rebuilds with all three");
+            }
+            // mutant seam: an art pixel inside the absent Origins' rectangle changed after the compose
+            {
+                var set = new Dictionary<string, WorldSource>(full);
+                set.Remove("kro");
+                string root = Path.Combine(tmp, "world-2of3-leak");
+                WorldCache.TestTouchWorld = wd => { int i = (1700 * WorldCache.ArtW + 600) * 4; wd[i] = (byte)(wd[i] ^ 0x55); };
+                try
+                {
+                    Check(WorldCache.Ensure(root, set, null) == "failed: unowned pixels" && !Directory.Exists(Path.Combine(root, "current")),
+                        "world 2of3 (mutant): a pixel outside the owned maps that isn't the fill fails the build");
+                }
+                finally { WorldCache.TestTouchWorld = null; }
+            }
+            // the same leak counted directly, and a compose of two maps with some = false refuses
+            {
+                var art = WorldCache.ReadArt(full);
+                byte[] fill = WorldCache.DecodeFill(WorldCache.FillBytesEmbedded());
+                var maps2 = new Dictionary<string, byte[]> { { "kr1", art.Maps["kr1"] }, { "krf", art.Maps["krf"] } };
+                byte[] fk;
+                byte[] w2 = WorldCache.ComposeWorld(fill, maps2, true, out fk);
+                var owned = new List<string> { "kr1", "krf" };
+                long l0 = WorldCache.UnownedArtPixels(w2, fill, owned);
+                w2[(1700 * aw + 600) * 4 + 1] ^= 1;
+                long l1 = WorldCache.UnownedArtPixels(w2, fill, owned);
+                long l3 = WorldCache.UnownedArtPixels(w2, fill, new List<string> { "kr1", "krf", "kro" });
+                Check(l0 == 0 && l1 == 1 && l3 == 0, "world 2of3: UnownedArtPixels counts a changed pixel outside the owned maps, not one inside (" + l0 + " " + l1 + " " + l3 + ")");
+                string why = null;
+                try { WorldCache.ComposeWorld(fill, maps2, false, out fk); } catch (WorldFail f) { why = f.Reason; }
+                Check(why == "world compose", "world 2of3: the all-three compose (some = false) refuses two maps");
+            }
+        }
+
+        // ---------- the home map (world\home): fast rows ----------
         static string HomeSha(byte[] b) { using (var h = System.Security.Cryptography.SHA256.Create()) return string.Concat(h.ComputeHash(b).Select(x => x.ToString("x2"))); }
         static readonly string[][] HomeSets =
         {
@@ -1894,7 +2016,7 @@ namespace CoopLauncher
                 Check(lo >= 107 && hi <= 148, "world home: Lanczos-3 3396 -> 1440 widens its window (a 1 px checkerboard gives " + lo + ".." + hi + ", near 127)");
             }
 
-            // designer w9e: the overview is the in-game square itself (same 1:1 aspect as world_full),
+            // The overview is the in-game square itself (same 1:1 aspect as world_full),
             // so one CSS matrix places both; no wing, no added terrain
             Check(WorldCache.OverviewSide == 1440 && WorldRecipe.W == 3396 && WorldRecipe.H == 3396,
                 "world home: the overview is the 3396 x 3396 world square at 1440 x 1440 (same aspect as world_full)");
@@ -2200,7 +2322,7 @@ namespace CoopLauncher
                 Check(tl && WorldHome.PublishHome(root, a4, tA, out why) == null && File.ReadAllText(c4) == "canary" && !File.Exists(ovOf(a4)),
                     "world home publish: a hard link at the overview's temp name is refused, its file untouched (" + why + ")");
             }
-            // S648-2: while the step runs, art\world can't be moved away
+            // while the step runs, art\world can't be moved away
             {
                 string a = Path.Combine(tmp, "hp-pin"), w = Path.Combine(a, WorldHome.Folder);
                 bool wMoved = false;
@@ -2261,7 +2383,7 @@ namespace CoopLauncher
             }
         }
 
-        // ---------- TASK-701 --world: home map builds on synthetic art, every set of games ----------
+        // ---------- --world: home map builds on synthetic art, every set of games ----------
         static void WorldHomeBuildTests(string tmp, List<string> lines)
         {
             var src = FakeWorldSources(tmp, "homeb", 0);
@@ -2450,8 +2572,8 @@ namespace CoopLauncher
         }
 
         // --world-compare "<handoff world-map folder>|<out folder>": the launcher's build of this
-        // PC's art against the owner's full-size target (full-res/world_full.png, the fill
-        // full-res/ocean_fill.png) and his launcher/launcher_background.jpg, all read in place,
+        // PC's art against the full-size target (full-res/world_full.png, the fill
+        // full-res/ocean_fill.png) and its launcher/launcher_background.jpg, all read in place,
         // read only: per region the pixel count, mean, 99th percentile and worst max-channel
         // |diff| (0-255) and the share over 8; Frontiers' jungle edge row by row; side-by-side and
         // difference pictures (left the target, right the launcher's build) into the out folder.
@@ -2621,7 +2743,7 @@ namespace CoopLauncher
             }
         }
 
-        // TASK-709: the KR1 / Frontiers north seam (WorldCache.SeamKrf), on a solid Frontiers map.
+        // The KR1 / Frontiers north seam (WorldCache.SeamKrf), on a solid Frontiers map.
         static void SeamTests()
         {
             const int mw = 1920, mh = 1080;
@@ -2681,7 +2803,7 @@ namespace CoopLauncher
             Func<byte[], int, int, string> at = (b, x, y) => b[(y * WorldCache.ArtW + x) * 4] + "," + b[(y * WorldCache.ArtW + x) * 4 + 1] + "," + b[(y * WorldCache.ArtW + x) * 4 + 2];
             Check(at(w, ax, ay) == "10,200,10" && at(w, ax, by) == "200,10,10" && at(wm, ax, ay) == "200,10,10",
                 "world v10 seam: composed, KR1's own pixel above the contour, Frontiers' below; the mutant puts Frontiers back (" + at(w, ax, ay) + " " + at(w, ax, by) + " " + at(wm, ax, ay) + ")");
-            // W15d review fix-now 3: no KR1 ({krf, kro}), the seam gate keeps Frontiers' plain edge, so
+            // No KR1 ({krf, kro}), the seam gate keeps Frontiers' plain edge, so
             // the same pixel just inside Frontiers' top is Frontiers' own (the gate's mutant shows the fill)
             var noKr1 = new Dictionary<string, byte[]> { { "krf", solid(200, 10, 10) }, { "kro", solid(10, 10, 200) } };
             byte[] fn;
@@ -2690,10 +2812,10 @@ namespace CoopLauncher
                 "world v10 seam: composed {krf, kro} (no KR1), Frontiers' own pixel at its top edge, no seam cut (" + at(wn, ax, ay) + " " + at(wn, ax, by) + ")");
         }
 
-        // TASK-710: the map clouds (WorldClouds), on synthetic atlas pages in the test temp folder.
+        // The map clouds (WorldClouds), on synthetic atlas pages in the test temp folder.
         static void CloudTests(string tmp)
         {
-            // W15d S710-2: an atlas page is read through one handle on its own name: a plain page decodes,
+            // An atlas page is read through one handle on its own name: a plain page decodes,
             // a hard link to it (and the page itself once it has two links) is refused, not read
             {
                 string pd = Path.Combine(tmp, "cloud-page"), pg = Path.Combine(pd, "p.png"), ln = Path.Combine(pd, "q.png");
@@ -2821,7 +2943,7 @@ namespace CoopLauncher
             Check(string.Join(",", oddGot.ConvertAll(x => x.Id)) == "kro_11,kro_12", "world clouds: a refused frame drops only that game's cloud");
         }
 
-        // t710 A7: the clouds are cut on the player's PC from their own games, never shipped. No file named
+        // The clouds are cut on the player's PC from their own games, never shipped. No file named
         // cloud_*.png and no PNG (a file, or one inside a file: an exe resource) of a cloud frame's size in
         // what a release ships from this build (the exe, its DLLs, ui\) or in the folders whose PNGs git keeps
         // (.gitignore: *.png except release\public\images and the app's assets; the app's ui too).

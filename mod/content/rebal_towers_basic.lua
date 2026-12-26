@@ -1,15 +1,6 @@
--- TASK-712: ReBBBorn basic towers (tiers 1-3), pure data.
--- Source: docs/research/rebbb-balance-reference.md, sheet "Basic towers".
---   kr1 = sheet "KR1" (:9-25), kr2 = "KRF" (:26-45), kr3 = "KRO ReBBB" (:80-113).
---   ReBBB has no KR1/KRF basic section, so those are unchanged (towers-analysis :35).
--- Only the sheet's input columns are kept. Dropped as derived: DPS, DPS/100Gold,
--- EHP, KRO archer "Total" rows, the second artillery row (average AoE damage,
--- towers-analysis :104). KRV, KRC and KR5 rows are left out.
--- Template names are per game and the same strings repeat across games, so
--- always look up by game first. Names: decompiled/kr1/game_templates.lua
--- :945-1200 (kr1); kr2/kr3 per docs/research/tower-ability-matrix.md :158-288
--- (2026 decompiles; KRO artillery is tower_rock_thrower_N, kr3 GT:3735-3802).
--- No requires, no globals, no randomness.
+-- ReBBBorn basic towers (tiers 1-3), pure data. ReBBB has no KR1/KRF basic
+-- section, so those rows are vanilla. Only the sheet's input columns are kept.
+-- Template names repeat across games, so always look up by game first.
 
 local M = {}
 
@@ -57,7 +48,6 @@ M.ORDER = {
 }
 
 M.TOWERS = {
-  -- KR1 (sheet :9-25)
   kr1 = {
     tower_archer_1 = {price = 70, damage = 5.5, cooldown = 0.8, range = 169.4},
     tower_archer_2 = {price = 180, damage = 9.9, cooldown = 0.6, range = 193.6},
@@ -81,7 +71,6 @@ M.TOWERS = {
       soldier = {hp = 180, armor = 0.40, magic_armor = 0, dodge = 0, respawn = 8,
         damage = 8}},
   },
-  -- KRF (sheet :26-45)
   kr2 = {
     tower_archer_1 = {price = 60, damage = 7.7, cooldown = 0.8, range = 161.7},
     tower_archer_2 = {price = 160, damage = 12.65, cooldown = 0.6, range = 184.8},
@@ -105,7 +94,6 @@ M.TOWERS = {
       soldier = {hp = 165, armor = 0.50, magic_armor = 0, dodge = 0, respawn = 8,
         damage = 8}},
   },
-  -- KRO ReBBB (sheet :80-113)
   kr3 = {
     tower_archer_1 = {price = 70, damage = 4.5, cooldown = 0.7, range = 176,
       variants = {
@@ -151,22 +139,12 @@ M.TOWERS = {
   },
 }
 
--- Template fields for mod/coop/rebal_towers.lua (Wave 16B). PATCH has no game
--- key: a row lands on whatever game's template has that name. The M.TOWERS
--- rows above, taken back to template units (star upgrades and upgrade
--- discounts removed), equal vanilla in all three games except two KRO ReBBB
--- changes, so only those are written. Rows under a name more than one game
--- uses (tower_archer_N, tower_mage_N, tower_barrack_N, arrow_N, soldier_*)
--- would break the other games' towers (KR1 archer range 140 is 160 in KRO),
--- so none is here; they are all vanilla anyway.
--- Checked against kr3 game_templates.lua (2026, scratch decompile); the names
--- below exist only in KRO (0 hits in KR1 and KRF game_templates).
---   bolt_elves_N  kr3 GT:15304/15311/15316, vanilla 4-6, 9-15, 17-28. The
---     sheet's mage note gives the new range itself ("4-6 => 5-7"), so its
---     min/max are used as given, not scaled from the average column.
---   soldier_barrack_N  kr3 GT:4314 sets health.dead_lifetime = 14 (barracks
---     respawn, all/scripts.lua:1868); _2 and _3 copy it (entity_db copy()).
---     Sheet: KRO 14s, KRO ReBBB 12s.
+-- Template fields to patch. PATCH has no game key: a row lands on whatever
+-- game's template has that name, so only KRO-only names appear here. Names
+-- shared across games (tower_archer_N, arrow_N, soldier_* ...) would break the
+-- other games' towers, and they are vanilla anyway.
+--   bolt_elves_N       vanilla 4-6, 9-15, 17-28; min/max used as the sheet gives them.
+--   soldier_barrack_N  barracks respawn 14 s -> 12 s; _2 and _3 copy _1's value.
 M.PATCH = {
   bolt_elves_1 = {["bullet.damage_min"] = 5, ["bullet.damage_max"] = 7},
   bolt_elves_2 = {["bullet.damage_min"] = 11, ["bullet.damage_max"] = 18},
@@ -177,8 +155,8 @@ M.PATCH = {
 }
 
 -- Each basic tower's bullet or soldier template in every game that has the
--- tower name (attacks.list[1].bullet / barrack.soldier_type; KR1 GT:945-1200,
--- KRF GT:1187-1902, KRO GT:2818-4050). A part with no PATCH row writes nothing.
+-- tower name (attacks.list[1].bullet / barrack.soldier_type).
+-- A part with no PATCH row writes nothing.
 M.SUBS = {
   tower_archer_1 = {"arrow_1"},
   tower_archer_2 = {"arrow_2"},

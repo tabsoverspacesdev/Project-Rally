@@ -1,16 +1,13 @@
-// TASK-710 (designer spec t710 section 1.2): the map clouds Home drifts over the continents of the
-// games that are not on this PC. Cut on this PC from the games that are (KR1 and Frontiers: the
-// screen_map_animations puff; Origins: its two see-through wisps in screen_map), never committed,
-// never embedded, never shipped. The page gets only the cut sprites, never an atlas page.
+// The map clouds Home drifts over the continents of the games that are not on this PC. Cut on
+// this PC from the games that are (KR1 and Frontiers: the screen_map_animations puff; Origins: its
+// two see-through wisps in screen_map); never shipped. The page gets only the cut sprites.
 //
-// Where: art\world\clouds\ (the art host serves art\, as for Home's world pictures):
+// Where: art\world\clouds\ (the art host serves art\):
 //   cloud_kr1.png, cloud_krf.png, cloud_kro_11.png, cloud_kro_12.png   8-bit RGBA stored-block PNGs,
 //                  the frame's f_quad rectangle of its page, straight alpha (trim ignored)
 //   clouds.json    {"v": 1, "key": "<64 hex>", "frames": [{"id": .., "w": .., "h": .., "k": .., "sha256": ..}]}
-// The world\current tiles, world.json, world\home and their keys are untouched: a cache from an
-// older launcher cuts only the clouds (4 small cuts) on its next start. Only those five names (and
-// their fixed temps) are ever written, read or removed in that folder; every act is by the name's
-// own checked handle (WorldHome's copy step). Bounds (else that game gets no cloud, one log line):
+// Only those five names (and their fixed temps) are ever written, read or removed in that folder,
+// each by the name's own checked handle. Bounds (else that game gets no cloud, one log line):
 // the page name, the quad inside its page, w and h in 64..512, each file at most 600 KB.
 using System;
 using System.Collections.Generic;
@@ -127,7 +124,7 @@ namespace CoopLauncher
         internal static byte[] DecodePage(string path, out int pw, out int ph)
         {
             pw = ph = 0;
-            // W15d S710-2: one handle on the name itself (no link followed, one link only, size capped)
+            // One handle on the name itself (no link followed, one link only, size capped)
             byte[] b;
             try { b = WorldHome.ReadOneFile(path, -1, MaxPageBytes); }
             catch (WorldFail) { throw new WorldFail("art read"); }

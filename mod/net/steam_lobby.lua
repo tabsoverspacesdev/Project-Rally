@@ -21,7 +21,7 @@ M.LOBBY_TYPE_FRIENDS_ONLY = 1
 M.LOBBY_TYPE_PUBLIC = 2
 M.LOBBY_TYPE_INVISIBLE = 3
 
--- transport.MAX_PLAYERS (N318-5): only the seated players sit in the lobby,
+-- transport.MAX_PLAYERS: only the seated players sit in the lobby,
 -- so nobody without a seat gets a session through it.
 M.MAX_LOBBY_MEMBERS = 6
 
@@ -73,7 +73,7 @@ local function log_error(fmt, ...)
   if log_obj then log_obj.error(fmt, ...) end
 end
 
--- A Steam ID for an info or error line: its last 4 digits (TASK-188 S188-8).
+-- A Steam ID for an info or error line: its last 4 digits.
 local short_sid = require("mod.util").short_sid
 
 --------------------------------------------------------------------------------
@@ -296,7 +296,7 @@ local function poll_pending_call()
       -- Set lobby data
       pcall(function()
         lib.SteamAPI_ISteamMatchmaking_SetLobbyData(M.steam_matchmaking, M.lobby_id, "game", "coop-mod-v1")
-        -- TASK-258: our build identity, readable before the P2P connection.
+        -- Our build identity, readable before the P2P connection.
         local fields = require("mod.net.version_check").fields()
         for _, key in ipairs({ "v", "b", "g", "a" }) do
           lib.SteamAPI_ISteamMatchmaking_SetLobbyData(M.steam_matchmaking, M.lobby_id, key,
@@ -304,9 +304,9 @@ local function poll_pending_call()
         end
       end)
 
-      -- TASK-319: no `connect` rich presence key (Steam's Join Game never
-      -- worked for us, and it showed friends the full lobby id). The R3
-      -- keys are set by transport.publish_presence.
+      -- No `connect` rich presence key: Steam's Join Game never worked for
+      -- us, and it showed friends the full lobby id. The presence keys are
+      -- set by transport.publish_presence.
 
       if call.callback then call.callback(true, M.lobby_id_str) end
       if M.on_lobby_created then M.on_lobby_created(M.lobby_id_str) end
@@ -325,8 +325,7 @@ local function poll_pending_call()
       utils, call.handle, result, ffi.sizeof(result), M.CALLBACK_LobbyEnter, get_failed
     )
 
-    -- Debug: log the struct fields (the lobby id shortened; TASK-309 S309-2
-    -- removed the raw byte and uint32 dumps, which held the full id)
+    -- Log the struct fields with the lobby id shortened; never the full id.
     log("JoinLobby result: got=%s, get_failed=%s, sizeof=%d",
       tostring(got), tostring(get_failed[0]), ffi.sizeof(result))
     log("  m_ulSteamIDLobby=%s", short_sid(result.m_ulSteamIDLobby))
@@ -336,7 +335,7 @@ local function poll_pending_call()
 
     local entered = got and not get_failed[0] and result.m_EChatRoomEnterResponse == 1
     if entered and call.abandoned then
-      -- HS-1: left (or replaced by a direct join) before Steam finished the
+      -- Left (or replaced by a direct join) before Steam finished the
       -- join. Leave it again; its owner never becomes our host.
       log("Abandoned lobby join finished; leaving it")
       pcall(function()
@@ -459,7 +458,7 @@ function M.create_lobby(callback, lobby_type, max_members)
 end
 
 -- Steam ID string -> uint64 without losing precision: the shared arithmetic
--- parser (TASK-051; no loadstring).
+-- parser (no loadstring).
 local parse_uint64 = require("mod.net.steam_id").parse_text
 
 function M.join_lobby(lobby_id_str, callback)
@@ -540,13 +539,13 @@ function M.leave_lobby()
   M.member_list = {}
 end
 
--- Persona names go through the shared filter (TASK-563, S531-1): refused
--- unless valid UTF-8 with no control characters (S258S-1), then invisible
+-- Persona names go through the shared filter: refused
+-- unless valid UTF-8 with no control characters, then invisible
 -- and bidi code points stripped; nothing visible left is refused too.
 local name_filter = require("mod.net.name_filter")
 M.is_valid_name = name_filter.is_valid_name
 
--- The game's Steam service is still up (S319-7 class, TASK-326): after
+-- The game's Steam service is still up: after
 -- steam:shutdown sets inited = false, a call through the cached pointers ends
 -- the process.
 local function steam_up()
@@ -611,7 +610,7 @@ function M.get_lobby_id()
   return M.lobby_id_str
 end
 
--- Mod lobby data keys (TASK-429c): a fixed list, values of a few bytes.
+-- Mod lobby data keys: a fixed list, values of a few bytes.
 M.DATA_KEYS = { thunder = true }
 M.DATA_MAX_LEN = 8
 
@@ -662,7 +661,7 @@ end
 -- first use, so names work on the map screen before host/join. Uses
 -- steam_host's interface if that module is the one that got it.
 local function get_friends()
-  -- S319-7: never hand out the cached pointers once the game has shut Steam
+  -- Never hand out the cached pointers once the game has shut Steam
   -- down (steam:shutdown sets inited = false, platform_services_steam.lua:178);
   -- a call through them after SteamAPI_Shutdown ends the process.
   local svc = package.loaded["platform_services_steam"]
@@ -681,7 +680,7 @@ local function get_friends()
 end
 
 -- The game's Steam lib and ISteamFriends (not NULL), or nil. For
--- transport's rich presence and friend-tag lookups (TASK-319).
+-- transport's rich presence and friend-tag lookups.
 function M.friends_api()
   return get_friends()
 end

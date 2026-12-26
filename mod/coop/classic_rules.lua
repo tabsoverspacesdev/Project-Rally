@@ -1,23 +1,10 @@
--- coop/classic_rules.lua - the session's ruleset (TASK-710 section 3.2, 3.5;
--- docs/research/classic-coop-isolation-audit.md).
+-- coop/classic_rules.lua - the session's ruleset: "okr" (One Kingdom
+-- Rebalanced, default) or "classic" (each game as it shipped, plus co-op).
 --
--- Two rulesets: "okr" (One Kingdom Rebalanced, the default: today's build,
--- every cross-game feature on; no ReBBBorn numbers until TASK-712) and
--- "classic" (Classic Co-op: each game as it shipped, plus co-op).
---
--- Local pick: classic_coop in KR1's rally-settings.txt (%APPDATA%\
--- kingdom_rush\, the launcher's CoopOptions file), the same data rules as
--- ui/ping_display.parse_show_ping: ASCII, at most 1024 bytes, "<key> =
--- true|false" lines, last repeat wins, never run. Only "classic_coop = true"
--- means Classic; a missing file, key or any other value is okr. Read once,
--- by absolute path (love's boot identity can still be another folder when
--- fuse first asks, init.lua start_xgame runs before love.load), so KRF and
--- KRO read KR1's file too. An autotest cfg.ruleset ("okr" | "classic")
--- overrides it (src=autotest).
---
--- The session: the host's value wins (adopt, fed by the handshake's ru
--- field); never written back to the joiner's file. The state itself lives
--- in mod/coop/fuse.lua (ruleset, is_classic); the gates read it live.
+-- Local pick: "classic_coop = true" in KR1's rally-settings.txt; anything
+-- else is okr. Read by absolute path because love's boot identity can still
+-- be another folder when fuse first asks, so KRF and KRO read KR1's file too.
+-- The host's value wins for the session and is never written back.
 local M = {}
 
 local function logger()
@@ -38,8 +25,8 @@ M.SETTINGS_FILE = "rally-settings.txt"
 M.KR1_FOLDER = "kingdom_rush"          -- hop.lua GAMES.kr1.folder (version.identity)
 M.MAX_BYTES = 1024
 local SETTINGS_LINE = "^[ \t]*([a-z_]+)[ \t]*=[ \t]*(%a+)[ \t]*\r?$"
--- As ping_display: a control byte (but tab, LF, CR), DEL or non-ASCII byte
--- anywhere means no options. %z is NUL in Lua 5.1 patterns.
+-- A control byte (but tab, LF, CR), DEL or non-ASCII byte anywhere means no
+-- options. %z is NUL in Lua 5.1 patterns.
 local BAD_BYTE = "[%z\1-\8\11\12\14-\31\127-\255]"
 
 M._booted = false
@@ -65,20 +52,38 @@ function M.parse(s)
   return classic, found
 end
 
--- KR1's rally-settings.txt, at most MAX_BYTES + 1 bytes, or nil. Never throws.
+-- The running game's save folder (hop.GAMES[KR_GAME].folder), or nil.
+function M.game_folder()
+  local g = rawget(_G, "KR_GAME")
+  local ok, hop = pcall(require, "mod.coop.hop")
+  local row = ok and type(hop) == "table" and type(hop.GAMES) == "table"
+    and type(g) == "string" and rawget(hop.GAMES, g) or nil
+  local folder = type(row) == "table" and row.folder or nil
+  return type(folder) == "string" and folder:match("^[%w_]+$") and folder or nil
+end
+
+-- rally-settings.txt in the running game's save folder, else KR1's (the
+-- launcher's first home for it), at most MAX_BYTES + 1 bytes, or nil.
+-- Never throws.
 local function read_file()
   local lf = type(love) == "table" and love.filesystem or nil
   if type(lf) ~= "table" or type(lf.getAppdataDirectory) ~= "function" then return nil end
   local ok, appdata = pcall(lf.getAppdataDirectory)
   if not ok or type(appdata) ~= "string" or appdata == "" then return nil end
-  local okr, text = pcall(function()
-    local f = io.open(appdata .. "/" .. M.KR1_FOLDER .. "/" .. M.SETTINGS_FILE, "rb")
-    if not f then return nil end
-    local s = f:read(M.MAX_BYTES + 1)
-    f:close()
-    return s
-  end)
-  return okr and type(text) == "string" and text or nil
+  local function read_in(folder)
+    local okr, text = pcall(function()
+      local f = io.open(appdata .. "/" .. folder .. "/" .. M.SETTINGS_FILE, "rb")
+      if not f then return nil end
+      local s = f:read(M.MAX_BYTES + 1)
+      f:close()
+      return s
+    end)
+    return okr and type(text) == "string" and text or nil
+  end
+  local own = M.game_folder()
+  local text = own and own ~= M.KR1_FOLDER and read_in(own) or nil
+  if text == nil then text = read_in(M.KR1_FOLDER) end
+  return text
 end
 
 -- The local pick and where it came from: id, "autotest" | "file" | "default".
@@ -124,9 +129,8 @@ function M.valid_wire(v)
   return v == M.OKR or v == M.CLASSIC
 end
 
--- A join was accepted: the host's ru is the session's ruleset (spec 3.2
--- "host wins"). role "host" keeps its own; a client adopts host_ru. Never
--- touches the settings file. True when the session ruleset is set.
+-- A join was accepted: the host's ru is the session's ruleset. role "host"
+-- keeps its own; a client adopts host_ru. True when the session ruleset is set.
 function M.adopt(host_ru, role)
   local f = fuse()
   if not M.valid_wire(host_ru) or not f or type(f.set_ruleset) ~= "function" then

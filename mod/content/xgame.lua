@@ -1,5 +1,4 @@
--- Cross-game content, step P0 (TASK-290, docs/research/cross-game-content.md
--- section 6). KR1 reads Frontiers' files from the player's own install, never
+-- Cross-game content. KR1 reads Frontiers' files from the player's own install, never
 -- from files the mod ships: the Frontiers exe (a zip appended to the exe) is
 -- mounted at krf/ through PHYSFS_mount in love.dll (LuaJIT FFI; Love's own
 -- love.filesystem.mount refuses paths outside the save folder).
@@ -7,11 +6,11 @@
 -- Read-only: a PhysFS search path entry is never written to (writes go only
 -- to Love's save folder), and this module only opens one probe file to read
 -- its length. The mount stays for the life of the process. Every read under
--- krf/ first checks M.from_frontiers(name) (S290-1).
+-- krf/ first checks M.from_frontiers(name).
 -- One info line per process, never throws, and never changes how KR1 plays:
 --   [XGAME] mount krf rc=<n> templates=<exists> size=<bytes>
 --   [XGAME] mount krf skipped: <reason>
--- TASK-400: the Origins exe the same way at kro/ (mount_origins, from_origins),
+-- The Origins exe the same way at kro/ (mount_origins, from_origins),
 -- with "mount kro ..." lines.
 -- No line names a path (a Steam library path can hold the user name).
 local log = require("mod.logger").get("XGAME")
@@ -41,11 +40,11 @@ M.done = false     -- one attempt per process
 M.result = nil     -- {rc, templates, size} or {skipped = reason}
 M.SHADOWED = "krf/ shadowed by another folder"
 
--- Origins (TASK-400): the same rules, mounted at kro/, for two purposes:
+-- Origins: the same rules, mounted at kro/, for two purposes:
 --   One Kingdom  M.mount_origins: the KR1 exe, a One Kingdom whose set holds
---                Origins (mod/coop/fuse.lua, TASK-396). The campaign switch's
+--                Origins (mod/coop/fuse.lua). The campaign switch's
 --                tree check calls from_origins on every file.
---   thunder      M.want_thunder (TASK-429a, design T2): the KR1 or Frontiers
+--   thunder      M.want_thunder: the KR1 or Frontiers
 --                exe, a lobby where a player has earned the thunderbolt.
 --                Reads only through M.origins_read and its allowlist below
 --                (the thunder set); from_origins stays false for it, so no
@@ -64,8 +63,7 @@ M.THUNDER_GAMES = {kr1 = true, kr2 = true}     -- exes that may mount for thunde
 M.thunder_wanted = false                       -- M.want_thunder's switch
 local one_kingdom_ok = false  -- mount_origins' gate passed this process
 
--- KR1's own files for KR1 towers in Frontiers and Origins levels (TASK-604,
--- H3; TASK-446 security checklist step 2): the running KR1 exe mounted again
+-- KR1's own files for KR1 towers in Frontiers and Origins levels: the running KR1 exe mounted again
 -- at kr1x/, found as the other exes are (its own folder in the same Steam
 -- library, a fixed exe name), never read at the root: in a Frontiers or
 -- Origins level the root's all/ and Love's save folder ahead of it are not
@@ -79,7 +77,7 @@ M.KR1_SHADOWED = "kr1x/ shadowed by another folder"
 M.kr1_done = false
 M.kr1_result = nil
 
--- Per mount point: path = the exe path given to PHYSFS_mount (S290-1),
+-- Per mount point: path = the exe path given to PHYSFS_mount,
 -- real_dir = name -> real directory (love.filesystem in game), fs = getSize /
 -- read (love.filesystem in game). Kept local: never in M, never logged.
 -- PhysFS hands the same string back as a file's real directory.
@@ -101,7 +99,7 @@ local function kr1_spec()
     shadowed = M.KR1_SHADOWED, label = "kr1", result = "kr1_result"}
 end
 
--- The only krf/ names that may be read (C1, C3, S291a-2): exact files, and
+-- The only krf/ names that may be read: exact files, and
 -- anchored patterns whose variable part is checked against a fixed set. So
 -- Frontiers' main.lua / conf.lua, the mod copy an injected Frontiers exe
 -- carries, and spellings PhysFS collapses (krf//x) never match.
@@ -110,14 +108,14 @@ M.ALLOWED_FILES = {
   ["krf/all/templates.lua"] = true,
   ["krf/kr2/game_scripts.lua"] = true,
   ["krf/kr2/game_templates.lua"] = true,
-  ["krf/kr2/upgrades.lua"] = true,          -- TASK-614: the home star tree
+  ["krf/kr2/upgrades.lua"] = true,          -- the home star tree
   ["krf/kr2/data/game_animations.lua"] = true,
   ["krf/kr2/data/tower_menus_data.lua"] = true,
   ["krf/_assets/kr2-desktop/sounds/sounds.lua"] = true,
-  -- TASK-488 (proposal): the hero room page's data (xgame_loader.load_room).
+  -- The hero room page's data (xgame_loader.load_room).
   ["krf/kr2/data/slot_template.lua"] = true,
   ["krf/kr2-desktop/data/map_data.lua"] = true,
-  -- TASK-719 (shop audit W17R-01 section 7, SH-F3): the shared scripts file,
+  -- The shared scripts file,
   -- run as kr2 for the KR1/KRF shop items' scripts in an Origins level
   -- (xgame_loader own_scripts; its `if IS_KR1 or IS_KR2` block).
   ["krf/all/scripts.lua"] = true,
@@ -126,20 +124,18 @@ M.TEXTURE_SIZES = {iphone = true, iphonehd = true, ipad = true, ipadhd = true,
   fullhd = true}
 M.LOCALES = {de = true, en = true, es = true, fr = true, ja = true, ko = true,
   pt = true, ru = true, ["zh-Hans"] = true, ["zh-Hant"] = true}
--- TASK-641: the one sound-file name rule per source game: its ogg allowlist
+-- The one sound-file name rule per source game: its ogg allowlist
 -- rows below are these patterns with the folder put after "^" (ogg_row),
 -- and xgame_loader reads the same (sound_file_ok, through its reader).
 -- Letters, digits, "_", "-", "[" and "]" (Dante-01a.ogg,
--- krf_toee_saitam_attack[op1].ogg, TASK-443), never ".", "/", "\" or ":"
+-- krf_toee_saitam_attack[op1].ogg), never ".", "/", "\" or ":"
 -- before ".ogg". Every "-" and "+" in a class is escaped: an unescaped one
 -- makes a byte range there that lets "/", "." and ":" through.
 M.OGG_NAMES = {"^[%w_%-%[%]]+%.ogg$"}
 M.KR1_OGG_NAMES = {"^[%w_%-%[%]]+%.ogg$"}
--- Origins only (TASK-628, TASK-627, security S628-1 and TASK-627's
--- ruling): "+" too (kr3_sfx_forestkeeper_ancientoakspear_LOW_v1+3db.ogg),
+-- Origins only: "+" too (kr3_sfx_forestkeeper_ancientoakspear_LOW_v1+3db.ogg),
 -- and one "." between two digits (kr3_sfx_goldenbow_flarehit_v2.5.ogg).
--- r2 (S641-1): both rows from one class.
--- TASK-704 + security ruling: "'" last, for Reg'son-death_01c.ogg.
+-- Both rows from one class. "'" last, for Reg'son-death_01c.ogg.
 M.ORIGINS_OGG_CLASS = "[%w_%-%+%[%]']"
 M.ORIGINS_OGG_NAMES = {"^" .. M.ORIGINS_OGG_CLASS .. "+%.ogg$",
   "^" .. M.ORIGINS_OGG_CLASS .. "*%d%.%d" .. M.ORIGINS_OGG_CLASS .. "*%.ogg$"}
@@ -154,13 +150,13 @@ M.ALLOWED_PATTERNS = {   -- {pattern, set the one capture must be in}
   {IMAGES .. "gui_common%-%d+%.png$", M.TEXTURE_SIZES},
   {IMAGES .. "gui_portraits%.lua$", M.TEXTURE_SIZES},
   {IMAGES .. "gui_portraits%-%d+%.png$", M.TEXTURE_SIZES},
-  -- TASK-637: the mech's oil slick and tower layers 1-8 (go_decals).
+  -- The mech's oil slick and tower layers 1-8 (go_decals).
   {IMAGES .. "go_decals%.lua$", M.TEXTURE_SIZES},
   {IMAGES .. "go_decals%-%d+%.png$", M.TEXTURE_SIZES},
-  -- Heroes (TASK-360a): one fixed hero name per pair of lines.
+  -- Heroes: one fixed hero name per pair of lines.
   {IMAGES .. "go_hero_alric%.lua$", M.TEXTURE_SIZES},
   {IMAGES .. "go_hero_alric%-%d+%.png$", M.TEXTURE_SIZES},
-  -- TASK-443: the other fifteen Frontiers heroes (xgame_heroes.lua SETS).
+  -- The other fifteen Frontiers heroes (xgame_heroes.lua SETS).
   {IMAGES .. "go_hero_mirage%.lua$", M.TEXTURE_SIZES},
   {IMAGES .. "go_hero_mirage%-%d+%.png$", M.TEXTURE_SIZES},
   {IMAGES .. "go_hero_pirate%.lua$", M.TEXTURE_SIZES},
@@ -191,18 +187,18 @@ M.ALLOWED_PATTERNS = {   -- {pattern, set the one capture must be in}
   {IMAGES .. "go_hero_monkey_god%-%d+%.png$", M.TEXTURE_SIZES},
   {IMAGES .. "go_hero_alien%.lua$", M.TEXTURE_SIZES},
   {IMAGES .. "go_hero_alien%-%d+%.png$", M.TEXTURE_SIZES},
-  -- The KRF map art the KR1 map edge shows (TASK-387, S387b-2).
+  -- The KRF map art the KR1 map edge shows.
   {IMAGES .. "screen_map%.lua$", M.TEXTURE_SIZES},
   {IMAGES .. "screen_map%-%d+%.png$", M.TEXTURE_SIZES},
-  -- TASK-443 (security review): Frontiers' voice files have "-", "[" and "]"
+  -- Frontiers' voice files have "-", "[" and "]"
   -- in their names (Dante-01a.ogg, krf_toee_saitam_attack[op1].ogg). Still
-  -- no ".", "/", "\" or ":" before ".ogg". TASK-641: OGG_NAMES.
+  -- no ".", "/", "\" or ":" before ".ogg" (OGG_NAMES).
   ogg_row("krf/_assets/kr2%-desktop/sounds/files/", M.OGG_NAMES[1]),
   {"^krf/_assets/kr2%-desktop/strings/([%w%-]+)%.lua$", M.LOCALES},
 }
 M.MAX_CHUNK_BYTES = 2 * 1024 * 1024   -- the largest file P1 reads is 485,187
 
--- TASK-719 (shop audit W17R-01 sections 3 and 7): the Frontiers frames the
+-- The Frontiers frames the
 -- shop, the bag and the KR1/KRF items lend to games that lack them, by atlas
 -- file (each file's rows are on the allowlist above). Stems as an atlas
 -- spec's: a whole frame name, or a prefix ending in "_". Matched in the 2026
@@ -219,21 +215,21 @@ M.SHOP_LEND = {
   screen_map = {"mapButtons-notxt_0013", "mapButtons-notxt_0014", "mapGem"},
 }
 
--- The only kro/ names the thunderbolt may read (TASK-429a), by the same rules
+-- The only kro/ names the thunderbolt may read, by the same rules
 -- as krf/. Origins ships two texture sizes and one more locale ("kr").
 M.ORIGINS_ALLOWED_FILES = {
   ["kro/all/components.lua"] = true,
   ["kro/all/templates.lua"] = true,
   ["kro/kr3/game_scripts.lua"] = true,
   ["kro/kr3/game_templates.lua"] = true,
-  ["kro/kr3/upgrades.lua"] = true,          -- TASK-614: the home star tree
+  ["kro/kr3/upgrades.lua"] = true,          -- the home star tree
   ["kro/kr3/data/game_animations.lua"] = true,
   ["kro/_assets/kr3-desktop/sounds/sounds.lua"] = true,
-  -- TASK-488 step 2 (proposal): the Origins hero room page's data
+  -- The Origins hero room page's data
   -- (xgame_thunder.load_room).
   ["kro/kr3/data/slot_template.lua"] = true,
   ["kro/kr3-desktop/data/map_data.lua"] = true,
-  -- TASK-510 (proposal, S509-1): hashed into the join check's Origins id
+  -- Hashed into the join check's Origins id
   -- (mod/net/version_check.lua O_FILES) only, never run: the tower menus
   -- and the sound files beside sounds.lua that sound_db:init loads.
   ["kro/kr3/data/tower_menus_data.lua"] = true,
@@ -253,14 +249,14 @@ M.ORIGINS_ALLOWED_PATTERNS = {
   {KRO_IMAGES .. "go_enemies_common%-%d+%.png$", M.ORIGINS_TEXTURE_SIZES},
   {KRO_IMAGES .. "gui_common%.lua$", M.ORIGINS_TEXTURE_SIZES},
   {KRO_IMAGES .. "gui_common%-%d+%.png$", M.ORIGINS_TEXTURE_SIZES},
-  -- TASK-603: the Bladesinger's tower and soldier portraits.
+  -- The Bladesinger's tower and soldier portraits.
   {KRO_IMAGES .. "gui_portraits%.lua$", M.ORIGINS_TEXTURE_SIZES},
   {KRO_IMAGES .. "gui_portraits%-%d+%.png$", M.ORIGINS_TEXTURE_SIZES},
   {KRO_IMAGES .. "screen_map%.lua$", M.ORIGINS_TEXTURE_SIZES},
   {KRO_IMAGES .. "screen_map%-%d+%.png$", M.ORIGINS_TEXTURE_SIZES},
-  -- TASK-603: Origins' voice files have "-", "[" and "]" in their names
-  -- (Bladesinger_Ready[2]-01b.ogg), as Frontiers' (TASK-443). Still no ".",
-  -- "/", "\" or ":" before ".ogg". TASK-641: ORIGINS_OGG_NAMES, "+" and
+  -- Origins' voice files have "-", "[" and "]" in their names
+  -- (Bladesinger_Ready[2]-01b.ogg), as Frontiers'. Still no ".",
+  -- "/", "\" or ":" before ".ogg". ORIGINS_OGG_NAMES: "+" and
   -- the dotted form.
   ogg_row("kro/_assets/kr3%-desktop/sounds/files/", M.ORIGINS_OGG_NAMES[1]),
   ogg_row("kro/_assets/kr3%-desktop/sounds/files/", M.ORIGINS_OGG_NAMES[2]),
@@ -268,7 +264,7 @@ M.ORIGINS_ALLOWED_PATTERNS = {
 }
 -- kr3/game_templates.lua is 670,144 bytes, game_scripts.lua 516,470 (2026 exe).
 
--- The only kr1x/ names that may be read (TASK-604): the KR1 tower loader's
+-- The only kr1x/ names that may be read: the KR1 tower loader's
 -- pass and data (xgame_loader M.KR1: the paladin), by the same rules as
 -- krf/ and kro/. KR1 ships two texture sizes and ten locales (2026 exe).
 -- kr1/game_templates.lua is 346,617 bytes, the largest file read.
@@ -277,14 +273,14 @@ M.KR1_ALLOWED_FILES = {
   ["kr1x/all/templates.lua"] = true,
   ["kr1x/kr1/game_scripts.lua"] = true,
   ["kr1x/kr1/game_templates.lua"] = true,
-  ["kr1x/kr1/upgrades.lua"] = true,         -- TASK-614: the home star tree
+  ["kr1x/kr1/upgrades.lua"] = true,         -- the home star tree
   ["kr1x/kr1/data/game_animations.lua"] = true,
   ["kr1x/kr1/data/tower_menus_data.lua"] = true,
   ["kr1x/_assets/kr1-desktop/sounds/sounds.lua"] = true,
-  -- TASK-446 W10b: KR1's extra sound defs (Ten Shi's 18 TenShi* ids), read
+  -- KR1's extra sound defs (Ten Shi's 18 TenShi* ids), read
   -- by the set's extra_sound_ids in Frontiers and Origins.
   ["kr1x/_assets/kr1-desktop/sounds/extra.lua"] = true,
-  -- TASK-666 (S666 r2 R1, R9, R11): KR1's hero room page inside Frontiers
+  -- KR1's hero room page inside Frontiers
   -- and Origins (mod/content/xgame_kr1_room.lua). Checked in the 2026 KR1
   -- vanilla exe zip: map_data 29,121 bytes, slot_template 782, the template
   -- 11,591 (all LuaJIT bytecode; the template's classes, v x53 and ctx.cjk
@@ -306,17 +302,17 @@ M.KR1_ALLOWED_PATTERNS = {
   {KR1_IMAGES .. "gui_common%-%d+%.png$", M.KR1_TEXTURE_SIZES},
   {KR1_IMAGES .. "gui_portraits%.lua$", M.KR1_TEXTURE_SIZES},
   {KR1_IMAGES .. "gui_portraits%-%d+%.png$", M.KR1_TEXTURE_SIZES},
-  -- TASK-639: the sorcerer's sheep (sheep_*, sheep_flying_*).
+  -- The sorcerer's sheep (sheep_*, sheep_flying_*).
   {KR1_IMAGES .. "go_enemies_common%.lua$", M.KR1_TEXTURE_SIZES},
   {KR1_IMAGES .. "go_enemies_common%-%d+%.png$", M.KR1_TEXTURE_SIZES},
-  -- TASK-641: KR1_OGG_NAMES (the same rule as krf/).
+  -- KR1_OGG_NAMES (the same rule as krf/).
   ogg_row("kr1x/_assets/kr1%-desktop/sounds/files/", M.KR1_OGG_NAMES[1]),
   {"^kr1x/_assets/kr1%-desktop/strings/([%w%-]+)%.lua$", M.KR1_LOCALES},
-  -- TASK-666 (S666 r2 R6, R11): the KR1 hero room's thumbs, lock and back
+  -- The KR1 hero room's thumbs, lock and back
   -- (screen_map: ipad pages 1-2, fullhd 1-3) and the screen_map_hero_room
   -- atlas (ipad pages 1-3, fullhd 1; one atlas per hero below, page 1, and
   -- 10yr pages 1-2 at fullhd), 2026 KR1 vanilla exe zip. No capture after
-  -- the size: allowed_in keeps the first capture only (S666-1).
+  -- the size: allowed_in keeps the first capture only.
   {KR1_IMAGES .. "screen_map%.lua$", M.KR1_TEXTURE_SIZES},
   {KR1_IMAGES .. "screen_map%-%d+%.png$", M.KR1_TEXTURE_SIZES},
   {KR1_IMAGES .. "screen_map_hero_room%.lua$", M.KR1_TEXTURE_SIZES},
@@ -338,9 +334,9 @@ for _, h in ipairs(M.KR1_ROOM_HEROES) do
   end
 end
 
--- TASK-446 W3: the 13 KR1 heroes in Frontiers and Origins levels. Each hero's
+-- The 13 KR1 heroes in Frontiers and Origins levels. Each hero's
 -- own atlas go_hero_<name> (table and pages), one fixed row pair per name.
--- The atlas names are the room names above (decompiled/kr1 and the KR1 exe
+-- The atlas names are the room names above (KR1 source and the KR1 exe
 -- zip, both sizes; ingvar and thor have a fullhd page 2). Portraits sit in
 -- gui_portraits, sounds in sounds.lua and files/ (rows above): no new rows.
 M.KR1_HERO_ATLASES = {"10yr", "alleria", "bolin", "denas", "elora", "gerald", "hacksaw",
@@ -359,9 +355,8 @@ end
 add_hero_atlases(M.KR1_ALLOWED_PATTERNS, KR1_IMAGES, M.KR1_HERO_ATLASES,
   M.KR1_TEXTURE_SIZES)
 
--- TASK-446 W4: the 16 Origins heroes in KR1 and Frontiers levels, by the same
--- rule (kr3-desktop map_data hero_data, docs/research/cross-game-heroes.md
--- section 1). Not go_hero_alleria: that is Origins' stage hero, whose name
+-- The 16 Origins heroes in KR1 and Frontiers levels, by the same rule
+-- (kr3-desktop map_data hero_data). Not go_hero_alleria: that is Origins' stage hero, whose name
 -- clashes with KR1's. Portraits sit in gui_portraits, sounds in sounds.lua,
 -- extra.lua and files/ (rows above). No ultimate icon: power 3 stays in
 -- Origins (no button abroad).
@@ -409,29 +404,74 @@ local function sibling_exe_path(exe_dir, folder, exe)
   return common .. "/" .. folder .. "/" .. exe
 end
 
-function M.frontiers_exe_path(exe_dir)
-  return sibling_exe_path(exe_dir, M.KRF_DIR, M.KRF_EXE)
-end
-
-function M.origins_exe_path(exe_dir)
-  return sibling_exe_path(exe_dir, M.KRO_DIR, M.KRO_EXE)
-end
-
 -- Opens the exe to read and closes it at once. The error text names the path,
--- so only the errno is used.
+-- so only the errno is used. Third result: true when the exe is missing.
 local function check_readable(path, open, label)
   local f, _, code = open(path, "rb")
   if f then
     f:close()
     return true
   end
-  if code == ENOENT then return false, label .. " not installed" end
+  if code == ENOENT then return false, label .. " not installed", true end
   if code == EACCES then return false, label .. " exe unreadable" end
   return false, label .. " exe not opened (errno " .. tostring(code) .. ")"
 end
 
+-- Mount label -> campaign key of mod/coop/hop.lua's GAMES (the Steam app id).
+M.STEAM_KEYS = {frontiers = "kr2", origins = "kr3", kr1 = "kr1"}
+
+-- The game in another Steam library: Steam's own install folder for the
+-- fixed app id plus the fixed exe name, or nil. Only when Steam says the game
+-- is installed (GetAppInstallDir names the default library even when it is
+-- not). Drive-letter paths only: no UNC, no "..", no control character.
+-- Never log the path (it holds the player's library layout).
+local function steam_exe_path(key, exe)
+  local ok, transport = pcall(require, "mod.net.transport")
+  if not ok or type(transport) ~= "table" or type(transport.game_installed) ~= "function"
+      or type(transport.game_install_dir) ~= "function" then
+    return nil
+  end
+  local oki, installed = pcall(transport.game_installed, key)
+  if not oki or installed ~= true then return nil end
+  local okd, dir = pcall(transport.game_install_dir, key)
+  if not okd or type(dir) ~= "string" then return nil end
+  if not dir:match("^[A-Za-z]:[\\/]") or dir:find("..", 1, true) or dir:find("%c") then
+    return nil
+  end
+  return (dir:gsub("[\\/]+$", "")) .. "\\" .. exe
+end
+
+-- The sibling folder first (one library, rig folder copies), then Steam's
+-- folder when the sibling is unknown or missing. Each path is opened once.
+-- Returns path (nil when none is known), readable, reason.
+local function find_exe_path(exe_dir, folder, exe, key, open, label)
+  local path, why = sibling_exe_path(exe_dir, folder, exe)
+  if path then
+    local readable, rwhy, missing = check_readable(path, open, label)
+    if readable or not missing then return path, readable, rwhy end
+    why = rwhy
+  end
+  local steam = key and steam_exe_path(key, exe)
+  if not steam then return path, false, why end
+  log.debug("%s exe: from its Steam library", key)
+  return steam, check_readable(steam, open, label)
+end
+
+-- Path or nil, reason (world_map.installed opens it itself).
+function M.frontiers_exe_path(exe_dir, open)
+  local path, _, why = find_exe_path(exe_dir, M.KRF_DIR, M.KRF_EXE, "kr2",
+    open or io.open, "frontiers")
+  return path, (not path) and why or nil
+end
+
+function M.origins_exe_path(exe_dir, open)
+  local path, _, why = find_exe_path(exe_dir, M.KRO_DIR, M.KRO_EXE, "kr3",
+    open or io.open, "origins")
+  return path, (not path) and why or nil
+end
+
 -- One cdef and one ffi.load per process, shared by both mounts. cdef_done on
--- its own: after a failed ffi.load a retry reports that, not the cdef (S400-2).
+-- its own: after a failed ffi.load a retry reports that, not the cdef.
 local physfs_loaded = nil
 local cdef_done = false
 
@@ -453,7 +493,7 @@ function M.load_physfs()
 end
 
 -- True only if <name> under the spec's mount point comes from the exe mounted
--- there (S290-1).
+-- there.
 local function from_exe(spec, name)
   local res, m = M[spec.result], mounts[spec.point]
   if not (res and res.rc == 1 and m) then return false end
@@ -464,16 +504,16 @@ local function from_exe(spec, name)
   return ok and dir == m.path
 end
 
--- True only if <name> under krf/ comes from the mounted Frontiers exe (S290-1).
+-- True only if <name> under krf/ comes from the mounted Frontiers exe.
 -- Love's save folder and addons sit ahead of it in the search path, so a krf/
 -- folder there would be read first. Call before every read under krf/.
 function M.from_frontiers(name)
   return from_exe(krf_spec(), name)
 end
 
--- The same for kro/ and the mounted Origins exe (TASK-400), and only once the
+-- The same for kro/ and the mounted Origins exe, and only once the
 -- One Kingdom gate passed: a mount made for the thunderbolt alone is not
--- visible here (TASK-429a).
+-- visible here.
 function M.from_origins(name)
   return one_kingdom_ok and from_exe(kro_spec(), name)
 end
@@ -495,7 +535,7 @@ function M.allowed(name)
 end
 
 -- Size in bytes of an allowed krf/ file that comes from the Frontiers exe and
--- is at most max_bytes, or nil, fixed reason (C2, C3, C4: size before reading).
+-- is at most max_bytes, or nil, fixed reason (size before reading).
 function M.size(name, max_bytes)
   if not M.allowed(name) then return nil, "name refused" end
   if not M.from_frontiers(name) then return nil, "not from frontiers" end
@@ -506,7 +546,7 @@ function M.size(name, max_bytes)
   return size
 end
 
--- TASK-657: why a read did not bring the whole file. Love 0.10.2's
+-- Why a read did not bring the whole file. Love 0.10.2's
 -- love.filesystem.read returns nil and a message naming the file (or a call
 -- throws); only the fixed word of the first row found is kept, never text.
 M.READ_ERRORS = {
@@ -515,7 +555,7 @@ M.READ_ERRORS = {
   {"File could not be read", "read"},
   {"Invalid read size", "size"},
   {"Does not exist", "missing"},
-  -- Out of memory (TASK-657 cause): LuaJIT 2.0.4 keeps every Lua object in
+  -- Out of memory: LuaJIT 2.0.4 keeps every Lua object in
   -- the low 2 GB, so the one string of a 4.67 MB page can fail. LuaJIT's
   -- text (lua51.dll) comes as a throw; Love's FileData text (love.dll) as
   -- nil plus message.
@@ -558,7 +598,7 @@ local function heap_mb()
 end
 
 -- Love's raw message (or a throw's text) at debug only: it names the file.
--- No word of the text is kept (S657-2): the fixed word and the length only.
+-- No word of the text is kept: the fixed word and the length only.
 local function raw_text(msg)
   local ok_s, s = pcall(tostring, msg)
   local n = ok_s and type(s) == "string" and #s or 0
@@ -629,7 +669,7 @@ function M.load_chunk(name, max_bytes)
   return fn, data
 end
 
--- The same three for kro/ (TASK-429a): the Origins allowlist, from_origins,
+-- The same three for kro/: the Origins allowlist, from_origins,
 -- the kro/ mount's filesystem, the same caps and reasons.
 function M.origins_allowed(name)
   return allowed_in(M.ORIGINS_ALLOWED_FILES, M.ORIGINS_ALLOWED_PATTERNS, name)
@@ -660,7 +700,7 @@ function M.origins_load_chunk(name, max_bytes)
   return fn, data
 end
 
--- The same three for kr1x/ (TASK-604): the KR1 allowlist, the running KR1
+-- The same three for kr1x/: the KR1 allowlist, the running KR1
 -- exe mounted at kr1x/ (from_kr1), the same caps and reasons.
 function M.kr1_allowed(name)
   return allowed_in(M.KR1_ALLOWED_FILES, M.KR1_ALLOWED_PATTERNS, name)
@@ -696,14 +736,14 @@ function M.kr1_load_chunk(name, max_bytes)
   return fn, data
 end
 
--- The map art other games' map screens show (mod/ui/fuse_strip.lua, TASK-437,
--- S430-2): each game's screen_map atlas table and pages, and MAP_FILES. Each
+-- The map art other games' map screens show (mod/ui/fuse_strip.lua): each
+-- game's screen_map atlas table and pages, and MAP_FILES. Each
 -- pattern also sits in that game's allowlist above.
--- TASK-647: the world map's other files of each game, by exact name only
+-- The world map's other files of each game, by exact name only
 -- (the last row looks the whole name up in this set; no pattern): its
 -- map_points.lua (the flags and road dots of a map that isn't live). Each
 -- name is put on its game's allowlist here too, nothing else. The value is
--- that file's own size cap in bytes (S647R-2); read_map_file uses the lower
+-- that file's own size cap in bytes; read_map_file uses the lower
 -- of it and the caller's.
 local MAP_POINTS_CAP = 16 * 1024   -- map_points.lua: 6,399 / 5,905 bytes (2026)
 M.MAP_FILES = {
@@ -747,7 +787,7 @@ function M.read_map_file(game, name, max_bytes)
   return data, why
 end
 
--- TASK-657 by path: a map page as Love FileData, never as a Lua string. The
+-- By path: a map page as Love FileData, never as a Lua string. The
 -- game's LuaJIT keeps every Lua string in the low 2 GB, where a 4.5 MB block
 -- can be missing however small the Lua heap is; Love reads the file in C++
 -- (newFileData(path), as font_db.lua:94 does). MAP_HEAD_BYTES: the first
@@ -781,8 +821,8 @@ end
 
 -- checked_read's rules for a FileData: one more try after one collection on
 -- "memory", the same capped info lines with the words "by path".
--- Its lines differ in text from checked_read's on purpose: t657's mutants
--- find checked_read's lines by their exact text, once.
+-- Its lines differ in text from checked_read's on purpose: tests find
+-- checked_read's lines by their exact text, once.
 local function checked_filedata(point, new, name, size)
   local entry = map_entry()
   if read_log.entry ~= entry then
@@ -840,7 +880,7 @@ local function filedata_by_path(game, name, max_bytes)
   return checked_filedata(point, fs.newFileData, name, size)
 end
 
--- read_map_file by path (TASK-657): the same checks in the same order, all
+-- read_map_file by path: the same checks in the same order, all
 -- before any read (game, cap, MAP_PATTERNS, the file's own cap, then that
 -- game's allowlist, exe and size), then love.filesystem.newFileData(name).
 -- Returns the FileData, its size in bytes and its first MAP_HEAD_BYTES bytes
@@ -848,8 +888,8 @@ end
 -- read_map_file's words, "read short", "read error", or "no filesystem".
 -- Nothing is kept here: the caller drops the FileData once it is decoded.
 -- Never throws.
--- Its check lines differ in text from read_map_file's on purpose: t437's
--- mutants find those lines by their exact text, once.
+-- Its check lines differ in text from read_map_file's on purpose: tests
+-- find those lines by their exact text, once.
 function M.read_map_filedata(game, name, max_bytes)
   local map_patterns = M.MAP_PATTERNS[type(game) == "string" and game or ""]
   if not map_patterns then return nil, "unknown game" end
@@ -866,17 +906,17 @@ function M.read_map_filedata(game, name, max_bytes)
   return fd, size, head
 end
 
--- Cuts rects out of one atlas page (TASK-437): path is a page the caller
+-- Cuts rects out of one atlas page: path is a page the caller
 -- already checked (allowlist, exe, size). The page is decoded to ImageData
 -- and only the cuts become textures; nothing keeps the page, so the garbage
 -- collector frees it (Love 0.10.2 has no Object:release). img: love.image
 -- (newImageData), gfx: love.graphics (newImage). rects: {x, y, w, h} each,
 -- inside the page. Returns {[i] = {image, w, h}}, bytes kept, page bytes,
 -- or nil and a fixed reason. Never throws.
--- S437-1: a tampered atlas table can't make thousands of page-size cuts. At
+-- A tampered atlas table can't make thousands of page-size cuts. At
 -- most MAX_CROP_RECTS rects (real loads cut about 11 from a page), and the
 -- cuts together never hold more bytes than the page itself.
--- TASK-488 step 2: a hero room page cuts its room's frames, up to 196 from
+-- A hero room page cuts its room's frames, up to 196 from
 -- one page (Origins screen_map-4; Frontiers 190): kind "room" allows
 -- MAX_ROOM_CROP_RECTS, the byte rule unchanged. Any other kind: the cap.
 M.MAX_CROP_RECTS = 64
@@ -912,12 +952,12 @@ function M.crop_page(img, gfx, path, rects, kind)
   return out, kept, pw * ph * 4
 end
 
--- TASK-666 (S666 r2 R7 option a): one KR1 hero room page kept whole, its
--- frames quads into it. Elora's page has 782 frames, over the room cap, and
--- crop_page's caps stay as they are. Only for the R6 page names
+-- One KR1 hero room page kept whole, its frames quads into it. Elora's page
+-- has 782 frames, over the room cap, and crop_page's caps stay as they are.
+-- Only for the hero room page names
 -- (screen_map_hero_room-<n>.png, screen_map_hero_room_<hero>-<n>.png) on
 -- the kr1x/ allowlist, from the KR1 exe and at most MAX_WHOLE_PAGE_BYTES
--- (checked here too, S666r3-1, not only by the caller).
+-- (checked here too, not only by the caller).
 -- quads: {x, y, w, h} each, at most MAX_WHOLE_PAGE_FRAMES; each must fit
 -- inside the decoded page, whose sides are at most MAX_WHOLE_PAGE_SIDE (the
 -- 2026 pages are 512 to 2048). Returns the page image, its width and
@@ -979,7 +1019,7 @@ local function probe_size(lib, name)
   return ok and len or -1
 end
 
--- The game of the running exe. Since the campaign switch (TASK-397) KR_GAME
+-- The game of the running exe. Since the campaign switch KR_GAME
 -- names the loaded campaign; mod/coop/fuse_switch.lua keeps KR1's own values
 -- in its `home` at the first switch, so that one wins when set.
 local function exe_game(opts)
@@ -1000,10 +1040,9 @@ local function do_mount(spec, opts, games)
     local ok, dir = pcall(running_exe_dir)
     exe_dir = ok and dir or nil
   end
-  local path, why = sibling_exe_path(exe_dir, spec.dir, spec.exe)
-  if not path then return skip(spec, why) end
-  local readable, unreadable_why = check_readable(path, opts.open or io.open, spec.label)
-  if not readable then return skip(spec, unreadable_why) end
+  local path, readable, why = find_exe_path(exe_dir, spec.dir, spec.exe,
+    M.STEAM_KEYS[spec.label], opts.open or io.open, spec.label)
+  if not path or not readable then return skip(spec, why) end
   local physfs, ffi_why = opts.physfs, nil
   if not physfs then physfs, ffi_why = M.load_physfs() end
   if not physfs then return skip(spec, ffi_why) end
@@ -1038,7 +1077,7 @@ function M.mount(opts)
   return skip(spec, "error: " .. tostring(res))
 end
 
--- True only in a One Kingdom whose set holds Origins (TASK-396's gate).
+-- True only in a One Kingdom whose set holds Origins (the fuse gate).
 local function origins_joined()
   local ok, joined = pcall(function()
     return require("mod.coop.fuse").campaign_joined(M.KRO_CAMPAIGN)
@@ -1079,7 +1118,7 @@ function M.mount_origins(opts)
   return mount_kro_once(opts)
 end
 
--- The thunderbolt's switch (TASK-429a, design T2), set by the lobby before a
+-- The thunderbolt's switch, set by the lobby before a
 -- level loads: on in a plain co-op or One Kingdom lobby where a player has
 -- earned it. on = true mounts kro/ (once per process) in the KR1 or the
 -- Frontiers exe, found as mount_origins finds it (a sibling folder in this
@@ -1106,7 +1145,7 @@ function M.want_thunder(on, opts)
   return M.thunder_wanted
 end
 
--- Mounts the running KR1 exe at kr1x/ (TASK-604), once per process and only
+-- Mounts the running KR1 exe at kr1x/, once per process and only
 -- in the KR1 exe; one "mount kr1x ..." info line either way, as M.mount.
 -- Called by the loader's install, which runs only in a One Kingdom session.
 -- Same opts as M.mount (tests only).

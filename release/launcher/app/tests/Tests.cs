@@ -108,6 +108,78 @@ namespace CoopLauncher
             catch (Exception ex) { Check(false, what + " (threw " + ex.GetType().Name + ")"); }
         }
 
+        // 0.0.2: co-op in Frontiers and Origins on their own (CoopReady), through the same fake installer:
+        // the target is the game's own exe, never its .vanilla.exe copy; after a launcher update an
+        // older co-op in Origins is put on the new version. Then the Rally Settings folders and g=.
+        static void StandaloneCoopRows(string tmp, ModInstaller m, FakeEngine fake)
+        {
+            bool upd;
+            foreach (var key in new[] { "krf", "kro" })
+            {
+                var sp = GameSpec.ByKey(key);
+                Check(sp != null && sp.CoopReady, "standalone: " + key + " is a co-op game");
+                string sd = Path.Combine(tmp, "standalone " + key);
+                Directory.CreateDirectory(sd);
+                string sx = Path.Combine(sd, sp.ExeName);
+                FakeGame.Write(sx, null, false);
+                var sg = new FoundGame { Spec = sp, Folder = sd, Exe = sx, StateFlags = -1 };
+                Check((string)m.Status(sg)["state"] == "not_installed" && fake.Calls.Last() == "status|" + sx, "standalone: CheckTarget takes " + sp.ExeName);
+                var r = m.Act(sg, "install");
+                Check((string)r["state"] == "installed" && FakeGame.Read(sx, out upd) == "2" && fake.Calls.Contains("install|" + sx), "standalone: co-op installs into " + sp.ExeName);
+                string vx = Path.Combine(sd, Path.GetFileNameWithoutExtension(sp.ExeName) + ".vanilla.exe");
+                File.Copy(sx, vx);
+                ThrowsMsg(() => m.Status(new FoundGame { Spec = sp, Folder = sd, Exe = vx, StateFlags = -1 }), "is not " + sp.ExeName, "standalone: " + Path.GetFileName(vx) + " is never a target");
+                if (key != "kro") continue;
+                File.WriteAllText(Path.Combine(sd, "fake_mod_version"), "3");
+                var rr = SelfUpdate.ReapplyCoop(new[] { sg }, m);
+                Check(rr.Count == 1 && (string)rr[0]["game"] == "kro" && (string)rr[0]["result"] == "updated" && FakeGame.Read(sx, out upd) == "3",
+                    "standalone: after a launcher update an older co-op in Origins is updated");
+            }
+
+            // Rally Settings go to every found co-op game's save folder (Kingdom Rush first, read back)
+            string ad = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            Func<string, FoundGame> fg = k => new FoundGame { Spec = GameSpec.ByKey(k), Folder = tmp, Exe = Path.Combine(tmp, GameSpec.ByKey(k).ExeName), StateFlags = -1 };
+            var three = new Dictionary<string, FoundGame> { { "kro", fg("kro") }, { "kr1", fg("kr1") }, { "krf", fg("krf") } };
+            var folders = Launcher.OptionFolders(three);
+            Check(folders.SequenceEqual(new[] { "kingdom_rush", "kingdom_rush_frontiers", "kingdom_rush_origins" }.Select(n => Path.Combine(ad, n))),
+                "options: all three games' save folders, Kingdom Rush first");
+            var noKr1 = new Dictionary<string, FoundGame> { { "kro", fg("kro") }, { "krf", fg("krf") } };
+            Check(Launcher.OptionFolders(noKr1).SequenceEqual(new[] { Path.Combine(ad, "kingdom_rush_frontiers"), Path.Combine(ad, "kingdom_rush_origins") }),
+                "options: Frontiers and Origins alone get their own folders");
+            var bad = fg("krf"); bad.Problem = "x";
+            Check(Launcher.OptionFolders(new Dictionary<string, FoundGame> { { "krf", bad } }).SequenceEqual(new[] { Path.Combine(ad, "kingdom_rush") }) &&
+                  Launcher.OptionFolders(null).SequenceEqual(new[] { Path.Combine(ad, "kingdom_rush") }),
+                "options: no usable game: Kingdom Rush's folder, as before");
+            string od = Path.Combine(tmp, "options-all");
+            string fa = Path.Combine(od, "a"), fb = Path.Combine(od, "b"), fc = Path.Combine(od, "c");
+            Directory.CreateDirectory(fa); Directory.CreateDirectory(fc);
+            var list = new List<string> { fa, fb, fc };
+            int wrote = Launcher.SetOptionAll(list, CoopOptions.LockCursor, false);
+            Check(wrote == 2 && !CoopOptions.LockCursorIn(fa) && !CoopOptions.LockCursorIn(fc) && !Directory.Exists(fb),
+                "options: written to every game's save folder that exists; a game never started is skipped");
+            Launcher.SetOptionAll(list, CoopOptions.ShowPing, false);
+            Check(File.ReadAllText(Path.Combine(fc, CoopOptions.FileName)) == "lock_cursor = false\nshow_ping = false\n" && !CoopOptions.ShowPingIn(fa),
+                "options: a second option lands in each folder too");
+            ThrowsMsg(() => Launcher.SetOptionAll(new List<string> { fb }, CoopOptions.ShowPing, true), "save folder yet", "options: no save folder made yet anywhere: the first folder's refusal");
+
+            // H1: g= counts a folder picked by hand only as Kingdom Rush's sibling in a Steam library
+            string lib = Path.Combine(tmp, "h1", "steamapps", "common");
+            Func<string, string, bool, FoundGame> at = (k, f, located) => new FoundGame { Spec = GameSpec.ByKey(k), Folder = f, Exe = Path.Combine(f, GameSpec.ByKey(k).ExeName), StateFlags = -1, Located = located };
+            var k1 = at("kr1", Path.Combine(lib, "Kingdom Rush"), false);
+            Check(Launcher.FuseCounts(k1, at("krf", Path.Combine(tmp, "elsewhere", "KRF"), false)), "fuse g=: a Steam-found Frontiers counts");
+            Check(!Launcher.FuseCounts(k1, at("krf", Path.Combine(tmp, "elsewhere", "KRF"), true)), "fuse g=: a Frontiers picked by hand elsewhere doesn't count");
+            Check(Launcher.FuseCounts(k1, at("kro", Path.Combine(lib, "Kingdom Rush Origins"), true)), "fuse g=: a hand-picked Origins next to Kingdom Rush in steamapps\\common counts");
+            var k1x = at("kr1", Path.Combine(tmp, "h1x", "games", "Kingdom Rush"), true);
+            Check(!Launcher.FuseCounts(k1x, at("kro", Path.Combine(tmp, "h1x", "games", "Kingdom Rush Origins"), true)), "fuse g=: siblings outside a Steam library don't count");
+            var unusable = at("krf", Path.Combine(lib, "KRF"), false); unusable.Problem = "x";
+            Check(!Launcher.FuseCounts(k1, unusable) && !Launcher.FuseCounts(k1, null), "fuse g=: a missing or unusable game doesn't count");
+
+            // Add-ons stay Kingdom Rush's only (Coming soon), though Frontiers and Origins are CoopReady
+            string la = File.ReadAllText(Path.Combine(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "src")), "Launcher.cs")).Replace("\r\n", "\n");
+            Check(la.Contains("if (spec == null || !spec.CoopReady || spec.Key != \"kr1\") throw new ArgumentException(\"unknown game\");"),
+                "addons: CoopGame still refuses every game but Kingdom Rush");
+        }
+
         // Install, update and remove through a fake installer, on a fake game folder.
         static void ModInstallTests(string tmp)
         {
@@ -215,8 +287,13 @@ namespace CoopLauncher
             File.Copy(exe, Path.Combine(dir, "Kingdom Rush.vanilla.exe"));
             var copy = new FoundGame { Spec = spec, Folder = dir, Exe = Path.Combine(dir, "Kingdom Rush.vanilla.exe"), StateFlags = -1 };
             ThrowsMsg(() => m.Status(copy), "is not " + spec.ExeName, "mod: a vanilla copy is never a target");
+            // 0.0.2: Frontiers is a co-op game now, so KR1's exe under its spec fails on the exe name;
+            // a spec that isn't CoopReady is still refused first
             var other = new FoundGame { Spec = GameSpec.ByKey("krf"), Folder = dir, Exe = exe, StateFlags = -1 };
-            ThrowsMsg(() => m.Status(other), "doesn't run", "mod: only co-op games");
+            ThrowsMsg(() => m.Status(other), "is not Kingdom Rush Frontiers.exe", "mod: a game's spec takes only its own exe name");
+            var notReady = new GameSpec { Key = "krf", Title = "Kingdom Rush Frontiers", AppId = 458710, ExeName = spec.ExeName, AssetRoot = "kr2-desktop", SaveIdentity = "kingdom_rush_frontiers" };
+            ThrowsMsg(() => m.Status(new FoundGame { Spec = notReady, Folder = dir, Exe = exe, StateFlags = -1 }), "doesn't run", "mod: only co-op games");
+            StandaloneCoopRows(tmp, m, fake);
             var busy = find();
             busy.StateFlags = 6;
             ThrowsMsg(() => m.Act(busy, "install"), "Steam is updating", "mod: not while Steam updates the game");
@@ -472,7 +549,7 @@ namespace CoopLauncher
                 Check((string)off.Check(false)["state"] == "disabled" && (string)off.Check(true)["state"] == "disabled" && srv.Requests == n, "switch: off sends no request");
                 ThrowsMsg(() => off.Download(), "are off", "switch: off downloads nothing");
 
-                // TASK-258: a friend's newer version (rally-update-hint.txt) checks at once, past
+                // A friend's newer version (rally-update-hint.txt) checks at once, past
                 // the 6-hour cache, once per hint; with checks off, no request, only the note,
                 // and the hint waits until checks are on.
                 var hu = fresh("hint");
@@ -515,7 +592,7 @@ namespace CoopLauncher
                 Check((string)hold.Check(false)["message"] == "Update checks are off (Settings, Launcher).", "hint: no note for a friend who isn't newer");
                 UpdateHintTests(tmp);
 
-                // S176-3: an asset link into another repo is dropped, so there is nothing to download.
+                // An asset link into another repo is dropped, so there is nothing to download.
                 otherRepo = true;
                 var other = fresh("otherrepo");
                 Check((string)other.Check(false)["state"] == "newer", "update: release with a foreign asset link still read");
@@ -526,7 +603,7 @@ namespace CoopLauncher
                     !feed.AssetOk("v0.1.0", "a.zip", srv.Base + "/owner/repo/releases/download/v0.1.0/b.zip") &&
                     !feed.AssetOk("v0.1.0", "../a.zip", srv.Base + "/owner/repo/releases/download/v0.1.0/../a.zip"), "feed: asset link must be this repo, this tag, this name");
 
-                // S176-1: a server that drips bytes is cut off at the overall deadline.
+                // A server that drips bytes is cut off at the overall deadline.
                 drip = true;
                 var slowU = fresh("drip");
                 slowU.TimeoutMs = 2000;
@@ -538,7 +615,7 @@ namespace CoopLauncher
                 Check((string)rs["state"] == "unknown" && dripSecs < 5, "update: a dripping feed is cut off at the deadline");
                 drip = false;
 
-                // S176-2: a local update.json with values no check writes is dropped, not thrown on.
+                // A local update.json with values no check writes is dropped, not thrown on.
                 var badU = fresh("badcache");
                 Directory.CreateDirectory(Path.Combine(tmp, "upd-badcache"));
                 File.WriteAllText(Path.Combine(tmp, "upd-badcache", "update.json"), "{\"checkedTicks\":9223372036854775807,\"triedTicks\":0,\"tag\":\"v0.1.0\",\"assets\":{}}");
@@ -589,7 +666,7 @@ namespace CoopLauncher
             "-- hand edited\r\nreturn { width = 800, height = 600, nested = { 1, 2, { a = \"}\" } }, " +
             "note = [[long ; } text]], fullscreen = true --[[ a comment, ] ]]\r\n}\r\n";
 
-        // ---- TASK-260's temp guard, the C# twin of tools/temp_guard.py ----
+        // ---- The temp guard, the C# twin of tools/temp_guard.py ----
         // build.ps1 -Test points TEMP and TMP at the repo's test temp folder (studio\test-reports\_tmp,
         // or .test-tmp in a copy without studio\, as tools/run_tests.py picks). Anything else and
         // nothing runs, so no test writes or deletes outside the repo. Links are resolved.
@@ -652,9 +729,9 @@ namespace CoopLauncher
         static int Main(string[] args)
         {
             Log.ToFile = false;
-            // TASK-671: the rig's world cache (tests/RigWorld.cs); nothing else runs.
+            // The rig's world cache (tests/RigWorld.cs); nothing else runs.
             if (args.Length > 0 && args[0] == RigWorldFlag) return RigWorldMain(args, (r, a) => RigSources(r, a, RigGames()), ThisRepo());
-            // TASK-671 (f): the SPEC's Home states on the launcher's own classes, no window (tests/RigShots.cs).
+            // The Home states on the launcher's own classes, no window (tests/RigShots.cs).
             if (args.Length > 0 && args[0] == RigShotsFlag) return RigShotsMain(args, ThisRepo(), TempRefusal(), RigShotsWindow, RigShotsEnd);
             string refused = TempRefusal();
             if (refused != null)
@@ -734,7 +811,7 @@ namespace CoopLauncher
             Check(again.Entries.Count == SettingsFile.Parse(Latin1.GetBytes(before)).Entries.Count, key + ": same number of entries");
         }
 
-        // TASK-323b: with the game's settings window gone, the launcher makes settings.lua.
+        // With the game's settings window gone, the launcher makes settings.lua.
         static void NewSettingsFileTests(string tmp)
         {
             var chosen = new Dictionary<string, object> { { "width", 1920.0 }, { "height", 1080.0 }, { "fullscreen", true }, { "fps", 60.0 }, { "locale", "de" },
@@ -865,7 +942,7 @@ namespace CoopLauncher
         }
 
 #if !FRIENDS
-        // TASK-379: a launcher.json from a FRIENDS build still loads in a build without them,
+        // A launcher.json from a FRIENDS build still loads in a build without them,
         // keeps its other settings, and loses the two friends keys on the next save.
         static void FriendsOffConfigTests(string tmp)
         {
@@ -882,8 +959,8 @@ namespace CoopLauncher
 #endif
 
 #if FRIENDS
-        // TASK-313 step 4b: a Steam side with made-up ids (not real accounts) and placeholder names.
-        // FakeSteam whose SetPresence throws (S313H-5).
+        // A Steam side with made-up ids (not real accounts) and placeholder names.
+        // FakeSteam whose SetPresence throws.
         sealed class ThrowingSet : ISteamSide
         {
             readonly FakeSteam _s;
@@ -937,7 +1014,7 @@ namespace CoopLauncher
             public bool Gone, Stopped;
             public Func<string, string> Answer;
             public List<string> Raw = new List<string>();
-            // Lines are "<seq> <command>" (S313H-4); Sent keeps the command, answers repeat the seq.
+            // Lines are "<seq> <command>"; Sent keeps the command, answers repeat the seq.
             public bool Send(string line)
             {
                 if (Gone) return false;
@@ -966,7 +1043,7 @@ namespace CoopLauncher
             public void Dispose() { }
         }
 
-        // WARDEN-201 round 3: two threads, with a time limit; both hang or fail on 11ec608a.
+        // Two threads, with a time limit, so a lock-order bug hangs or fails here.
         static void FriendsLockTests()
         {
             // Item 1: Play holds the launcher's lock and calls Started while a background check
@@ -998,7 +1075,7 @@ namespace CoopLauncher
             Check(stepper.Join(3000) && stepResult == "stopped", "slow helper: the Step gives up once the helper is taken away (" + stepResult + ")");
         }
 
-        // TASK-313 4c: the panel's view, toasts, tickets and handles.
+        // The panel's view, toasts, tickets and handles.
         static SteamFriend Fr(ulong id, string group, string name, Dictionary<string, string> p, uint app = 246420, int st = 1)
         {
             var r = RallyPresence.Parse(p ?? new Dictionary<string, string>());
@@ -1099,7 +1176,7 @@ namespace CoopLauncher
             Check(((object[])testView["rows"]).Cast<Dictionary<string, object>>().Select(r => (string)r["name"]).SequenceEqual(new[] { "Friend 1", "Friend 2", "Friend 3" }), "panel: test mode shows Friend 1, 2, 3");
             panel.TestNames = false;
 
-            // 4c review item 1: the list reorders (a new host sorts first, Friend Z left). The
+            // The list reorders (a new host sorts first, Friend Z left). The
             // card's old handle still opens the friend it showed, never whoever took that row.
             listLine = "friends " + ser.Serialize(new Dictionary<string, object>
             {
@@ -1196,7 +1273,7 @@ namespace CoopLauncher
             var noInit = new FakeSteam { InitOk = false };
             Check(SteamHelper.Serve(noInit, new StringReader("1 list\n"), new StringWriter()) == SteamHelper.ExitInitFailed && noInit.ShutDown == false, "steam helper: init failure ends it");
 
-            // S313H-5: a throwing Steam call answers "error" and the helper keeps serving.
+            // A throwing Steam call answers "error" and the helper keeps serving.
             var throwing = new FakeSteam();
             throwing.Ids.Add(1);
             var thOut = new StringWriter();
@@ -1242,7 +1319,7 @@ namespace CoopLauncher
             host.Step();
             Check(helpers.Count == made, "steam host: no more starts");
 
-            // S313H-4: a stray line and a late answer to an earlier command never stand in for
+            // A stray line and a late answer to an earlier command never stand in for
             // this command's answer.
             var stray = new FakeHelper();
             stray.Replies.Enqueue("0 ready");
@@ -1262,7 +1339,7 @@ namespace CoopLauncher
             Check(ss == "list 3" && strayHost.Last.MyTag == RallyTag.Of(s.Me) && stray.Raw.All(r => { string q, c; return SteamHelper.SplitSeq(r, out q, out c); }),
                 "S313H-4: every command is numbered and only its own numbered answer counts (" + ss + ")");
 
-            // Exports allow-list (S313-5) and the build id from pins.
+            // Exports allow-list and the build id from pins.
             Check(SteamApi.Exports.Length == 16 && SteamApi.Exports.All(e => e.StartsWith("SteamAPI_", StringComparison.Ordinal)) &&
                 !SteamApi.Exports.Any(e => e.Contains("Matchmaking") || e.Contains("Networking") || e.Contains("AcceptP2P") || e == "SteamAPI_ISteamFriends_GetPersonaName"),"steam: only the 16 allow-listed exports, no networking or lobby calls");
             var pinFiles = new Dictionary<string, byte[]> { { "mod/a.lua", Encoding.ASCII.GetBytes("a") }, { "mod/b.lua", Encoding.ASCII.GetBytes("b") }, { "stub/main.lua", Encoding.ASCII.GetBytes("m") }, { "stub/overlay.lua", Encoding.ASCII.GetBytes("o") } };
@@ -1327,7 +1404,7 @@ namespace CoopLauncher
             Check(!Directory.Exists(Path.Combine(root, "missing")), "replacefile: the save folder isn't created");
         }
 
-        // TASK-302: the Discord invite comes only from launcher.json and only in two forms.
+        // The Discord invite comes only from launcher.json and only in two forms.
         static void DiscordLinkTests(string tmp)
         {
             string cfgPath = Path.Combine(tmp, "discord", "launcher.json");
@@ -1352,7 +1429,7 @@ namespace CoopLauncher
             Check(why == "", "discord: anything else refused" + why);
         }
 
-        // The mod's options file (TASK-300c): rally-settings.txt in a fake save folder.
+        // The mod's options file: rally-settings.txt in a fake save folder.
         static void CoopOptionsTests(string tmp)
         {
             string save = Path.Combine(tmp, "coop-options", "kingdom_rush");
@@ -1382,7 +1459,7 @@ namespace CoopLauncher
             File.WriteAllBytes(file, Encoding.ASCII.GetBytes("show_ping = false\n" + new string('#', CoopOptions.MaxBytes)));
             Check(CoopOptions.ShowPingIn(save), "options: oversized file reads as defaults");
 
-            // TASK-710 (A8): classic_coop, read as the mod reads it; default false (One Kingdom Rebalanced)
+            // classic_coop, read as the mod reads it; default false (One Kingdom Rebalanced)
             Check(!CoopOptions.ClassicCoopIn(save) && !CoopOptions.ClassicCoopIn(null) && !CoopOptions.ClassicCoopIn(Path.Combine(tmp, "coop-options", "none")),
                 "options: rules default to One Kingdom Rebalanced (oversized file, no folder, no save folder)");
             File.WriteAllText(file, "show_ping = false\n");
@@ -1402,7 +1479,7 @@ namespace CoopLauncher
             CoopOptions.Set(save, CoopOptions.ClassicCoop, false);
             Check(File.ReadAllText(file) == "classic_coop = false\n" && !CoopOptions.ClassicCoopIn(save), "options: classic_coop = false written back");
 
-            // w24c: lock_cursor, default true (no folder, no file, no key, a bad value or a bad file).
+            // lock_cursor, default true (no folder, no file, no key, a bad value or a bad file).
             Check(CoopOptions.LockCursorIn(null) && CoopOptions.LockCursorIn(Path.Combine(tmp, "coop-options", "none")),
                 "options: cursor lock on with no save folder");
             Check(CoopOptions.LockCursorIn(save), "options: no lock_cursor key reads as on");
@@ -1435,7 +1512,7 @@ namespace CoopLauncher
             }
             finally { File.SetAttributes(file, FileAttributes.Normal); }
 
-            // WARDEN-141: a save folder that is a link is never written through.
+            // A save folder that is a link is never written through.
             string target = Path.Combine(tmp, "coop-options", "junction target");
             string linked = Path.Combine(tmp, "coop-options", "linked save");
             Directory.CreateDirectory(target);
@@ -1449,7 +1526,7 @@ namespace CoopLauncher
             else Check(false, "options: test junction made");
         }
 
-        // The page's title bar (TASK-283): only the known window ops, with no other argument.
+        // The page's title bar: only the known window ops, with no other argument.
         static void WindowFrameTests()
         {
             Func<object, WindowFrame.Op> op = v => WindowFrame.Parse(new Dictionary<string, object> { { "op", v } });
@@ -1487,7 +1564,7 @@ namespace CoopLauncher
             Check(l == 0 && t == 0 && r == 1918 && bt == 1080, "window: auto-hide bar at the right, right 2 px in");
         }
 
-        // TASK-294: a real FramelessForm (no caption) keeps its size through seven maximize and
+        // A real FramelessForm (no caption) keeps its size through seven maximize and
         // restore cycles by each route: WindowState (the page's button and double-click), the
         // system menu commands (Win+Up/Down, title-bar menus) and ShowWindow. The window is
         // fully transparent and has no taskbar button; it shows for well under a second.

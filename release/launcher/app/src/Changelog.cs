@@ -1,4 +1,4 @@
-// CHANGELOG.md for the Changelog tab (format: release/docs/updates.md section 6).
+// CHANGELOG.md for the Changelog tab.
 // The file is untrusted when it comes from a download, so the parser is strict: any
 // line it doesn't know fails the whole file, and the page then shows the bundled copy.
 // The page sets text only (no HTML, no Markdown, no links).

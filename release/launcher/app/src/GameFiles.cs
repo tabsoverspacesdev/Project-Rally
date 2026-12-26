@@ -1,5 +1,5 @@
 // KR1's save folder, the safe file writer for it, and the "a game this launcher started still
-// runs" watch. Used by the Friends panel's invite ticket (TASK-313 R4) and the Steam helper (R6).
+// runs" watch. Used by the Friends panel's invite ticket and the Steam helper.
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -57,7 +57,7 @@ namespace CoopLauncher
     {
         public const int StartGraceS = 180;
         // isRunning is never called under _lock: it takes the launcher's _sync, and Play holds
-        // _sync when it calls Started (WARDEN-201 round 3, item 1: one lock order).
+        // _sync when it calls Started (one lock order).
         readonly object _lock = new object();
         long _startedAt = -1;
         long _gen;          // bumped by Started: a check that began before it doesn't end the new start
@@ -83,7 +83,7 @@ namespace CoopLauncher
         }
 
         // Started and not yet ended: starting (not seen yet) or running. The Steam helper stays
-        // stopped for all of it (TASK-313 R6).
+        // stopped for all of it.
         public bool Active(long now, Func<bool> isRunning)
         {
             Running(now, isRunning);

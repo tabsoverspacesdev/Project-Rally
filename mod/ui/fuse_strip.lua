@@ -1,65 +1,21 @@
--- ui/fuse_strip.lua: the border strips at the map's edges and the fog's
--- cloud (TASK-387b, TASK-430, TASK-431; docs/design/fuse.md 3b "The border
--- pictures", "The fog").
+-- ui/fuse_strip.lua: border strips at the map's edges, the fog's cloud, and
+-- whole map frames for the world map, cut from each game's own atlases.
 --
--- A strip is a neighbour's own map art, read from the player's install: the
--- map frame of its fullhd screen_map atlas, the edge that faces the map the
--- player is on, by the full map height. Linirea's right edge comes from
--- KR1's own exe (S430-1), Frontiers' edges through xgame.read (its allowlist,
--- from_frontiers and size cap; S387b-2, S387b-3), Origins' left edge through
--- xgame.read_map_file (its map allowlist, the One Kingdom gate and size cap;
--- S430-2). The thread gets the bytes, never a name
--- to open again. Since the TASK-658 follow-up a page comes as a Love FileData
--- read by path (read_checked_filedata: Frontiers and Origins through
--- xgame.read_map_filedata), never as one Lua string; the atlas tables stay
--- strings (MAX_DATA_BYTES).
+-- A neighbour's art is read from the player's install (KR1 only from its own
+-- exe, Frontiers/Origins through xgame's allowlists and size caps), checked
+-- against pinned page hashes, then decoded and cut in a love thread so the map
+-- never stalls. Pages travel as FileData, never one Lua string: LuaJIT keeps
+-- strings in the low 2 GB. A failed edge is never shown (no stand-in art).
 --
--- The blend (TASK-431): the strip's BLEND_W px nearest the join fade from
--- clear to solid, so it lies over the last px of the player's map and the
--- two lands cross-fade with no hard cut. The fade's centre wanders up the
--- map (two slow sines, BLEND_WOBBLE px), so the soft line is never straight.
--- The mask is made here in code from no image; the same px unmasked come
--- back as a small `band` image that the edge fades in at the pan's end.
---
--- The fog's cloud: Linirea's own map cloud (frame `cloud`, alias
--- ma_cloud_0001) cut once from KR1's screen_map_animations atlas into the
--- mod's own image, so every map has it: Frontiers' atlas has the same cloud
--- and Origins' has none (fuse.md 3b, the cloud copy).
---
--- Atlas data modules are small and compiled here (setfenv only gives them no
--- globals; the trust is file identity, S290). The PNG's header must name an
--- image no larger than MAX_PNG_SIDE that holds the frame (S387b-1) before it
--- is decoded and cut in a love thread, the way image_db loads atlases
--- (lib/klove/image_db.lua:30, :144), so the map never stalls. The whole
--- worker runs in one pcall: every error goes back over the channel, none
--- reaches Love's threaderror. Only the cut images become textures, under no
--- image_db name. One of each per process, kept for later map visits.
---
--- M.request(campaign, side, map_h, width) starts a strip (side: the edge of
--- campaign's map, "left" or "right"; width in design px, STRIP_W by
--- default, at most the whole frame); M.poll(campaign, side) returns
--- {image, band, blend}, false while it is being made, or nil and why (one
--- error line, then that edge is never shown: no stand-in art).
--- M.request_cloud() / M.poll_cloud() the same for the cloud image.
--- M.request_whole(campaign) / M.poll_whole(campaign) the same for a whole map
--- frame with no fade (TASK-647, the world map: not one map pixel changes);
--- a short read is tried again WHOLE_TRIES times, WHOLE_RETRY_S apart
--- (TASK-657: a later read often works), then that map is not shown.
--- A strip's short read the same, STRIP_TRIES times (TASK-657). The retry is
--- a time checked at each poll, never a wait; it belongs to the map entry it
--- failed in, and leaving the map cancels it. One error line only when the
--- last try failed; "made on try n" once when a retry saved it.
--- Not gated on image_db.threads: the callers ask only while a map window
--- is up, the director builds one only once image_db:queue_load_done() saw
--- no thread left (director.lua:618, image_db.lua:112), and a campaign
--- switch drops the old window before its atlases load (fuse_proof.lua:13),
--- so at every read the list is already empty: a wait would never wait.
+-- M.request / M.poll: an edge strip; M.request_cloud / M.poll_cloud: the cloud;
+-- M.request_whole / M.poll_whole: a whole map frame with no fade. A short read
+-- is retried a few times at poll time, never with a wait.
 
 local M = {}
 
 local log = require("mod.logger").get("FUSE_STRIP")
 
-M.STRIP_W = 320             -- design px (fuse.md 3b)
+M.STRIP_W = 320             -- design px
 M.BLEND_W = 160             -- design px: the cross-fade over the player's map
 M.BLEND_WOBBLE = 24         -- px the fade's centre wanders, up the map
 M.MAX_ATLAS = 8192          -- px; a quad number outside this is refused
@@ -67,18 +23,16 @@ M.MAX_PNG_SIDE = 4096       -- px; the real atlases are 2048 x 2048
 M.MAX_PNG_BYTES = 5 * 1024 * 1024     -- the largest map atlas is 4,673,307
 M.MAX_DATA_BYTES = 2 * 1024 * 1024    -- as xgame.MAX_CHUNK_BYTES; largest 687,898
 M.WHOLE_TRIES = 3           -- reads of a whole map before it is given up
-M.STRIP_TRIES = 3           -- the same for an edge strip (TASK-657)
+M.STRIP_TRIES = 3           -- the same for an edge strip
 M.WHOLE_RETRY_S = 2         -- s between them
--- The only reasons tried again (TASK-657): xgame's short read and read
--- error, and the older text that named both.
+-- The only reasons tried again: xgame's short read and read error.
 M.RETRY_ON = { "read short", "read error", "read failed" }
 
 local PNG_SIG = "\137PNG\r\n\26\n"
 local KR1_IMAGES = "_assets/kr1-desktop/images/fullhd"   -- KR1's own tree
 
 -- source: whose files (kr1 its own tree, krf/kro the mounted exes).
--- sides: the edges of that map a neighbour faces (fuse.md 3b chain
--- Linirea | Frontiers | Origins).
+-- sides: the edges of that map a neighbour faces (Linirea | Frontiers | Origins).
 M.SPECS = {
   kr1 = { source = "kr1", dir = KR1_IMAGES, atlas = "screen_map.lua",
     frame = "map_background", sides = { right = true } },
@@ -92,12 +46,10 @@ M.CLOUD = { source = "kr1", dir = KR1_IMAGES, atlas = "screen_map_animations.lua
   frame = "cloud" }
 M.CLOUD_KEY = "cloud"
 
--- S647-1: the exact pages the strips may decode, from the 2026 exes of the
--- three games (fullhd tree): "game/page" = { bytes, SHA-256 }. A page that
--- is not here, or differs by a byte, is never decoded. After a game update
--- changes a page the strip fails closed (no edge, no fallback art) until
--- these pins are refreshed from the new exe (the designer's job, with the
--- release engineer; see the S647-1 note in TASK-668).
+-- The exact pages the strips may decode (fullhd tree):
+-- "game/page" = { bytes, SHA-256 }. A page not here, or differing by a byte,
+-- is never decoded; after a game update the strip fails closed until these
+-- pins are refreshed from the new exe.
 M.PINS = {
   -- kr1: screen_map pages (map_background) and the cloud's animation pages
   ["kr1/screen_map-1.png"] = { 3967300,
@@ -230,7 +182,7 @@ M.ramp = loadstring(M.RAMP_CODE .. "return ramp", "=fuse_strip_ramp")()
 -- fade: "left" / "right" (the strip's clear end) or "none" (the cloud).
 M.THREAD_CODE = M.RAMP_CODE .. M.SHA_CODE .. [[
 local out, file, sx, sy, w, h, fade, bw, wobble, pin_size, pin_sha = ...
--- S647-1: the page's exact size and SHA-256 before anything decodes it
+-- Verify the page's exact size and SHA-256 before decoding it.
 local pinned = pcall(function()
   assert(type(pin_size) == "number" and type(pin_sha) == "string")
   assert(file:getSize() == pin_size)
@@ -268,14 +220,9 @@ if not ok then pcall(out.push, out, { "ERROR", "decode or cut failed" }) end
 -- result channel name. It blocks on requests {id=, path=}; {stop=true} ends
 -- it. Each answer is {id=, ok=true, data=ImageData} or {id=, ok=false,
 -- err=text}. A bad request never ends the loop.
--- Low 2 GB (review of d89bb22d, items 1-2): this thread's Lua proxies of
--- the request's FileData and the decoded ImageData keep their C memory
--- (about 2 MB a tile) alive until this thread's own GC runs, which with its
--- tiny heap is in effect never: after every answer they are dropped and
--- collected here. A stop queued while a tile decodes means no answer: the
--- ImageData is dropped, not left in the channel for the whole level. One
--- pcall per request; an error answers that request and the loop goes on
--- (it ends after MAX_ERRORS errors in a row, never spinning).
+-- The thread's tiny heap would almost never GC, so the FileData/ImageData
+-- proxies (about 2 MB a tile of C memory) are dropped and collected after
+-- every answer. One pcall per request; MAX_ERRORS in a row ends the loop.
 M.THREAD_LOOP_CODE = [[
 local req_name, res_name = ...
 require("love.image")
@@ -293,8 +240,8 @@ local function job()
   local msg = req:demand()
   if type(msg) ~= "table" or msg.stop then return true end
   cur = msg.id
-  -- T659: a request with sha is checked here, off the main thread, before
-  -- anything decodes it: the file's exact size n and its SHA-256.
+  -- A request with sha is verified off the main thread before decoding:
+  -- exact byte size n and SHA-256.
   if type(msg.sha) == "string" then
     local fd, want, n = msg.path, msg.sha, msg.n
     local hok, same = pcall(function()
@@ -348,8 +295,7 @@ while true do
   end
 end
 ]]
--- T659: the SHA-256 chunk goes first (sha256_ptr); the literal above stays
--- whole so the tests that cut it out still find it.
+-- The SHA-256 chunk goes first; the literal above stays whole for the tests.
 M.THREAD_LOOP_CODE = M.SHA_CODE .. M.THREAD_LOOP_CODE
 
 M._jobs = {}   -- key -> { state = pending|ready|failed, result, why, ... }
@@ -393,8 +339,8 @@ local function fail(job, key, why)
 end
 
 -- Leaving the map cancels a waiting retry, and a short read that used up
--- its tries is forgotten: the next entry starts over with every try
--- (TASK-657). Any other failure stays for the process.
+-- its tries is forgotten: the next entry starts over with every try.
+-- Any other failure stays for the process.
 local function drop_stale(key)
   local job = M._jobs[key]
   if job and (job.state == "retry" or job.state == "failed" and retryable(job.why))
@@ -415,10 +361,8 @@ local function xgame()
 end
 
 -- KR1's checks before any read: name's size, or nil and a fixed reason.
--- S430-1: only the exe's own packed files, which resolve where main.lua
--- does (the loader guard's reference, mod/init.lua:83). The save folder,
--- an addon or a loose file in the game folder resolves elsewhere. An
--- exe whose main.lua resolves to the save folder is trusted for nothing.
+-- Only the exe's own packed files, which resolve where main.lua does; the
+-- save folder, an addon or a loose file resolves elsewhere and is refused.
 local function kr1_size(fs, name, max_bytes)
   local ok_e, exe = pcall(fs.getRealDirectory, "main.lua")
   local ok_s, save = pcall(fs.getSaveDirectory)
@@ -449,7 +393,7 @@ function M.read_checked(source, name, max_bytes)
     return data
   end
   if source == "kro" then
-    -- S430-2: the Origins map allowlist, the gate and the size cap.
+    -- the Origins map allowlist, the gate and the size cap
     local x = xgame()
     if not (x and type(x.read_map_file) == "function") then return nil, "no xgame" end
     local data, why = x.read_map_file("kro", name, max_bytes)
@@ -482,16 +426,10 @@ local function filedata_head(fd, size)
   return nil
 end
 
--- A picture page by path (TASK-658 follow-up): the game's LuaJIT keeps every
--- Lua string in the low 2 GB, where a page of megabytes read as one string
--- can find no room however small the Lua heap is; Love reads the file into
--- C memory instead. read_checked's sources and checks, before any read:
--- krf and kro through xgame.read_map_filedata (map allowlist, the gate, the
--- size cap), kr1 through kr1_size then love.filesystem.newFileData(name),
--- its size checked again on the FileData. Returns the FileData, its size
--- and its first HEAD_BYTES as a string (png_size it before decoding), or
--- nil and a fixed reason. The caller hands the FileData to its decode and
--- keeps nothing. No string read behind it on failure. Never throws.
+-- A picture page by path, read into C memory: LuaJIT keeps every Lua string
+-- in the low 2 GB, where a multi-MB string may find no room. Same sources and
+-- checks as read_checked. Returns the FileData, its size and its first
+-- HEAD_BYTES, or nil and a fixed reason. Never throws.
 function M.read_checked_filedata(source, name, max_bytes)
   if source == "krf" or source == "kro" then
     local x = xgame()
@@ -566,9 +504,9 @@ function M.read_frame(spec)
 end
 
 -- Source rect for a strip shown width design px wide (STRIP_W by default) on
--- a map map_h high, from the side edge of the frame. TASK-386 fix: the edge
--- asks for one screen width, so the pan can end on the neighbour's map
--- exactly as it appears after the swap.
+-- a map map_h high, from the side edge of the frame. The edge asks for one
+-- screen width, so the pan ends on the neighbour's map exactly as it appears
+-- after the swap.
 function M.crop_rect(q, side, map_h, width)
   local w = math.min(q[3], math.ceil((width or M.STRIP_W) * q[4] / map_h))
   local sx = side == "left" and q[1] or q[1] + q[3] - w
@@ -602,7 +540,7 @@ local function start_job(key, spec, cut, tries, try)
   if q[1] + q[3] > pw or q[2] + q[4] > ph then
     return fail(job, key, spec.frame .. " quad past the atlas image")
   end
-  -- S647-1: only a pinned page, of its exact size, goes to the thread
+  -- only a pinned page, of its exact size, goes to the thread
   local pin = M.PINS[spec.source .. "/" .. a_name]
   if type(pin) ~= "table" or pin[1] ~= size_or_why then
     return fail(job, key, "atlas image: atlas pin")
@@ -688,7 +626,7 @@ local function collect(key, job)
   job.result = { image = img, band = band, blend = job.blend }
   log.info("%s ready", key)
   if (job.try or 1) > 1 then
-    -- Once per job: the next rig run counts the saves (TASK-657).
+    -- once per job
     log.info("%s made on try %d", key, job.try)
   end
 end

@@ -19,18 +19,18 @@ local ffi = require("ffi")
 --------------------------------------------------------------------------------
 
 M.P2P_CHANNEL = 0  -- Channel for game messages
-M.UNRELIABLE_CHANNEL = 1  -- snapshot parts only, sent unreliable (TASK-253)
-M.UNRELIABLE_READ_MAX = 1200  -- the largest honest channel-1 packet: 1199 B + "\n" (S253-1)
+M.UNRELIABLE_CHANNEL = 1  -- snapshot parts only, sent unreliable
+M.UNRELIABLE_READ_MAX = 1200  -- the largest honest channel-1 packet: 1199 B + "\n"
 M.unreliable_oversize = 0     -- channel-1 packets over it: read off the queue, never decoded
 
--- Receive budget (TASK-321, audit N318-1 and N318-2). Per channel per frame.
--- Honest peak (TASK-272 vm run, client): about 70 packets a second on
+-- Receive budget, per channel per frame.
+-- Honest peak (measured on a client): about 70 packets a second on
 -- channel 0, about 1 KB/s of snapshot parts on channel 1, so about one or two
 -- packets a frame. Over a budget the rest stays in Steam's queue for the next
 -- frame. Strangers (no seat, not our host) don't spend the seated budget.
-M.READ_BUFFER_SIZE = 8192      -- the read buffer; a bigger packet is dropped (N318-2)
+M.READ_BUFFER_SIZE = 8192      -- the read buffer; a bigger packet is dropped
 M.RECV_READS_MAX = 512         -- ReadP2PPacket calls, any sender
--- M-3 (TASK-326): channel 0 at 16 packets / 32 KB, about 10 times the honest
+-- Channel 0 at 16 packets / 32 KB, about 10 times the honest
 -- peak. A joiner has one known sender (its host); with MAX_PLAYERS = 6 the
 -- host shares this budget among up to 5 seated joiners (about 6 honest
 -- packets a frame), and over it is a delay, not a drop. A per-sender read
@@ -38,20 +38,20 @@ M.RECV_READS_MAX = 512         -- ReadP2PPacket calls, any sender
 M.RECV_PACKETS_MAX = {[0] = 16, [1] = 32}             -- handed up from known senders
 M.RECV_BYTES_MAX = {[0] = 32 * 1024, [1] = 32 * 1024}
 M.STRANGER_READ_MAX = 2048     -- a stranger's packet handed up only this small (a hello)
-M.STRANGER_PER_SENDER = 1      -- per stranger a frame, channel 0 only (S321-1)
+M.STRANGER_PER_SENDER = 1      -- per stranger a frame, channel 0 only
 M.STRANGER_PACKETS_MAX = 8     -- all strangers together a frame
-M.DRAIN_BUFFER_MAX = 1024 * 1024  -- v1's reliable limit: a bigger packet is read off whole (S321-4)
+M.DRAIN_BUFFER_MAX = 1024 * 1024  -- v1's reliable limit: a bigger packet is read off whole
 -- Counters, never reset (transport logs the change)
 M.recv_oversize = 0            -- packets over READ_BUFFER_SIZE: read off, never copied
 M.recv_stranger_dropped = 0    -- strangers' packets read off, never copied
 M.recv_stranger_repeat = 0     -- strangers' packets over STRANGER_PER_SENDER only, never copied
 M.recv_capped = 0              -- frames a channel stopped at a budget
 M.recv_blocked = 0             -- reads from a blocked sender: read off, never copied
--- TASK-321c: what the last oversize packet was, for transport's info line:
+-- What the last oversize packet was, for transport's info line:
 -- "<bytes>B ch<n> <seated|stranger> <action>/<cmd_type>". A name is shown only
 -- if it is in OVERSIZE_NAMES (the mod's real actions and cmd_types), else "?"
--- (S162-1: no peer text, so no Steam ID, reaches the line). Bytes over
--- OVERSIZE_BYTES_SHOWN show as that number and "+" (no 9+ digit run, S309-3).
+-- (no peer text, so no Steam ID, reaches the line). Bytes over
+-- OVERSIZE_BYTES_SHOWN show as that number and "+" (no 9+ digit run).
 -- Its first and last OVERSIZE_PEEK bytes are looked at (an encoder may put
 -- action after a long field).
 M.OVERSIZE_PEEK = 512
@@ -75,7 +75,7 @@ for _, n in ipairs({
 }) do M.OVERSIZE_NAMES[n] = true end
 M.recv_oversize_last = nil
 
--- S321-3 (TASK-326): a stranger that sends more than STRANGER_FLOOD_PER_S
+-- A stranger that sends more than STRANGER_FLOOD_PER_S
 -- packets in one second (an honest join sends a few) has its session closed,
 -- so Steam drops its queue, and is blocked: its later reads are counted only,
 -- and transport refuses its session requests and hellos until the next
@@ -136,7 +136,7 @@ local function log_error(fmt, ...)
   if log_obj then log_obj.error(fmt, ...) end
 end
 
--- A Steam ID for an info or error line: its last 4 digits (TASK-188 S188-8).
+-- A Steam ID for an info or error line: its last 4 digits.
 local short_sid = require("mod.util").short_sid
 
 -- Per-packet and per-frame lines. Debug level only: info lines also go into
@@ -287,7 +287,7 @@ function M.init()
 end
 
 -- Steam ID string -> uint64 without losing precision: the shared arithmetic
--- parser (TASK-051; no loadstring).
+-- parser (no loadstring).
 local parse_uint64 = require("mod.net.steam_id").parse_text
 
 function M.send_to_user(steam_id_str, data, send_type, channel)
@@ -347,7 +347,7 @@ local function flood_clock()
   return os.clock()
 end
 
--- S321-3: one read from a stranger (not known, not blocked). Over
+-- One read from a stranger (not known, not blocked). Over
 -- STRANGER_FLOOD_PER_S in the window it is closed and blocked; true then.
 local function note_stranger_read(sid, now)
   if M._flood_at == nil or now - M._flood_at >= 1 or now < M._flood_at then
@@ -382,13 +382,13 @@ function M.reset_blocked()
   M._flood_at, M._flood_by, M._flood_sids = nil, {}, 0
 end
 
--- TASK-321c: the action and cmd_type of an oversize packet that was read
+-- The action and cmd_type of an oversize packet that was read
 -- whole into buf (n bytes there), as M.recv_oversize_last. Only the
 -- packet's edges are copied, never more than 2 x OVERSIZE_PEEK bytes.
 local function name_in(text, key)
   local v = text:match('"' .. key .. '":"([%a_][%w_]*)"')
   if v and #v <= M.OVERSIZE_NAME_MAX and M.OVERSIZE_NAMES[v] then return v end
-  return nil   -- S162-1: a name not on the list is never shown
+  return nil   -- a name not on the list is never shown
 end
 local function note_oversize(buf, n, bytes, channel, known)
   local action, cmd_type = nil, nil
@@ -420,7 +420,7 @@ function M.receive_messages(channel, is_known)
   local max_packets = M.RECV_PACKETS_MAX[channel] or M.RECV_PACKETS_MAX[0]
   local max_bytes = M.RECV_BYTES_MAX[channel] or M.RECV_BYTES_MAX[0]
   local reads, known_n, known_bytes, stranger_n = 0, 0, 0, 0
-  local stranger_by = {}   -- sid -> packets copied this pass (S321-1)
+  local stranger_by = {}   -- sid -> packets copied this pass
   local now = flood_clock()
 
   -- Debug: track polling
@@ -431,7 +431,7 @@ function M.receive_messages(channel, is_known)
       M._poll_count, tostring(avail), tostring(M.steam_lib ~= nil), tostring(M.steam_networking ~= nil))
   end
 
-  -- Read the available packets, within the budget (TASK-321). The checks run
+  -- Read the available packets, within the budget. The checks run
   -- before each read: a packet left unread stays in Steam's queue.
   while M.steam_lib.SteamAPI_ISteamNetworking_IsP2PPacketAvailable(M.steam_networking, msg_size, channel) do
     local next_size = tonumber(msg_size[0]) or 0
@@ -442,10 +442,10 @@ function M.receive_messages(channel, is_known)
     end
     reads = reads + 1
     local actual_size = ffi.new("uint32[1]")
-    -- S321-4: a packet over the buffer is read whole into a drain buffer
+    -- A packet over the buffer is read whole into a drain buffer
     -- (kept, grown to the largest seen, at most DRAIN_BUFFER_MAX), so it
     -- always comes off the queue; it is never copied out of it.
-    -- S321-7: allocated once, at DRAIN_BUFFER_MAX, the first time it is needed.
+    -- Allocated once, at DRAIN_BUFFER_MAX, the first time it is needed.
     local read_buf, read_cap = buffer, buf_size
     if next_size > buf_size then
       read_cap = math.min(next_size, M.DRAIN_BUFFER_MAX)
@@ -457,14 +457,14 @@ function M.receive_messages(channel, is_known)
 
     local read = M.steam_lib.SteamAPI_ISteamNetworking_ReadP2PPacket(
       M.steam_networking, read_buf, read_cap, actual_size, remote_id, channel)
-    -- N318-2: Steam may report a bigger packet's full size; never copy past
+    -- Steam may report a bigger packet's full size; never copy past
     -- the buffer, and drop a packet that didn't fit.
     local size = read and tonumber(actual_size[0]) or 0
     local sender_id_str = read and tostring(remote_id[0]):gsub("ULL", ""):gsub("LL", "")
     local known = read and (is_known == nil or is_known(sender_id_str))
     if read and not known and (M.blocked[sender_id_str]
         or note_stranger_read(sender_id_str, now)) then
-      M.recv_blocked = M.recv_blocked + 1                  -- S321-3: counted only
+      M.recv_blocked = M.recv_blocked + 1                  -- counted only
     elseif read and (size > buf_size or next_size > buf_size) then
       M.recv_oversize = M.recv_oversize + 1                -- counted, not logged
       -- only a packet read whole is looked at (read_cap holds all of it)
@@ -472,13 +472,13 @@ function M.receive_messages(channel, is_known)
       pcall(note_oversize, read_buf, whole and size or 0, math.max(size, next_size), channel,
         known)
     elseif read and channel == M.UNRELIABLE_CHANNEL and size > M.UNRELIABLE_READ_MAX then
-      M.unreliable_oversize = M.unreliable_oversize + 1   -- counted, not logged (S253-1)
+      M.unreliable_oversize = M.unreliable_oversize + 1   -- counted, not logged
     elseif read and not known and (channel ~= M.P2P_CHANNEL or size > M.STRANGER_READ_MAX
         or stranger_n >= M.STRANGER_PACKETS_MAX) then
-      M.recv_stranger_dropped = M.recv_stranger_dropped + 1   -- N318-1: never copied
+      M.recv_stranger_dropped = M.recv_stranger_dropped + 1   -- never copied
     elseif read and not known and (stranger_by[sender_id_str] or 0) >= M.STRANGER_PER_SENDER then
       -- an honest join can do this (a retried hello, the ack behind its
-      -- hello): its own counter, debug only (WARDEN-189 round 2)
+      -- hello): its own counter, debug only
       M.recv_stranger_repeat = M.recv_stranger_repeat + 1
     elseif read then
       local sender_id = remote_id[0]

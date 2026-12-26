@@ -1,31 +1,23 @@
--- KR1 heroes abroad, part A (TASK-446 W2): Gerald, Alleria, Bolin, Magnus,
--- Ignus, Malik and Denas as content sets for the KR1-source loader instance
--- (xgame_loader M.KR1: TAG "kr1__", GAME "kr1", ASSETS kr1x/, HOSTS kr2 and
--- kr3). Same set shape as xgame_heroes.lua M.SETS (check_spec fields), plus
--- the optional fields below that only tower ports read today; W0 (software
--- engineer) teaches the set path to read them. check_spec ignores fields it
--- doesn't know, so these sets stay valid either way.
---
--- Facts: 2021 decompile, decompiled/kr1/kr1/game_templates.lua (GT),
--- kr1/game_scripts.lua (GS-scr), kr1/data/game_animations.lua (GA),
--- _assets/kr1-desktop/images/fullhd/*.lua (atlas frames), sounds/sounds.lua,
--- sounds/extra.lua (group aliases hero_X -> HeroY, :204-227),
--- kr1-desktop/data/map_data.lua hero_data (:328-420), strings/en.lua.
+-- KR1 heroes abroad, part A: Gerald, Alleria, Bolin, Magnus, Ignus, Malik and
+-- Denas as content sets for the KR1-source loader instance (TAG "kr1__",
+-- GAME "kr1", ASSETS kr1x/, HOSTS kr2 and kr3). Same set shape as
+-- xgame_heroes.lua M.SETS, plus the optional fields below. check_spec ignores
+-- fields it doesn't know, so these sets stay valid either way.
 --
 -- Atlas refs are HOST frames (KRF/KRO), as the KR1 tower ports use:
 -- archer_tower_0001 (KRF go_towers), ref_kro archer_towers_0001,
 -- info_portraits_towers_0001 (gui_portraits in both).
 --
--- Set fields beyond xgame_heroes' (gaps for W0; check_spec reads live_names):
+-- Set fields beyond xgame_heroes':
 --   frame_tags      still sprite frames of a tag = true atlas: the set's
 --                   templates and particle systems name kr1__ .. frame
 --   live_names      {[KR1 name] = kr1__ .. name}: templates that go in under
---                   that name where the host has its own (read since w14)
+--                   that name where the host has its own
 --   script_tags     scripts.<key> tables the live_names templates use
 --   file_tags       atlas files registered under kr1__ .. file (the host
 --                   has an atlas of that file name)
 --   host_sounds     KR1-named generic ids the templates play: the host's
---                   def plays where it has one (port field of TASK-641)
+--                   def plays where it has one
 --   unused_deps     template names a copied template names, never made
 --   gs_defaults     GS fields KR1 scripts read that KRF/KRO GS lack;
 --                   M.private_gs serves them to the set's private pass
@@ -36,13 +28,13 @@ local M = {}
 M.TAG = "kr1__"
 M.HOSTS = {kr2 = true, kr3 = true}
 
--- KR1 kr1/game_settings.lua:9-13 {1.2, 1, 1} (easy, normal, hard). KRF and
+-- KR1 game_settings {1.2, 1, 1} (easy, normal, hard). KRF and
 -- KRO have a 4th difficulty (impossible); any index without a value reads 1.
 local HP_FACTOR = setmetatable({1.2, 1, 1, 1}, {__index = function() return 1 end})
 M.GS_DEFAULTS = {difficulty_soldier_hp_max_factor = HP_FACTOR}
 
 -- The GS a set's private pass sees: the running game's GS first, then
--- M.GS_DEFAULTS. soldier_alleria_wildcat.level_up (GS-scr:1117) reads
+-- M.GS_DEFAULTS. soldier_alleria_wildcat.level_up reads
 -- GS.difficulty_soldier_hp_max_factor[store.level_difficulty]; KRF/KRO GS
 -- have no such field (nil index error there without this).
 function M.private_gs(running_gs)
@@ -59,10 +51,9 @@ local GUI_REF = "info_portraits_towers_0001"
 local MAP_REF = "mapButtons_portrait_hero_0001"
 
 M.SETS = {
-  -- Gerald (GT:2470-2625, mod_gerald_courage GT:9914). Body frames
-  -- hero_barracks_0001-0140 (97) load untagged by a digit stem (a
-  -- "hero_barracks_" stem would also take the buff frames); hero_barracks_buff (26 frames,
-  -- the courage mod's, GA:314) clash with the KRF priest: tagged.
+  -- Gerald. Body frames hero_barracks_0001-0140 load untagged by a digit stem
+  -- (a "hero_barracks_" stem would also take the buff frames); the courage
+  -- mod's hero_barracks_buff frames clash with the KRF priest: tagged.
   {
     name = "kr1_gerald",
     game = "kr1",
@@ -88,17 +79,14 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = MAP_REF, tag = true,
       stems = {"mapButtons_portrait_hero_0001"}},
   },
-  -- Alleria (GT:2626-2814; wildcat GT:2342, arrows GT:8413-8425, particles
-  -- GT:156). KRO L05 has a stage hero_alleria (4 templates, 2 script keys,
-  -- atlas go_hero_alleria; cross-game-heroes.md section 3): everything of
-  -- hers goes in tagged in every host, so both run side by side. The save
-  -- key stays hero_alleria (ROSTER id). Her arrow frames are in KR1
-  -- go_towers (hero_archer_arrow, hero_archer_arrow_particle; still).
+  -- Alleria. Origins has a stage hero_alleria (templates, script keys and
+  -- atlas go_hero_alleria), so everything of hers goes in tagged in every
+  -- host and both run side by side; in Origins the four clashing templates
+  -- go in under kr1__ names (live_names). The save key stays hero_alleria.
+  -- Her arrow frames are still sprites in KR1 go_towers.
   -- Wildcat level_up reads a KR1-only GS field: gs_defaults.
-  -- w14 (live R4_V2 "template collides: hero_alleria"): the loader reads
-  -- live_names; in Origins (its own of each) the four go in as kr1__ names.
-  -- sprite_tags: KRO has anim keys hero_alleria_attack/_death/_idle/
-  -- _respawn/_shoot; hers go in as kr1__hero_alleria_* in every host.
+  -- sprite_tags: Origins has anim keys hero_alleria_*; hers go in as
+  -- kr1__hero_alleria_* in every host.
   {
     name = "kr1_alleria",
     game = "kr1",
@@ -138,9 +126,8 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = MAP_REF, tag = true,
       stems = {"mapButtons_portrait_hero_0003"}},
   },
-  -- Bolin (GT:2815-3031; shotgun GT:8897, tar/mine bombs GT:8698-8736, tar
-  -- aura GT:9177, slow GT:10004, mine decal GT:9050). His mine shell frame
-  -- hero_artillery_mine_proy is in KR1 go_towers; the rest in his atlas.
+  -- Bolin. His mine shell frame hero_artillery_mine_proy is in KR1
+  -- go_towers; the rest in his atlas.
   {
     name = "kr1_bolin",
     game = "kr1",
@@ -167,14 +154,12 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = MAP_REF, tag = true,
       stems = {"mapButtons_portrait_hero_0004"}},
   },
-  -- Magnus (GT:3032-3248; bolts GT:8534-8549, hit fx GT:411, illusion
-  -- GT:2382, rain GT:492-534). His hero_mage* frames are the KRF wizard's
-  -- names: tagged, as Nivus's are in KR1. The illusion's death draws KR1
-  -- go_towers states_small 59-72 (GA:5770), which KRO lacks: tagged too.
-  -- w28b-01: the KR1 arcane wizard and sorcerer ports load some of them
-  -- tagged too (same file, same art): tag_shared, so the first one in keeps
-  -- the name ("frame collides: kr1__states_small_0063" in KRF and KRO).
-  -- decal_magnus_arcane_rain is named (GT:503) but defined nowhere.
+  -- Magnus. His hero_mage* frames are the KRF wizard's names: tagged, as
+  -- Nivus's are in KR1. The illusion's death draws KR1 go_towers
+  -- states_small 59-72, which Origins lacks: tagged too. The KR1 arcane
+  -- wizard and sorcerer ports load some of them tagged (same file, same
+  -- art): tag_shared, so the first one in keeps the name.
+  -- decal_magnus_arcane_rain is named but defined nowhere.
   {
     name = "kr1_magnus",
     game = "kr1",
@@ -204,14 +189,12 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = MAP_REF, tag = true,
       stems = {"mapButtons_portrait_hero_0005"}},
   },
-  -- Ignus (GT:3249-3427; particles GT:274-327, burn fx GT:413, flaming
-  -- decal GT:611, auras GT:9237-9264). fx_ignus_burn draws fx_burn_small /
-  -- fx_burn_big (GA:6018-6027) from KR1 go_towers burn_small / burn_big,
-  -- 30 frames the hosts lack: the keys go in tagged (sprite_tags), their
-  -- frames tagged (anim_tags). His smoke (ps_hero_ignus_smoke, GA:6033)
-  -- draws KR1 go_towers fireball_particle 1-2: tagged, as a host's
+  -- Ignus. fx_ignus_burn draws fx_burn_small / fx_burn_big from KR1
+  -- go_towers burn_small / burn_big, frames the hosts lack: the keys go in
+  -- tagged (sprite_tags), their frames tagged (anim_tags). His smoke draws
+  -- KR1 go_towers fireball_particle 1-2: tagged, as a host's
   -- fireball_particle frames may be other art. His melee hit sound is Malik's
-  -- (shared), tagged as Malik's set tags it (w28b-01).
+  -- (shared), tagged as Malik's set tags it.
   {
     name = "kr1_ignus",
     game = "kr1",
@@ -241,18 +224,15 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = MAP_REF, tag = true,
       stems = {"mapButtons_portrait_hero_0006"}},
   },
-  -- Malik (GT:3428-3604; ring/earthquake decals GT:471-478, fissure aura
-  -- GT:9134, stun GT:9932). The fissure stuns through mod_malik_stun
-  -- (F_MOD | F_STUN, insert checks modifier.vis_flags): guard class stop,
-  -- so the host's F_STUN bit is ORed in abroad (KRO bandersnatch bans it).
-  -- W15l-03: the earthquake's hero_reinforce_rocks_0001-0017 (GA:5251) are
-  -- also in Frontiers' go_hero_crab and go_stage14 ("frame collides"):
-  -- tagged (anim_tags). Body hero_reinforce_0001-0139 and the ring (no
-  -- host has them) stay untagged.
-  -- w28b-01: Origins' sounds.lua defines all seven HeroReinforcement* ids
-  -- (other ogg bytes; "sound collides: HeroReinforcementDeath"): they go in
-  -- tagged in every host (sound_tags), so KR1's files play and Origins'
-  -- own defs stay as they are. Ignus's set tags the one it shares.
+  -- Malik. The fissure stuns through mod_malik_stun (F_MOD | F_STUN, insert
+  -- checks modifier.vis_flags): guard class stop, so the host's F_STUN bit
+  -- is ORed in abroad (some Origins enemies ban it).
+  -- The earthquake's hero_reinforce_rocks_* frames are also in Frontiers'
+  -- go_hero_crab and go_stage14: tagged (anim_tags). Body and ring frames
+  -- (no host has them) stay untagged.
+  -- Origins defines all seven HeroReinforcement* sound ids with other files:
+  -- they go in tagged in every host, so KR1's files play and Origins' own
+  -- defs stay as they are. Ignus's set tags the one it shares.
   {
     name = "kr1_malik",
     game = "kr1",
@@ -284,11 +264,9 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = MAP_REF, tag = true,
       stems = {"mapButtons_portrait_hero_0002"}},
   },
-  -- Denas (GT:3605-3823; projectiles GT:8550-8580, catapult GT:542/8737,
-  -- buff circle GT:574, buff aura GT:9205, tower mod GT:10007, cursing
-  -- GT:535). Every frame is in his atlas (hero_king_*). His insert and
-  -- respawn sound is Ignus's HeroRainOfFireTauntIntro (GT:3764-3765).
-  -- mod_denas_tower buffs any tower with tower.can_be_mod (GS-scr:2024):
+  -- Denas. Every frame is in his atlas (hero_king_*). His insert and
+  -- respawn sound is Ignus's HeroRainOfFireTauntIntro.
+  -- mod_denas_tower buffs any tower with tower.can_be_mod:
   -- KRF/KRO towers too (range x1.2, cooldown x0.8).
   {
     name = "kr1_denas",

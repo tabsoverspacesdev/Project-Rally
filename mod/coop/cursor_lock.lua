@@ -1,24 +1,12 @@
--- coop/cursor_lock.lua - "Lock cursor to window" (W24C-02; the launcher
--- side is W24C-01, the lock_cursor key of its CoopOptions file).
+-- coop/cursor_lock.lua - "Lock cursor to window".
 --
--- Setting: lock_cursor in KR1's rally-settings.txt (%APPDATA%\kingdom_rush\),
--- the same data rules as classic_rules.parse: ASCII, at most 1024 bytes,
--- "<key> = true|false" lines, last valid line wins, never run. Default ON: a
--- missing or unreadable file, a bad byte, an oversized file or no valid
--- lock_cursor line all mean ON. Read once, by absolute path, so KRF and KRO
--- read KR1's file too. "--mp-cursor-lock=0|1" (or "--mp-cursor-lock 0|1")
--- overrides the file for testing (src=arg).
+-- Setting: lock_cursor in KR1's rally-settings.txt, default ON (a missing or
+-- invalid file means ON). "--mp-cursor-lock=0|1" overrides it for testing.
+-- Autotest launches are always OFF so rig runs never fight the desktop cursor.
 --
--- Autotest: any autotest launch (init.lua's runner or a requested config,
--- or an autotest flag in arg) is OFF, src=autotest, and never calls
--- setGrabbed, so rig runs never fight the desktop cursor. The arg override
--- does not turn it back on.
---
--- When ON: grabbed while the window has focus, released on focus loss
--- (Alt+Tab, taskbar click), grabbed again on focus regain. Every frame checks
--- focus against the real grab state (love.mouse.isGrabbed), so a window the
--- game or a seamless game switch rebuilt is grabbed again; setGrabbed is
--- called only when the two differ. When OFF it is never called.
+-- When ON the cursor is grabbed while the window has focus. Every frame
+-- compares focus with the real grab state, so a window rebuilt by a seamless
+-- game switch is grabbed again.
 local M = {}
 
 local function logger()
@@ -41,7 +29,7 @@ M.ARG = "--mp-cursor-lock"
 M.AUTOTEST_ARGS = { "--mp-autotest", "--mp-role", "--mp-plan", "--mp-session-plans",
   "--mp-session-seq", "--mp-save-stress", "--mp-world-shots", "--mp-ui-shots" }
 local SETTINGS_LINE = "^[ \t]*([a-z_]+)[ \t]*=[ \t]*(%a+)[ \t]*\r?$"
--- As classic_rules: a control byte (but tab, LF, CR), DEL or non-ASCII byte
+-- A control byte (but tab, LF, CR), DEL or non-ASCII byte
 -- anywhere means no options. %z is NUL in Lua 5.1 patterns.
 local BAD_BYTE = "[%z\1-\8\11\12\14-\31\127-\255]"
 
@@ -65,20 +53,38 @@ function M.parse(s)
   return on, found
 end
 
--- KR1's rally-settings.txt, at most MAX_BYTES + 1 bytes, or nil. Never throws.
+-- The running game's save folder (hop.GAMES[KR_GAME].folder), or nil.
+function M.game_folder()
+  local g = rawget(_G, "KR_GAME")
+  local ok, hop = pcall(require, "mod.coop.hop")
+  local row = ok and type(hop) == "table" and type(hop.GAMES) == "table"
+    and type(g) == "string" and rawget(hop.GAMES, g) or nil
+  local folder = type(row) == "table" and row.folder or nil
+  return type(folder) == "string" and folder:match("^[%w_]+$") and folder or nil
+end
+
+-- rally-settings.txt in the running game's save folder, else KR1's (the
+-- launcher's first home for it), at most MAX_BYTES + 1 bytes, or nil.
+-- Never throws.
 local function read_file()
   local lf = type(love) == "table" and love.filesystem or nil
   if type(lf) ~= "table" or type(lf.getAppdataDirectory) ~= "function" then return nil end
   local ok, appdata = pcall(lf.getAppdataDirectory)
   if not ok or type(appdata) ~= "string" or appdata == "" then return nil end
-  local okr, text = pcall(function()
-    local f = io.open(appdata .. "/" .. M.KR1_FOLDER .. "/" .. M.SETTINGS_FILE, "rb")
-    if not f then return nil end
-    local s = f:read(M.MAX_BYTES + 1)
-    f:close()
-    return s
-  end)
-  return okr and type(text) == "string" and text or nil
+  local function read_in(folder)
+    local okr, text = pcall(function()
+      local f = io.open(appdata .. "/" .. folder .. "/" .. M.SETTINGS_FILE, "rb")
+      if not f then return nil end
+      local s = f:read(M.MAX_BYTES + 1)
+      f:close()
+      return s
+    end)
+    return okr and type(text) == "string" and text or nil
+  end
+  local own = M.game_folder()
+  local text = own and own ~= M.KR1_FOLDER and read_in(own) or nil
+  if text == nil then text = read_in(M.KR1_FOLDER) end
+  return text
 end
 
 -- "--mp-cursor-lock=0|1" or "--mp-cursor-lock" "0|1": true, false or nil.
@@ -183,10 +189,8 @@ local function wrap_love()
   end
 end
 
--- Once: decide, log the line, and (when ON) wrap love.update / love.focus
--- when the game's love.load sets its save folder (main.lua has defined both
--- by then; mod start runs before). opts.autotest: an autotest launch.
--- Never throws.
+-- Once: decide, log, and (when ON) wrap love.update / love.focus when
+-- love.load sets the save folder; mod start runs before main.lua defines them.
 function M.boot(opts)
   if M._booted then return M.enabled end
   M._booted = true

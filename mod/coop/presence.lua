@@ -1,24 +1,12 @@
--- mod/coop/presence.lua — the game's side of the R3 rich presence calls
--- (TASK-319 step 3; docs/design/steam-friends-invites.md R3)
+-- mod/coop/presence.lua - the game's side of Steam rich presence.
 --
--- step() runs once a frame (the love.update wrap in mod/coop/invite.lua):
---   start  on the first frame the game's Steam service is up
---          (platform_services_steam.inited, all-desktop
---          platform_services_steam.lua) and ISteamFriends answers
---          (steam_lobby.friends_api), transport.publish_presence() once, so
---          friends see rally=menu before any host or join.
---   level  on entering a level (director active_item "game", its store's
---          level_idx and level_difficulty, all/director.lua) and on leaving
---          it, transport.set_presence_level(level, difficulty), or with no
---          arguments to clear it. Called only when the pair changes.
---   quit   R3 "cleared on exit": ClearRichPresence through
---          steam_lobby.friends_api while Steam is still up, once, from
---          director:quit (wrapped here; it shuts Steam down before
---          love.event.quit, all/director.lua:160-163) and from love.quit
---          (the window's close button, where Steam is still up).
--- Every call is in a pcall and does nothing while Steam isn't up or the
--- transport lacks the function. The keys and their values are transport's
--- (step 2); nothing here logs an id, a tag or a name.
+-- step() runs once a frame:
+--   start  publishes presence once Steam is up, so friends see the menu
+--          state before any host or join.
+--   level  sets or clears the level presence when the level changes.
+--   quit   clears presence from director:quit, which shuts Steam down
+--          before love.event.quit, and from love.quit (the close button).
+-- Nothing here logs an id, a tag or a name.
 
 local M = {}
 
@@ -102,8 +90,7 @@ local function wrap_director_quit()
   end
 end
 
--- love.quit, once (invite.lua's frame hook calls this when it installs).
--- Its result is kept: true still stops the quit.
+-- love.quit, once. Its result is kept: true still stops the quit.
 function M.install_quit()
   if love._mp_presence_original_quit ~= nil then return end
   local original = love.quit

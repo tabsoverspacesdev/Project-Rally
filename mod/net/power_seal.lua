@@ -1,4 +1,4 @@
--- mod/net/power_seal.lua: a boss's power seal hits every player (TASK-299).
+-- A boss's power seal hits every player.
 --
 -- The game (all-desktop/game_gui.lua:1588-1613, block_random_power): the KRO
 -- drow queen and eb_spider emit "block-random-power"; the GUI picks one
@@ -6,7 +6,7 @@
 -- (table.random) and webs it with a PowerButtonBlock for `duration` seconds.
 -- The pick is in the GUI, not the store, so on its own it webs the host's
 -- buttons only and player 2 can still fire a sealed power.
--- Co-op (the owner's option A): the host rolls one slot as in solo and that
+-- Co-op: the host rolls one slot as in solo and that
 -- slot is sealed for every player (powers 1/2 are shared; slot 3 is each
 -- player's own hero ultimate, so every ultimate is sealed).
 --   Host: block_random_power is wrapped; the game's own pick runs (same
@@ -19,14 +19,14 @@
 --     store.ts - ts0 <= d, the web's own clock and test (PowerButtonBlock:
 --     update, GG:2525-2531, store.ts grows by each frame's dt). Ticks would
 --     be a second clock: the game runs at most one tick a frame, so under
---     60 fps a tick end outlasts the web (WARDEN-158 item 2). The client's
+--     60 fps a tick end outlasts the web. The client's
 --     web starts after the host's cast, so it ends after the host's refusal.
 --     lockstep.host_drops_client_cmd asks refusal(): the host drops any
 --     use_power_<slot> request, its own or a client's, while it lasts.
 --     A restart (game:restart keeps the store, sends tick and ts back to 0)
 --     clears the seals (combat_events' restart branch calls reset), and a
 --     tick before k or a ts before ts0 is never sealed.
---   One block per button (S299-1): a seal on a button still webbed extends
+--   One block per button: a seal on a button still webbed extends
 --     that block's duration, it adds no second one.
 -- Traps: PowerButton:set_mode (GG:2081) calls enable() for every mode, so a
 -- cooldown end or the mod's own set_mode lifts the web early; a sealed
@@ -49,7 +49,7 @@ M.STYLES = {drow_queen = true, eb_spider = true}   -- KRO power_button_block_sty
 M.ELIGIBLE = {default = true, unlocked = true, ready = true}   -- GG:1594-1598
 M.DISABLED_MODES = {cooldown = true, locked = true}   -- set_mode disables these (GG:2093-2097)
 M.LOG_MAX = 20            -- seal info lines per level, then debug
-M.REFUSE_LOG_MAX = 10     -- refusal info lines per level, then debug (S299-2)
+M.REFUSE_LOG_MAX = 10     -- refusal info lines per level, then debug
 
 M._seals = {}             -- slot -> {k = host tick, ts0 = store.ts at the web, d = s}
 M._held = {}              -- client: events before their tick, host order
@@ -272,7 +272,7 @@ end
 -- (nil, "stale" when nothing was touched).
 local function web(ev, store)
   -- A seal arriving in a level-load gap carries the old store: its ts would
-  -- stretch the new GUI's web (S299-5). The new GUI's buttons are left alone.
+  -- stretch the new GUI's web. The new GUI's buttons are left alone.
   if store_of_gui() ~= store then return nil, "stale" end
   local gg = game_gui()
   local p = type(gg) == "table" and gg["power_" .. ev.slot] or nil
@@ -314,7 +314,7 @@ end
 
 -- Client: a button sealed with no live block has nothing to enable it when
 -- the seal ends (only PowerButtonBlock:update does, GG:2525-2531), so it is
--- remembered and released by client_after_health (WARDEN-263).
+-- remembered and released by client_after_health.
 local function keep_bare(slot)
   local gg = game_gui()
   local p = type(gg) == "table" and gg["power_" .. slot] or nil

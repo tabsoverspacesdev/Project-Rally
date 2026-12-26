@@ -1,38 +1,14 @@
--- coop/game_profile.lua — per-game values for the game the mod is injected
--- into (TASK-169; docs/research/per-game-switch.md section 2)
+-- Per-game values for the game the mod is injected into (KR1, Frontiers or
+-- Origins).
 --
--- API:
---   M.game()              "kr1" / "kr2" (Frontiers) / "kr3" (Origins)
---   M.is_kr1()            true in KR1 (and when KR_GAME is unset, as in stub tests)
---   M.last_level()        highest saved level index (GS.last_level)
---   M.max_difficulty()    highest level difficulty (GS.max_difficulty)
---   M.default_hero()      hero template a new save starts with (GS.default_hero)
---   M.hero_list()         {id, name, desc, portrait, icon} per hero (map_data.hero_data)
---   M.upgrade_classes()   upgrade class names in menu order (upgrades.display_order)
---   M.upgrade_order()     this game's six save-slot upgrade classes, fixed per game, in
---                         lockstep's upgrades_text order (a new copy per call)
---   M.upgrade_short(class) the short name upgrades_text prints for a class
---   M.menu_towers()       {[tower name] = true} a build menu can ask for (tower_menus_data);
---                         a new copy per call
---   M.menu_offers(type, level, name)  true when that tower's own build menu offers name
---   M.plot_offers(entity, name)       the same for a plot entity, or the tower it is
---                                     about to become (upgrade_to, a build's build_name)
---   M.build_charge(entity, name, held) what a build_tower costs in all, and the part of
---                                     a same-frame chain's price the swap won't take
---   M.power_1_template()  template name behind user_power_1
---   M.assets_path()       the game's fullhd image folder
---
--- In KR1 every function returns the mod's KR1 constant (the value the mod used
--- before this file), so nothing changes there. In another game the value is
--- read from that game's own tables. KR_GAME comes from the exe's
--- main_globals.lua, which main.lua runs before the mod loads; the game's data
--- modules resolve to the running game's kr<N>/ copy, but only after main.lua
--- sets package.path, which is after the mod loads. So a value is read on first
--- use, from package.loaded only: a require here could fail half way and leave
--- the module's loading sentinel behind, which breaks the game's own require.
--- A value that can't be read yet is tried again on the next call; until then
--- the function returns an inert value (0, nil, an empty table) that lets
--- nothing through, never a KR1 constant.
+-- In KR1 every function returns the mod's KR1 constant. In another game the
+-- value is read from that game's own tables, on first use, from package.loaded
+-- only: the data modules resolve only after main.lua sets package.path (after
+-- the mod loads), and a require here could fail half way and leave the
+-- module's loading sentinel behind, which breaks the game's own require. A
+-- value that can't be read yet is tried again on the next call; until then the
+-- function returns an inert value (0, nil, an empty table), never a KR1
+-- constant.
 
 local M = {}
 
@@ -47,9 +23,7 @@ local POWER_1 = "user_power_1" -- the alias the game sets (kr1/game_templates.lu
 local ASSETS_FMT = "_assets/%s-desktop/images/fullhd"
 local IMAGES_SUFFIX = "/images/fullhd"
 
---------------------------------------------------------------------------------
--- KR1 values (the constants the mod used before TASK-169)
---------------------------------------------------------------------------------
+-- KR1 values
 
 local KR1_LAST_LEVEL = 26              -- GS.last_level, kr1/game_settings.lua:25
 local KR1_MAX_DIFFICULTY = 3           -- GS.max_difficulty = DIFFICULTY_HARD, :8
@@ -97,15 +71,11 @@ local KR1_MENU_TOWERS = {
 }
 
 -- The upgrade classes of each game's save slot, in the order lockstep's
--- upgrades_text prints them, and its short names (TASK-225): the same table
--- as mod/net/lockstep.lua:2473-2486 (fed1375), whose sources are KR1
--- kr1/upgrades.lua:23-28, Frontiers the same six, Origins rocks and thunder
--- in place of engineers and rain (2026 kr3/upgrades.lua:18-23). Fixed, not
--- upgrades.display_order: the host's levels can arrive before the game loads
--- its upgrades module. Keep the two tables the same.
--- KR1/KRF stay six (TASK-429b): their thunder column is no slot class. Its
--- level lives in mod/coop/thunder.lua, and the stage uses the lobby's best
--- (cross-game-heroes T4.3), never the host's session_state copy.
+-- upgrades_text prints them, and its short names: the same table as
+-- mod/net/lockstep.lua's. Fixed, not upgrades.display_order: the host's levels
+-- can arrive before the game loads its upgrades module. Keep the two tables the
+-- same. KR1/KRF stay six: their thunder column is no slot class (its level
+-- lives in mod/coop/thunder.lua).
 local KR1_UPGRADE_ORDER = {
   "reinforcements", "archers", "engineers", "rain", "barracks", "mages",
 }
@@ -125,9 +95,7 @@ local BUILD_ACTIONS = { tw_upgrade = true, tw_unblock = true }
 -- (kr1/game_templates.lua:929-944, tower_build_*: build_name = the tower).
 local BUILD_ANIMATION = "build_animation"
 
---------------------------------------------------------------------------------
 -- State (other games only)
---------------------------------------------------------------------------------
 
 M._cache = {}          -- {[key] = value read from the game}
 M._hero_list = {}      -- one table, filled in place once map_data is read
@@ -140,9 +108,7 @@ function M._reset()
   M._error_logged = {}
 end
 
---------------------------------------------------------------------------------
 -- Readers (each returns nil when the value isn't there or isn't valid)
---------------------------------------------------------------------------------
 
 local function whole_in(v, lo, hi)
   return type(v) == "number" and v == math.floor(v) and v >= lo and v <= hi
@@ -251,10 +217,6 @@ local function from_game(key, reader)
   return got
 end
 
---------------------------------------------------------------------------------
--- API
---------------------------------------------------------------------------------
-
 function M.game()
   local g = rawget(_G, "KR_GAME")
   return type(g) == "string" and g or KR1
@@ -312,12 +274,10 @@ function M.upgrade_short(class)
   return UPGRADE_SHORT[class] or tostring(class)
 end
 
--- Cross-game towers this session loaded (TASK-291c; the crossbow) whose
--- template is in the game's entity db right now (security C5, S291a-3: a
--- level can drop it), or none. Read through package.loaded only (mod/init.lua
--- loads the loader). TASK-484: every enabled loader instance
--- (xgame_loader.instances(), the module first), in any game: an instance adds
--- its towers only in its host games, and tower_names is empty elsewhere.
+-- Cross-game towers this session loaded whose template is in the game's
+-- entity db right now (a level can drop it), or none. Read through
+-- package.loaded only. Every enabled loader instance, in any game: an instance
+-- adds its towers only in its host games.
 local function xgame_towers()
   local out = {}
   local m = package.loaded["mod.content.xgame_loader"]
@@ -344,7 +304,7 @@ local function xgame_towers()
   return out
 end
 
--- A copy, so no caller can widen the cached list (security S223-2).
+-- A copy, so no caller can widen the cached list.
 function M.menu_towers()
   local list = M.is_kr1() and KR1_MENU_TOWERS or from_game("menu_towers", read_menu_towers)
   local out = {}
@@ -354,12 +314,10 @@ function M.menu_towers()
 end
 
 -- True when the build menu the game shows for a tower of this type and level
--- offers name as a tw_upgrade / tw_unblock: tower_menus_data[type][level],
--- one list of items, as TowerMenu:show reads it (all-desktop/game_gui.lua:
--- 6600-6612, the same in Frontiers and Origins). Read live in every game,
--- KR1 too (game_gui.lua:61 loads it); false until the menu data is loaded
--- (security S223-1: a name no menu offers on that plot can crash the
--- tower system's soldier copy).
+-- offers name as a tw_upgrade / tw_unblock: tower_menus_data[type][level], as
+-- TowerMenu:show reads it. Read live in every game; false until the menu data
+-- is loaded. A name no menu offers on that plot can crash the tower system's
+-- soldier copy.
 function M.menu_offers(tower_type, level, name)
   local menus = loaded("data.tower_menus_data")
   local levels = menus and type(tower_type) == "string" and menus[tower_type]
@@ -400,14 +358,11 @@ local function pending_tower(e)
 end
 
 -- True when the build menu of the plot's tower offers name, or the menu of
--- the tower it is about to become (TASK-223 round 3). Commands that arrive
--- late run one after another with no game tick between (lockstep handle
--- tick_cmds, flush_held_late_cmds), so the second step of a chain the host
--- ran a tick apart (archer_2 then archer_3; a build then its first upgrade
--- while the build still stands) finds the plot not swapped yet. The pending
--- tower got there through a menu too, so a name reaches only what a menu
--- path from the plot's tower reaches: the S223-1 cross-family pairs stay
--- refused.
+-- the tower it is about to become. Late commands run one after another with
+-- no game tick between, so the second step of a chain the host ran a tick
+-- apart finds the plot not swapped yet. The pending tower got there through a
+-- menu too, so a name reaches only what a menu path from the plot's tower
+-- reaches: cross-family pairs stay refused.
 function M.plot_offers(e, name)
   local tw = type(e) == "table" and e.tower
   if type(tw) ~= "table" then return false end
@@ -466,8 +421,8 @@ local function charge_of(e, name, held)
   return nil
 end
 
--- How a build_tower of name on the live plot e is charged (TASK-226,
--- security S223-5 / S223-3): every step at the price the menu path charges.
+-- How a build_tower of name on the live plot e is charged: every step at the
+-- price the menu path charges.
 -- sys tower_upgrade charges only the last swap of a same-frame chain (each
 -- step overwrites upgrade_to), and 0 from a construction site, so a chain
 -- would give the skipped tiers for nothing. held = what is already charged

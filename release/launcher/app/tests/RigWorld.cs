@@ -1,4 +1,4 @@
-// TASK-671: the test rig's world cache, built with no window. Test exe only (build.ps1 compiles
+// The test rig's world cache, built with no window. Test exe only (build.ps1 compiles
 // this file into LauncherTests.exe, never into CoopModLauncher.exe, and checks the player exe
 // holds none of its names).
 //   LauncherTests.exe --rig-world <repo>\studio\test-reports\_wcache
@@ -30,13 +30,13 @@ namespace CoopLauncher
         // "." or ".." part, no link or junction on any existing part (root to drive, the repo's
         // .git and the root's CoopModLauncher and art folders included), <repo> holds a .git
         // folder and a .gitignore with the line ReportsLine and no "!" line for it, and
-        // <repo> is thisRepo, the repo that holds this test exe (S671R-2). Nothing under the root
-        // is a link or junction (S671R-1: the whole tree, so art\<game>, which Art.Load clears,
+        // <repo> is thisRepo, the repo that holds this test exe. Nothing under the root
+        // is a link or junction (the whole tree, so art\<game>, which Art.Load clears,
         // and world, current, build.tmp, old, which the builder clears and moves, are all in it).
         // Else a fixed reason (never a path).
         static string RigFence(string arg, string thisRepo) { return RigFenceIn(arg, thisRepo, RigFolder); }
 
-        // The same fence for another folder name under studio\test-reports (TASK-671 (f): _lshots).
+        // The same fence for another folder name under studio\test-reports (_lshots).
         // walk false: everything but the walk under the root (a shot run walks only its delete sites).
         static string RigFenceIn(string arg, string thisRepo, string folder, bool walk = true)
         {
@@ -88,7 +88,7 @@ namespace CoopLauncher
 
         // A link or junction anywhere under root (never followed), or too many entries: a fixed
         // reason; null when the tree is plain or root does not exist yet. An entry or folder that is
-        // gone by the time it is read holds no link and is skipped (TASK-671 (f) round 3).
+        // gone by the time it is read holds no link and is skipped.
         const int RigMaxEntries = 20000;
         static Action<string> RigTreeProbe;   // rows only: sees each folder before its listing, each entry before its read
         static string RigTreeLinks(string root, int max = RigMaxEntries)
@@ -140,7 +140,7 @@ namespace CoopLauncher
 
         // The launcher's own art read (Launcher.Scan), into <artRoot> instead of the real art cache;
         // only usable games with the map frame. Reads the game folders only. The tree under root is
-        // checked again right before each Art.Load (S671R-1, S671R-3: Art.Load deletes inside
+        // checked again right before each Art.Load (Art.Load deletes inside
         // art\<game>).
         static Dictionary<string, WorldSource> RigSources(string root, string artRoot, IEnumerable<FoundGame> games)
         {
@@ -312,7 +312,7 @@ namespace CoopLauncher
             Check(RigFenceOwn(FakeRigRepo(tmp, "gitfile", Ignore, 2)) != null, "rig fence: a .git file (not a folder) is refused");
             Check(RigFenceOwn(FakeRigRepo(tmp, "noignore", "build/\n")) != null, "rig fence: a repo whose .gitignore lacks " + ReportsLine + " is refused");
             Check(RigFenceOwn(FakeRigRepo(tmp, "unignore", Ignore + "!" + ReportsLine + RigFolder + "/\n")) != null, "rig fence: a .gitignore that un-ignores part of test-reports is refused");
-            // S671R-2: only this test exe's repo; a repo-shaped folder elsewhere is refused
+            // only this test exe's repo; a repo-shaped folder elsewhere is refused
             string elsewhere = FakeRigRepo(tmp, "elsewhere", Ignore);
             Check(RigFence(elsewhere, RigRepoOf(root)) != null && RigFence(root, null) != null && RigFence(root, ThisRepo()) != null,
                 "rig fence: a repo-shaped folder that is not this test exe's repo is refused");
@@ -341,7 +341,7 @@ namespace CoopLauncher
             if (j2) Directory.Delete(jroot, false);
             if (j3) Directory.Delete(Path.Combine(jdata, AppInfo.DataFolderName), false);
 
-            // S671R-1: a junction at art\kr1, art\kro or world, its target outside the root (in
+            // a junction at art\kr1, art\kro or world, its target outside the root (in
             // this row's own test folder) with markers. The fence refuses it, the run refuses it
             // through the real Art.Load path, and the targets keep every marker.
             var kr1 = RigFakeGame(tmp, "kr1");

@@ -1,4 +1,4 @@
-// TASK-671 (f): the Home states of the option 71 SPEC (section 6), pictured from the launcher's
+// The launcher's Home states, pictured from the launcher's
 // own classes (Launcher, MainForm and a launcher build's ui\ page) with no window on the desktop.
 // Test exe only: build.ps1 compiles this file, MainForm.cs and Launcher.cs with RIG_SHOTS into
 // LauncherTests.exe, never into a player exe, and scans every player exe for the seams' names.
@@ -14,10 +14,10 @@
 // (DrawToBitmap cannot draw a WebView2: its pixels live in the browser process). The run stops
 // with 6 when the page gives no picture, or a one-colour one, while hidden, and with 7 when the
 // form is ever visible or this process holds the foreground. Plain lines, no path.
-// The seams stay set until this process ends (S671F-1): once the window part returns, the run
+// The seams stay set until this process ends: once the window part returns, the run
 // ends the process at once, so a world build or a scan still running never sees the real folder.
 // The pictures hold art built from the games: they stay in the git-ignored _lshots, never
-// copied to a TASK report folder or any tracked folder (S671F-5).
+// copied to a report folder or any tracked folder.
 //   LauncherTests.exe --rig-shots-tests   the rows below (in the test temp folder; no window)
 using System;
 using System.Collections.Generic;
@@ -45,21 +45,21 @@ namespace CoopLauncher
         const int RigCaptureMs = 20000;    // a hidden page that never draws gives no picture
         const int RigWaitMs = 30000, RigWorldMs = 240000;
 
-        // SPEC 71 section 6, in its order. State 5 (an update downloading) needs a release feed,
+        // In the spec's order. State 5 (an update downloading) needs a release feed,
         // which a launcher build without -ReleaseRepo does not have; state 8 is the reduced-motion
         // half (the launcher's game titles are fixed, so "long names" exists only in the harness).
-        // TASK-710 (t710 spec 4.3): 9 is Settings, Rally (the rules row and the ReBBBorn credit) and About (Credits).
-        // w21c (TASK-701 item 2): 2_zoom_<game>_<pct>, frames of the flight onto each game (held at
-        // 0 and 50 % of it, then its end). TASK-683 item 2: 3_building is Home with board 41 at the
-        // build limit, 3_swapped the world swapped in after the held build ends. TASK-701 item 3: 4_no_krf
+        // 9 is Settings, Rally (the rules row and the ReBBBorn credit) and About (Credits).
+        // 2_zoom_<game>_<pct>, frames of the flight onto each game (held at
+        // 0 and 50 % of it, then its end). 3_building is Home with board 41 at the
+        // build limit, 3_swapped the world swapped in after the held build ends. 4_no_krf
         // (2 of 3 games) and 4_no_krf_kro (1 of 3) beside 4_two_games (Origins left out).
         static readonly string[] RigShotStates = { "1_home", "2_single",
             "2_zoom_kr1_000", "2_zoom_kr1_050", "2_zoom_kr1_100", "2_zoom_krf_000", "2_zoom_krf_050", "2_zoom_krf_100", "2_zoom_kro_000", "2_zoom_kro_050", "2_zoom_kro_100",
             "3_building", "3_swapped", "4_two_games", "4_no_krf", "4_no_krf_kro", "5_updating", "6_rally_off", "7_new_save", "8_reduced", "9_rally_rules", "9_about" };
         static readonly int[] RigZoomAt = { 0, 50, 100 };   // % of the flight; 100 is its own end (finish)
         static readonly string[] RigShotSizes = { "1280x720", "min" };
-        // TASK-697: full bleed on the owner's 1440p screen (full screen, and maximized above the
-        // taskbar) for the world (1, 2: its dim mask) and board 41's panels (4, and the two w21c states).
+        // Full bleed on a 1440p screen (full screen, and maximized above the
+        // taskbar) for the world (1, 2: its dim mask) and board 41's panels (4, and the two 4_no_krf states).
         static readonly string[] RigBleedSizes = { "2560x1440", "2560x1392" };
         static readonly string[] RigBleedStates = { "1_home", "2_single", "4_two_games", "4_no_krf", "4_no_krf_kro" };
         static readonly Color RigBareBlack = Color.FromArgb(5, 6, 8);   // the page's own #050608
@@ -83,8 +83,8 @@ namespace CoopLauncher
         }
 
         // The page's reads at load; anything else (play, installs, settings, dialogs, the window's
-        // own commands, the uninstall) is refused before it reaches the launcher. No update_check
-        // (S671F-2): a test exe built with a release feed would ask GitHub; the page shows nothing then.
+        // own commands, the uninstall) is refused before it reaches the launcher. No update_check:
+        // a test exe built with a release feed would ask GitHub; the page shows nothing then.
         static readonly string[] RigShotsReads = { "scan", "progress", "world_status", "changelog" };
         static bool RigShotsAllowed(string cmd) { return cmd != null && Array.IndexOf(RigShotsReads, cmd) >= 0; }
 
@@ -137,7 +137,7 @@ namespace CoopLauncher
 
         // The launcher's last word on the games found (AppInfo.RigShotsGames), called inside its
         // ScanGames right before the art read (Art.Load clears art\<game>): the whole fence is
-        // checked again first (S671F-4: the parents up to the drive and where they resolve; round 3:
+        // checked again first (the parents up to the drive and where they resolve;
         // then only the run's delete sites, never the live webview profile), and on any refusal no
         // game is passed on (so no art read, no world build), the reason is kept and the run stops.
         static Func<Dictionary<string, FoundGame>, Dictionary<string, FoundGame>> RigGamesHook(string root, string runDir, string thisRepo, RigShotsState st)
@@ -184,7 +184,7 @@ namespace CoopLauncher
             return RigRefused;
         }
 
-        // The real run's end: the process stops here with every seam still set (S671F-1), so no
+        // The real run's end: the process stops here with every seam still set, so no
         // thread left running (the world worker, a page scan) ever reaches the real data folder.
         static void RigShotsEnd(int rc)
         {
@@ -343,7 +343,7 @@ namespace CoopLauncher
         // Page probes (ui/app.js): Home drawn, the world picture loaded, the status line's words.
         const string JsHome = "!!document.querySelector('.home')";
         const string JsWorld = "(function(){var i=document.querySelector('#bgroot .w-ov');return !!i&&i.complete&&i.naturalWidth>0;})()";
-        // TASK-701 (owner 2026-12-22): a picked game's view is up: its flight ended on the merged map, world_full drawn, no per-game picture.
+        // A picked game's view is up: its flight ended on the merged map, world_full drawn, no per-game picture.
         const string JsZoomed = "(function(){var s=document.getElementById('stage'),i=document.querySelector('#bgroot .w-img'),f=document.querySelector('#bgroot .w-full');return !!s&&!!i&&!!f&&s.classList.contains('wz')&&i.getAnimations().length===0&&f.complete&&f.naturalWidth>0&&!document.querySelector('#bgroot .w-native');})()";
         static string JsFoot(string words)
         {
@@ -352,14 +352,14 @@ namespace CoopLauncher
         const string JsTitle = "(function(){var h=document.querySelector('.home .hm-title');return h?h.textContent:'';})()";
         static string JsText(string words) { return "(document.body.textContent.indexOf('" + words + "')>=0)"; }
         static string JsAll(params string[] js) { return "(" + string.Join(")&&(", js) + ")"; }
-        // TASK-710: a page act through the page's own click handler (a hidden control in #stage, as fake.js acts).
+        // A page act through the page's own click handler (a hidden control in #stage, as fake.js acts).
         static string JsAct(string act, string arg)
         {
             return "(function(){var b=document.createElement('button');b.dataset.act='" + act + "';b.dataset.arg='" + arg + "';b.style.display='none';document.getElementById('stage').appendChild(b);b.click();b.remove();return true;})()";
         }
-        // TASK-683 item 2: Home's background is board 41's panels, no world map square yet.
+        // Home's background is board 41's panels, no world map square yet.
         const string JsBoard41 = "(!document.querySelector('#bgroot .w-img')&&!!document.querySelector('#bgroot .bgset .bgp'))";
-        // TASK-701 item 2: the world map at its overview, no flight running (Back's flight out ended).
+        // The world map at its overview, no flight running (Back's flight out ended).
         const string JsOverview = "(function(){var s=document.getElementById('stage'),i=document.querySelector('#bgroot .w-img');return !!s&&!!i&&!s.classList.contains('wz')&&i.getAnimations().filter(function(a){return a.constructor===Animation;}).length===0;})()";
         // The flight (the page's own img.animate, not a CSS transition) held at pct % of its length.
         static string JsZoomHold(int pct)
@@ -400,7 +400,7 @@ namespace CoopLauncher
             return new Size(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
         }
 
-        // The edge pixels (all four sides) that are the page's bare #050608: a black bar (TASK-697).
+        // The edge pixels (all four sides) that are the page's bare #050608: a black bar.
         static int RigEdgeBlack(Bitmap b)
         {
             int n = 0, w = b.Width, h = b.Height, bare = RigBareBlack.ToArgb();
@@ -468,11 +468,11 @@ namespace CoopLauncher
             return 0;
         }
 
-        // TASK-683: the build takes about 2 s, less than one settle, so "3_building" would miss it. The
+        // The build takes about 2 s, less than one settle, so "3_building" would miss it. The
         // world worker waits here after its last building step until the shot of 3 is taken (or 60 s).
         static readonly ManualResetEventSlim _rigWorldHeld = new ManualResetEventSlim(false);
         const int RigHoldMs = 60000;
-        // w21c (TASK-683 item 2): the slow build. Launcher.WorldBuildWaitMs (private there; a row
+        // The slow build. Launcher.WorldBuildWaitMs (private there; a row
         // pins this copy to it): the page's first scan waits that long for a real build, then Home
         // shows board 41. The run lets the held build go only RigPastLimitMs past it, once.
         const int RigBuildWaitMs = 10000, RigPastLimitMs = 2000;
@@ -519,7 +519,7 @@ namespace CoopLauncher
                 (seen && clock.Released >= 0 ? " (" + RigSecs(swapMs - clock.Released) + " after the release)" : "");
         }
 
-        // w21c (TASK-701 item 2): the picked game's 1920 x 1080 rectangle on the 1280 x 720 stage from
+        // The picked game's 1920 x 1080 rectangle on the 1280 x 720 stage from
         // the square's matrix (JsMatrix: stage = t + s * c, c = world - (X0, Y0), the page's canvas
         // units). At a zoom's end it fills the stage: (0, 0, 1280, 720) within RigRectTol px each.
         const double RigRectTol = 0.5;
@@ -555,13 +555,13 @@ namespace CoopLauncher
         }
 
         // The run's order: 3 first (this run's data folder is new, so the launcher builds the world
-        // now; w21c: held past the limit, then the swap), then 1, 2 and the zoom frames on the built
+        // now; held past the limit, then the swap), then 1, 2 and the zoom frames on the built
         // world, 7, the three 4s and 6 through the launcher's inputs, 8, then 9.
         static async Task<int> RigShotsRun(MainForm form, Launcher launcher, RigShotsJob job, RigShotsState st)
         {
             var saved = new int[1];
             var bleed = new int[2];
-            int onTarget = 0;   // w21c: games whose zoom ends on their 1920 x 1080 rectangle
+            int onTarget = 0;   // games whose zoom ends on their 1920 x 1080 rectangle
             string shown = RigShown(form);
             if (shown != null) { Console.WriteLine("rig shots: stopped: " + shown); return RigShotsShown; }
             await form.RigStart();
@@ -577,7 +577,7 @@ namespace CoopLauncher
                 return onTarget == WorldRecipe.Games.Length ? 0 : RigShotsOffTarget;
             };
 
-            // 3: the world builds (the status line says so). w21c (TASK-683 item 2): the slow build:
+            // 3: the world builds (the status line says so). The slow build:
             // the build is held at its last step, so the first scan waits the whole limit and Home
             // comes up with board 41; its time is logged against the limit.
             string building = JsAll(JsFoot("Building the world map"), JsBoard41);
@@ -614,13 +614,13 @@ namespace CoopLauncher
 
             // 1: three games, the world, the player's own progress
             if ((rc = await RigShootState(form, wv, job, "1_home", bg, saved, bleed)) != 0) return rc;
-            // TASK-605: Home's headline names the mode "One Kingdom"
+            // Home's headline names the mode "One Kingdom"
             string title = await RigEval(wv, JsTitle);
             Console.WriteLine("rig shots: home title " + (title == "\"One Kingdom\"" ? "One Kingdom" : "NOT One Kingdom (" + (title == null ? "no answer" : title.Length > 40 ? "other text" : title) + ")"));
             // 2: one campaign picked, through the page's own click handler
             await RigEval(wv, "(function(){var b=document.querySelector('.dk-tile[data-arg=\"krf\"]');if(b)b.click();return !!b;})()");
             if ((rc = await RigShootState(form, wv, job, "2_single", JsAll(bg, "!!document.querySelector('.dk-tile.on[data-arg=\"krf\"]')", built ? JsZoomed : "true"), saved, bleed)) != 0) return rc;
-            // 2_zoom (w21c, TASK-701 item 2): each game's flight from the overview, held at 0 and 50 %,
+            // 2_zoom: each game's flight from the overview, held at 0 and 50 %,
             // then its end, at the stage's own size; at the end the game's rectangle is checked.
             if (!built) Console.WriteLine("rig shots: the 2_zoom frames not taken: no world map to fly over");
             else
@@ -658,7 +658,7 @@ namespace CoopLauncher
             st.Drop = found => { var d = new Dictionary<string, FoundGame>(found); d.Remove("kro"); return d; };
             await RigReload(wv, JsFoot("2 of 3 games found"));
             if ((rc = await RigShootState(form, wv, job, "4_two_games", JsFoot("2 of 3 games found"), saved, bleed)) != 0) return rc;
-            // w21c (TASK-701 item 3): Frontiers left out, then Frontiers and Origins
+            // Frontiers left out, then Frontiers and Origins
             st.Drop = found => { var d = new Dictionary<string, FoundGame>(found); d.Remove("krf"); return d; };
             await RigReload(wv, JsFoot("2 of 3 games found"));
             if ((rc = await RigShootState(form, wv, job, "4_no_krf", JsFoot("2 of 3 games found"), saved, bleed)) != 0) return rc;
@@ -688,7 +688,7 @@ namespace CoopLauncher
             await RigReload(wv, JsAll(bg, "matchMedia('(prefers-reduced-motion: reduce)').matches"));
             if ((rc = await RigShootState(form, wv, job, "8_reduced", JsAll(bg, "matchMedia('(prefers-reduced-motion: reduce)').matches"), saved, bleed)) != 0) return rc;
             if (st.Linked) return RigStopLinked(st);
-            // 9 (TASK-710): Home's rules line opens Settings, Rally (the page's own act); then About.
+            // 9: Home's rules line opens Settings, Rally (the page's own act); then About.
             // Settings' own reads (settings_load, mod_status) get no answer here, so no game file is read.
             await RigEval(wv, JsAct("rules", ""));
             if ((rc = await RigShootState(form, wv, job, "9_rally_rules", JsRules, saved, bleed, false)) != 0) return rc;
@@ -828,7 +828,7 @@ namespace CoopLauncher
                 "rig shots: in a run, a junction under the run's folder makes the launcher's scan see no game (no art read, no delete) and stops the run with the fence's reason");
             if (j3) Directory.Delete(hAt, false);
 
-            // round 3: in a run the hook walks only the delete sites, never the live webview profile
+            // In a run the hook walks only the delete sites, never the live webview profile
             string sData = Path.Combine(dRoot, "run-sites", AppInfo.DataFolderName), sWeb = Path.Combine(sData, "webview");
             foreach (var f in new[] { "art\\kr1\\a.png", "world\\current\\w.png", "webview\\Default\\Cookies" })
             {
@@ -852,7 +852,7 @@ namespace CoopLauncher
                 "rig shots (round 3): a junction at the run's world folder itself makes the scan see no game, with that reason");
             if (j6) Directory.Delete(sWorld, false);
 
-            // round 3: a file or folder gone between the listing and its read (the browser's own
+            // A file or folder gone between the listing and its read (the browser's own
             // files come and go) is no link and no error; the cap gives its own reason
             string vRoot = Path.Combine(tmp, "shots-vanish"), vGone = Path.Combine(vRoot, "gone.txt"), vSub = Path.Combine(vRoot, "sub");
             Directory.CreateDirectory(vSub);
@@ -880,7 +880,7 @@ namespace CoopLauncher
             Check(RigTreeLinks(cRoot, 3) == null && RigTreeLinks(cRoot, 2) == "too many entries under the root",
                 "rig shots (round 3): past the entry cap the walk stops with its own reason, not as a link");
 
-            // S671F-4: a junction placed at a parent (studio\test-reports) after the run began: the
+            // A junction placed at a parent (studio\test-reports) after the run began: the
             // hook's next call sees it and passes no game on
             string pReports = reportsOf("jpar"), pRoot = Path.Combine(pReports, RigShotsFolder), pRun = Path.Combine(pRoot, "run-par");
             Directory.CreateDirectory(pRun);
@@ -941,7 +941,7 @@ namespace CoopLauncher
                 "rig shots (S671F-1): after the window part the run ends with every seam still set (data folder, art, world, page)");
             RigShotsClearForRows();
 
-            // S671F-1: the window part stops early (exit 6) while work it queued still runs; that work
+            // The window part stops early (exit 6) while work it queued still runs; that work
             // sees the run's data folder, never the real one, and the end gets the stop code
             string eRoot = Path.Combine(reportsOf("early"), RigShotsFolder), eApp = RigFakeApp(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(eRoot))), "owner-test");
             var gate = new ManualResetEventSlim(false);
@@ -1009,7 +1009,7 @@ namespace CoopLauncher
                 "rig shots: only scan, progress, world_status and changelog reach the launcher (no update_check: no network, S671F-2)");
 
             // the 45 names: the 13 plain states at 1280x720 and the smallest window, 1, 2 and the three
-            // 4s full bleed too, and the 9 zoom frames at 1280x720 only (w21c)
+            // 4s full bleed too, and the 9 zoom frames at 1280x720 only
             var names = RigShotNames();
             var bleedNames = names.Where(n => n.EndsWith("_2560x1440.png", StringComparison.Ordinal) || n.EndsWith("_2560x1392.png", StringComparison.Ordinal)).ToList();
             var zoomNames = names.Where(n => n.StartsWith("s2_zoom_", StringComparison.Ordinal)).ToList();
@@ -1028,7 +1028,7 @@ namespace CoopLauncher
                 RigZoomAt.SequenceEqual(new[] { 0, 50, 100 }),
                 "rig shots (w21c): the zoom states are the run's own loop (every game in WorldRecipe.Games order, each frame of RigZoomAt)");
 
-            // w21c (TASK-701 item 2): the target rectangle from the page's matrix
+            // The target rectangle from the page's matrix
             Func<string, double, double, double, string> mx = (g, s, dx, dy) =>
                 string.Format(CultureInfo.InvariantCulture, "\"{0}, 0, 0, {0}, {1}, {2}\"", s, -s * (WorldRecipe.LX(g) - WorldRecipe.X0) + dx, -s * (WorldRecipe.LY(g) - WorldRecipe.Y0) + dy);
             bool rOk, rAll = true, rOff1, rOff2, rOff3, rBad1, rBad2, rBad3;
@@ -1060,7 +1060,7 @@ namespace CoopLauncher
             Check(edgeNone == 0 && edgeLeft == 30 && edgeAll == 2 * 40 + 2 * 28,
                 "rig shots: the bare black edge count (TASK-697) sees a bar on any side and counts each edge pixel once");
 
-            // S671F-1: the real dispatch ends the process with RigShotsEnd, and nothing clears a seam
+            // The real dispatch ends the process with RigShotsEnd, and nothing clears a seam
             // before the rows (the rows' own helper is the only place)
             string testsCs = Path.Combine(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location), "..", "..")), "tests", "Tests.cs");
             string tText = File.Exists(testsCs) ? File.ReadAllText(testsCs).Replace("\r\n", "\n") : "";
@@ -1073,7 +1073,7 @@ namespace CoopLauncher
                 rowsAt > 0 && !Regex.IsMatch(runPart, @"AppInfo\.RigShots(DataDir|AppDir|Games)\s*=\s*null"),
                 "rig shots (S671F-1): the real run ends the process in RigShotsEnd, and no seam is cleared on its path");
 
-            // S671F-3: the games seam sits in ScanGames, before its art read (the early and page scans both pass it)
+            // The games seam sits in ScanGames, before its art read (the early and page scans both pass it)
             string lc = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(testsCs)), "src", "Launcher.cs");
             string lText = File.Exists(lc) ? File.ReadAllText(lc).Replace("\r\n", "\n") : "";
             int sg = lText.IndexOf("void ScanGames()", StringComparison.Ordinal);
@@ -1084,7 +1084,7 @@ namespace CoopLauncher
                 Regex.Matches(lText, Regex.Escape("ScanGames")).Count >= 3,
                 "rig shots (S671F-3): the games seam is in ScanGames before Art.Load, once in Launcher.cs");
 
-            // TASK-683: the world step seam sits in StartWorld inside RIG_SHOTS, and what it builds is what Ensure gets
+            // The world step seam sits in StartWorld inside RIG_SHOTS, and what it builds is what Ensure gets
             Check(RigWorldSeamOk(lText), "rig shots (TASK-683): the world step seam is in StartWorld once, inside RIG_SHOTS, and Ensure gets its step");
             string mut1 = lText.Replace("if (rigStep != null) { var plain = step; step = s => { plain(s); rigStep(s); }; }", "");
             string mut2 = lText.Replace("sources, step, out verified", "sources, _world.Step, out verified");
@@ -1108,7 +1108,7 @@ namespace CoopLauncher
             Check(freeBefore && waiting && freed && clockIdle && heldMs >= 0 && clock.Released >= heldMs + 250 && clock.Now >= clock.Released,
                 "rig shots (TASK-683): the hold waits at the last building step only, Set releases it, and the clock (started by the first scan) records both");
 
-            // w21c (TASK-683 item 2): the slow build's limit is the launcher's, its lines say where Home came
+            // The slow build's limit is the launcher's, its lines say where Home came
             Check(Regex.IsMatch(lText, @"\n        const int WorldBuildWaitMs = " + RigBuildWaitMs + @";\n") && Regex.Matches(lText, "WorldBuildWaitMs").Count >= 2 &&
                 lText.Contains("_world.WaitHome(WorldDecideMs, WorldBuildWaitMs)"),
                 "rig shots (w21c): RigBuildWaitMs is Launcher.WorldBuildWaitMs (10 s), the limit the page's first scan waits");
@@ -1160,7 +1160,7 @@ namespace CoopLauncher
                 meText.IndexOf("form.RigAllow = ", StringComparison.Ordinal) < meText.IndexOf("await form.RigStart()", StringComparison.Ordinal),
                 "rig shots: no show, dialog, activation or message box in this file; a message loop with no form; the hidden check before every picture; RigAllow set before the page starts");
             Check(boxes == 2 && guards == 2, "rig shots: MainForm's start shows no message box in a shot run (both boxes have the RIG_SHOTS guard)");
-            // rel-w11: with a handle, Form.MinimumSize's SetWindowPos activates the hidden form (exit 7 at the first check)
+            // With a handle, Form.MinimumSize's SetWindowPos activates the hidden form (exit 7 at the first check)
             int ctorAt = mfText == null ? -1 : mfText.IndexOf("public MainForm(", StringComparison.Ordinal);
             int ctorEnd = ctorAt < 0 ? -1 : mfText.IndexOf("\n        }\n", ctorAt, StringComparison.Ordinal);
             int minAt = ctorAt < 0 ? -1 : mfText.IndexOf("MinimumSize = ", ctorAt, StringComparison.Ordinal);
@@ -1169,13 +1169,13 @@ namespace CoopLauncher
             Check(ctorAt > 0 && minAt > ctorAt && minAt < ctorEnd && Regex.Matches(mfText, Regex.Escape("MinimumSize = ")).Count == 1 &&
                 new[] { "CreateGraphics", "Handle", "CreateControl", "Size = " }.All(t => !beforeMin.Contains(t)) && gfxAt > minAt && gfxAt < ctorEnd,
                 "rig shots: MainForm's constructor sets MinimumSize before the handle exists (with one it activates the hidden form)");
-            // rel-w11: the hidden form's WebView starts not visible (a "hidden" page draws nothing); RigStart marks only it visible
+            // The hidden form's WebView starts not visible (a "hidden" page draws nothing); RigStart marks only it visible
             const string ctlShow = "            await StartWebView();\n            if (_controller != null) _controller.Is" + "Visible = " + "true;\n        }\n#endif\n";
             int rigStartAt = mfText == null ? -1 : mfText.IndexOf("        internal async Task RigStart()\n        {\n", StringComparison.Ordinal);
             Check(rigStartAt > 0 && mfText.IndexOf(ctlShow, rigStartAt, StringComparison.Ordinal) == rigStartAt + "        internal async Task RigStart()\n        {\n".Length &&
                 Regex.Matches(mfText, Regex.Escape("Visible" + " = ")).Count == 1,
                 "rig shots: RigStart marks the WebView visible once the page started, inside RIG_SHOTS; nothing else in MainForm sets a visibility");
-            // round 3 item 1: the real handler calls the allow-list, not only the rows
+            // The real handler calls the allow-list, not only the rows
             const string nullCmd = "            if (cmd == null) return;\n";
             int nullAt = mfText == null ? -1 : mfText.IndexOf(nullCmd, StringComparison.Ordinal);
             int gateAt = mfText == null ? -1 : mfText.IndexOf("            if (RigAllow != null && !RigAllow(cmd))", StringComparison.Ordinal);
@@ -1185,7 +1185,7 @@ namespace CoopLauncher
                 Regex.Matches(mfText, Regex.Escape("RigAllow(cmd)")).Count == 1 && Regex.Matches(mfText, Regex.Escape(nullCmd)).Count == 1 &&
                 mfText.Substring(nullAt, gateAt - nullAt) == nullCmd + "#if RIG_SHOTS\n",
                 "rig shots: OnMessage asks RigAllow once, inside RIG_SHOTS, after the null command and before PageReady and the first command");
-            // TASK-648 item 6: a refused command gets no reply, so no gate text can reach the page's co-op note
+            // A refused command gets no reply, so no gate text can reach the page's co-op note
             int gateEnd = gateAt < 0 ? -1 : mfText.IndexOf('\n', gateAt);
             string gateLine = gateEnd < 0 ? "" : mfText.Substring(gateAt, gateEnd - gateAt);
             Check(gateLine.StartsWith("            if (RigAllow != null && !RigAllow(cmd)) return;", StringComparison.Ordinal) && !gateLine.Contains("Reply(") &&

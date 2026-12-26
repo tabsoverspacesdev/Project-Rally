@@ -1,18 +1,15 @@
--- ui/ping_display.lua: the ms to the host, in the level HUD and the lobby (TASK-300b)
+-- ui/ping_display.lua: the ms to the host, in the level HUD and the lobby.
 --
--- Values come from shared_state.ping_ms (TASK-300a): keyed by transport player
--- id (1 = host), whole ms or nil while unknown, smoothed and updated about
+-- Values come from shared_state.ping_ms: keyed by transport player id
+-- (1 = host), whole ms or nil while unknown, smoothed and updated about
 -- once a second. The host's own entry is nil.
 --
 -- In a level: one small pill per player under the wave counter at the top
 -- left. A client sees its own ms to the host; the host sees each player's
--- ("P2 42 ms"). The pill is the options screen's select_bg (view_options is
--- loaded in every level, game_gui.lua:71), the text the HUD's own "hud" font.
--- It is a child of game_gui.hud_counters, so the game's KWindow draws it (no
--- present hook, no push/pop here), it slides with the HUD, and
--- game_gui:destroy() takes it away at level exit or restart.
+-- ("P2 42 ms"). As a child of game_gui.hud_counters the game's KWindow draws
+-- it (no push/pop here) and game_gui:destroy() removes it at level exit.
 --
--- The launcher's "Ping in game" setting (TASK-300c) is show_ping in
+-- The launcher's "Ping in game" setting is show_ping in
 -- rally-settings.txt in the save folder. It is read as data at each level
 -- start (a new HUD), so a change in the launcher shows at the next level.
 -- The lobby's ms always shows.
@@ -24,7 +21,7 @@ local M = {}
 
 local log = require("mod.logger").get("PING_UI")
 
--- rally-settings.txt (TASK-300 Log, 300c): ASCII, at most 1024 bytes, one
+-- rally-settings.txt: ASCII, at most 1024 bytes, one
 -- "<key> = true|false" line each, LF ends, last repeat wins. Data only.
 M.SETTINGS_FILE = "rally-settings.txt"
 local SETTINGS_MAX_BYTES = 1024
@@ -91,8 +88,7 @@ end
 
 -- Reads the file at most SETTINGS_MAX_BYTES + 1 bytes, so a bigger file is
 -- seen as too big without reading all of it. Only the save folder's own file
--- counts: an add-on mounted before it could ship one (S300b-1; the same
--- getRealDirectory guard as in_save in coop/addons.lua). Never throws.
+-- counts: an add-on mounted before it could ship one. Never throws.
 local function read_show_ping()
   local lf = love and love.filesystem
   if not lf then return true end
@@ -229,7 +225,7 @@ local function set_row(row, slot, ms, is_host)
   row.label.colors.text = M.ms_color(ms)
 end
 
--- True while the split-gold top bar (TASK-713) is up: its slots carry each
+-- True while the split-gold top bar is up: its slots carry each
 -- player's ms, so the pills would show it twice.
 local function gold_bar_active()
   local bar = package.loaded["mod.ui.top_gold_bar"]

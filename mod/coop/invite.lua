@@ -1,60 +1,28 @@
--- mod/coop/invite.lua — the launcher's invite ticket, game side (TASK-319
--- step 3; docs/design/steam-friends-invites.md R2 steps 2 and 4, R4)
+-- mod/coop/invite.lua - the launcher's invite ticket, game side.
 --
---   read     as soon as love.load sets KR1's save folder (setIdentity), the
---            ticket mp_invite.txt in that folder (love.filesystem, the
---            game's own folder) is read once: at most MAX_BYTES, parsed
---            strictly, never run, no path taken from it. Whatever it holds
---            (but the used line) is overwritten with USED before anything
---            acts on it: used once. A ticket that can't be marked used is
---            ignored (fail closed). A good one under MAX_AGE_S old logs
---            "invite ticket role=<role> age <s>"; any other gives one
---            "invite ticket ignored: <why>" line.
---   frame    the same setIdentity call wraps love.update once: each frame
---            runs mod/coop/presence.lua's step, then a pending arrival.
---   arrival  once a frame while a good ticket is pending:
---            the slots screen picks the co-op save (slot 9, the CO-OP
---            tablet's own path), the map settles, then the ticket's friend
---            tag is resolved against the current Steam friend list (exactly
---            one friend, or the ticket is ignored) and the lobby opens:
---              host  admission set (invited, or friends with open=1) for
---                    that friend, then lobby.start_hosting
---              join  lobby.submit_join with the friend's Steam ID, which
---                    is transport.join_direct
---   failure  a join with no answer (transport error, or HANDSHAKE_TIMEOUT
---            plus JOIN_GRACE_S) shows FAIL_TEXT on the join panel's error
---            line and FAIL_DETAIL on its status line, else through
---            lobby.show_message; a version refusal keeps the lobby's own
---            TASK-258 message. A host ticket that can't start shows
---            HOST_FAIL_TEXT through lobby.show_message. Where show_message
---            returns false (another lobby view) the overlay notice shows it.
---            Every message is at most MESSAGE_MAX characters. A stale or bad
---            ticket and a join tag that is no current friend show nothing.
+--   read     once love.load sets the save folder, mp_invite.txt there is read
+--            once, parsed strictly, and overwritten with USED before anything
+--            acts on it. A ticket that can't be marked used is ignored.
+--   arrival  once a frame while a good ticket is pending: pick the co-op
+--            save, let the map settle, resolve the friend tag to exactly one
+--            current Steam friend, then host or join.
+--   failure  a join with no answer shows FAIL_TEXT / FAIL_DETAIL in the
+--            lobby; a host ticket that can't start shows HOST_FAIL_TEXT.
 --
--- Step 2 interface used here (network-engineer, mod/net/transport.lua):
---   transport.resolve_friend_tag(tag) -> steam_id_str, or nil
---   transport.set_admission(mode, steam_ids) -> true; mode "invited" or
---     "friends", applied by the next host_game
---   transport.clear_admission() drops one no host_game took (optional)
--- Without the first two no ticket acts (fail closed).
---
--- No Steam id, tag, name or path is ever logged (hop.lua's rules); logs give
--- the role, the age and counts only. Nothing is deleted. An autotest run
--- reads and logs the ticket but leaves the arrival to its own runner.
+-- Without transport.resolve_friend_tag and set_admission no ticket acts.
+-- No Steam id, tag, name or path is ever logged.
 
 local M = {}
 
 local log = require("mod.logger").get("INVITE")
 
-M.TICKET = "mp_invite.txt"     -- in KR1's own save folder
+M.TICKET = "mp_invite.txt"     -- in the running game's own save folder
 M.USED = "mp_invite used\n"    -- a used-up ticket (the whole file)
 M.MAX_BYTES = 128              -- larger is refused unread
 M.MAX_AGE_S = 120
 M.MAX_TIME_DIGITS = 12
 M.TAG_LEN = 8                  -- lowercase hex
 M.STEAM_ID_LEN = 17
-M.GAME = "kr1"                 -- co-op invites are KR1 only
-M.SAVE_FOLDER = "kingdom_rush"
 M.MAP_SETTLE_FRAMES = 60       -- as the autotest runner lets the map finish init
 M.ARRIVAL_MAX_S = 300          -- a taken ticket that hasn't reached the map by then is dropped
 M.JOIN_GRACE_S = 5             -- past transport.HANDSHAKE_TIMEOUT
@@ -94,25 +62,36 @@ local function own_game()
   return require("mod.coop.game_profile").game()
 end
 
--- Reads the ticket once this game's save folder is KR1's. now: os.time()
+-- The save folder of game (hop.GAMES[game].folder), or nil for a game that
+-- has none.
+function M.save_folder(game)
+  local ok, hop = pcall(require, "mod.coop.hop")
+  local row = ok and type(hop) == "table" and type(hop.GAMES) == "table"
+    and type(game) == "string" and rawget(hop.GAMES, game) or nil
+  local folder = type(row) == "table" and row.folder or nil
+  return type(folder) == "string" and folder:match("^[%w_]+$") and folder or nil
+end
+
+-- Reads the ticket once this game's save folder is its own. now: os.time()
 -- (tests pass their own). Returns why nothing was taken, or nil.
 function M.read(now)
   if M._checked then return "checked" end
   local fs = love and love.filesystem
   if type(fs) ~= "table" or type(fs.getSaveDirectory) ~= "function" then return "no fs" end
-  if own_game() ~= M.GAME then
+  local folder = M.save_folder(own_game())
+  if not folder then
     M._checked = true
-    return "not kr1"
+    return "not a co-op game"
   end
   local save = fs.getSaveDirectory()
   local leaf = type(save) == "string" and save:match("([^/\\]+)$") or nil
-  if not leaf or leaf:lower() ~= M.SAVE_FOLDER then return "save folder not set" end
+  if not leaf or leaf:lower() ~= folder then return "save folder not set" end
   M._checked = true
   now = now or os.time()
   local ok_e, there = pcall(fs.exists, M.TICKET)
   if not (ok_e and there) then return "none" end
-  -- S319-1 (S308-M5): only the save folder's own file, never one that an
-  -- add-on or the exe ships at the same name (it is neither read nor written).
+  -- Only the save folder's own file, never one an add-on or the exe ships
+  -- under the same name.
   local ok_d, real = pcall(fs.getRealDirectory, M.TICKET)
   if not ok_d or type(real) ~= "string" or real ~= save then
     log.info("invite ticket ignored: not in the save folder")
@@ -144,8 +123,7 @@ function M.read(now)
   return nil
 end
 
--- The overlay's short notice line (the M key's "Use the CO-OP save" message
--- uses the same two fields).
+-- The overlay's short notice line.
 local function notice(text)
   rawset(_G, "_mp_last_ping", text)
   rawset(_G, "_mp_last_ping_frame", rawget(_G, "_mp_frame") or 0)
@@ -170,8 +148,8 @@ local function drop(why)
   log.info("invite arrival dropped: %s", why)
 end
 
--- The friend's Steam ID for tag through step 2's resolver, or nil. Only a
--- 17-digit 7656... id is taken (lobby.submit_join's direct connect shape).
+-- The friend's Steam ID for tag, or nil. Only a 17-digit 7656... id is
+-- taken (lobby.submit_join's direct connect shape).
 local function resolve(transport, tag)
   if type(transport.resolve_friend_tag) ~= "function" then return nil end
   local ok, sid = pcall(transport.resolve_friend_tag, tag)
@@ -188,15 +166,15 @@ local function set_admission(transport, mode, sid)
   return ok and set == true
 end
 
--- Drops a set_admission that no host_game took (step 2's clear_admission),
--- so a later manual host isn't invite only. Skipped when it is missing.
+-- Drops a set_admission that no host_game took, so a later manual host
+-- isn't invite only.
 local function clear_admission(transport)
   if type(transport.clear_admission) ~= "function" then return end
   if not pcall(transport.clear_admission) then log.error("invite admission not cleared") end
 end
 
 -- The lobby's join panel, then a direct connect to sid. The input field is
--- emptied again at once, on every path (S319-3), so the id is never on
+-- emptied again at once, on every path, so the id is never on
 -- screen; a throw from submit_join is raised again after that.
 local function start_join(lobby, sid, now)
   if lobby.state == "HIDDEN" then lobby.show() end
@@ -328,13 +306,12 @@ function M.update(now)
 end
 
 -- The join again, to the same friend. For a Try again button's click
--- handler only, never a timer, an update or a toast (S308-M6, S319-4); and
--- one try per failure message shown, whoever calls it. True when a join
--- started.
+-- handler only, never a timer; one try per failure message shown. True when
+-- a join started.
 function M.try_again(now)
   local sid = M._retry_sid
   if not sid or M.pending or not M._retry_armed then return false end
-  M._retry_armed = false   -- S319-4: one try per failure shown
+  M._retry_armed = false
   local ok = pcall(function()
     if require("mod.net.transport").is_connected() then error("connected") end
     log.info("invite join: try again")

@@ -1,25 +1,21 @@
--- TASK-719 (W17A-01): custom atlas for the 6 Origins shop items.
+-- Custom atlas for the 6 Origins shop items.
 --
--- Origins' own items have no art in any of the three Steam exes
--- (docs/research/shop-and-gems-engine-audit.md section 3), so the mod ships
--- one mod-made 2048x1024 page, shop_kro_custom.png (no vanilla pixels). The
--- 48 frames below are copied from
--- maps/_art_library/shop_kro/packed/shop_kro_custom.lua ({x, y, w, h} of
--- f_quad; every frame is untrimmed, so size = {w, h} and trim = 0).
+-- Origins' own items have no art in any of the three exes, so the mod ships
+-- one mod-made 2048x1024 page, shop_kro_custom.png (no vanilla pixels). Every
+-- frame is untrimmed, so size = {w, h} and trim = 0.
 --
 -- Every frame name starts with "kro_", so none can clash with a vanilla frame
 -- (KRF gui_common has backPack_icons_0007/0008: ours are kro_backPack_icons_*).
 -- A name that is already in image_db and is not ours is left alone and counted.
 --
--- register(image_db) follows image_db:add_image / preload_atlas
--- (decompiled/kr1/lib/klove/image_db.lua:604-640, :388-415): one db_images
+-- register(image_db) follows image_db:add_image / preload_atlas: one db_images
 -- entry {image, w, h} under the page key, then one db_atlas frame per name
 -- with quad, atlas, group and ref_scale. Our group is our own, so no vanilla
--- unload_atlas (:312-318) removes our frames, and purge_atlas (:336-353)
--- keeps the page while any frame points at it.
+-- unload_atlas removes our frames, and purge_atlas keeps the page while any
+-- frame points at it.
 --
 -- No fallback: if the page can't be loaded nothing is registered and the
--- caller gets false + a reason (SH-R14: the Origins page is then not offered).
+-- caller gets false + a reason (the Origins page is then not offered).
 
 local log = require("mod.logger").get("SHOPART")
 
@@ -34,19 +30,15 @@ M.FRAME_COUNT = 48
 -- A gui_shop frame from the running game sets the scale when one is loaded
 -- (the custom icons are drawn at the size of the vanilla inaps_* frames).
 M.REF_FRAME = "inaps_Icons_0001"
--- W17B-05: in a level gui_shop is out (screen_map.required_textures only),
+-- In a level gui_shop is not loaded (screen_map.required_textures only),
 -- so the bag icons take the scale of a game_gui frame: gui_common's
--- main_icons (KR1/KRF _0001, Origins _0005, as xgame_loader SHOP_SETS refs).
+-- main_icons (KR1/KRF _0001, Origins _0005).
 -- With none of these in, our live frames keep the scale they have.
 M.REF_FRAMES = {M.REF_FRAME, "main_icons_0001", "main_icons_0005"}
--- W22B-01 (BUG-22-3): per-frame factor on that scale. The dome is lent for
--- each of Origins' teleport_bubble frames (xgame_loader SHOP_REMAP_FRAMES),
--- 8 small bubbles per enemy in fx_gem_timewarp_bubble and
--- user_item_teleport_scroll; at 1 each dome hid whole towers (~90 px).
--- W33A-01: every lent VFX frame gets a factor, so its drawn size is that of
--- the vanilla frames in the same role (fullhd px of the 3 games' atlases;
--- our px * factor, then the level scale like theirs). Probe: w33a_01
--- size check. Size per role, vanilla refs in brackets:
+-- Per-frame factor on that scale. Each lent VFX frame is drawn at the size of
+-- the vanilla frames in the same role (fullhd px; our px * factor, then the
+-- level scale). The dome is lent for 8 small bubbles per enemy; at 1 each dome
+-- hid whole towers. Size per role, vanilla refs in brackets:
 M.FRAME_SCALE = {
   -- 8 bubbles per enemy, offsets within +-36: 29 px (unstable heal 28x37)
   kro_vfx_timewarp_dome = 0.16,

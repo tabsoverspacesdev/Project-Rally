@@ -1,15 +1,10 @@
--- coop/commands.lua — Command capture and replay for multiplayer
--- Phase 2: Actual hook implementation
---
--- This module intercepts game commands and routes them through the
--- lockstep system for multiplayer synchronization.
+-- coop/commands.lua - captures game commands and routes them through the
+-- lockstep queue.
 
 local M = {}
 
--- Dependencies (will be set during initialization)
-local main_hook = nil  -- Reference to main_hook module
+local main_hook = nil  -- set by install_hooks
 
--- Command type constants
 M.CMD_TOWER_BUILD    = 1
 M.CMD_TOWER_UPGRADE  = 2
 M.CMD_TOWER_SELL     = 3
@@ -21,13 +16,10 @@ M.CMD_RAIN_OF_FIRE   = 8
 M.CMD_REINFORCEMENT  = 9
 M.CMD_HERO_ABILITY   = 10
 
--- Player ID for this client (1 or 2)
 M.local_player_id = 1
 
--- Hook state
 M.hooks_installed = false
 
--- Original function references (saved before patching)
 M._originals = {}
 
 --------------------------------------------------------------------------------
@@ -129,7 +121,6 @@ end
 -- Command Queueing
 --------------------------------------------------------------------------------
 
--- Queue a command through main_hook
 local function queue_command(cmd)
   if main_hook and main_hook.enabled then
     main_hook.queue_local_command(cmd)
@@ -138,16 +129,13 @@ end
 
 --------------------------------------------------------------------------------
 -- Hook Implementations
--- These wrap game functions to capture commands
 --------------------------------------------------------------------------------
 
--- Check if multiplayer is enabled
 local function is_mp_enabled()
   return main_hook and main_hook.enabled and main_hook.in_game
 end
 
--- Hook: Tower menu button callback (handles build, upgrade, sell, power)
--- Location: TowerMenu:button_callback in game_gui.lua
+-- Wraps TowerMenu:button_callback (game_gui.lua): build, upgrade, sell, power.
 local function hook_tower_menu_callback(original_fn)
   return function(self, button, item, entity, mouse_button, x, y)
     if not is_mp_enabled() then
@@ -158,12 +146,9 @@ local function hook_tower_menu_callback(original_fn)
     local cmd = nil
 
     if action == "tw_upgrade" or action == "tw_unblock" then
-      -- Tower build (from holder) or upgrade (from tower)
       if entity.tower_holder then
-        -- Building new tower
         cmd = M.cmd_tower_build(entity.tower.holder_id, item.action_arg)
       else
-        -- Upgrading existing tower
         cmd = M.cmd_tower_upgrade(entity.id, item.action_arg)
       end
     elseif action == "tw_sell" then
@@ -174,30 +159,25 @@ local function hook_tower_menu_callback(original_fn)
 
     if cmd then
       queue_command(cmd)
-      -- In lockstep mode, we'd queue and wait. For now, execute immediately.
     end
 
     return original_fn(self, button, item, entity, mouse_button, x, y)
   end
 end
 
--- Hook: Next wave button click
--- Location: NextWaveButton:on_click and related in game_gui.lua
+-- NextWaveButton:on_click (game_gui.lua). Returns true to allow the action.
 local function hook_send_next_wave(store)
   if not is_mp_enabled() then
-    return true  -- Allow the action
+    return true
   end
 
   local cmd = M.cmd_call_wave()
   queue_command(cmd)
 
-  -- For now, allow the action immediately
-  -- In full lockstep: would queue and block until synced
   return true
 end
 
--- Hook: Power 1 (Rain of Fire) fire
--- Location: Power1Button:fire in game_gui.lua
+-- Power1Button:fire (Rain of Fire) in game_gui.lua.
 local function hook_power1_fire(original_fn)
   return function(self, wx, wy)
     if is_mp_enabled() then
@@ -208,8 +188,7 @@ local function hook_power1_fire(original_fn)
   end
 end
 
--- Hook: Power 2 (Reinforcement) fire
--- Location: Power2Button:fire in game_gui.lua
+-- Power2Button:fire (Reinforcement) in game_gui.lua.
 local function hook_power2_fire(original_fn)
   return function(self, wx, wy)
     if is_mp_enabled() then
@@ -220,8 +199,7 @@ local function hook_power2_fire(original_fn)
   end
 end
 
--- Hook: Power 3 (Hero ability) fire
--- Location: Power3Button:fire in game_gui.lua
+-- Power3Button:fire (hero ability) in game_gui.lua.
 local function hook_power3_fire(original_fn)
   return function(self, wx, wy)
     if is_mp_enabled() then
@@ -237,7 +215,6 @@ local function hook_power3_fire(original_fn)
   end
 end
 
--- Hook: Rally point change (for barracks)
 local function hook_rally_change(entity, new_pos)
   if not is_mp_enabled() then return end
 
@@ -245,7 +222,6 @@ local function hook_rally_change(entity, new_pos)
   queue_command(cmd)
 end
 
--- Hook: Hero move (nav_rally.new = true)
 local function hook_hero_move(entity, new_pos)
   if not is_mp_enabled() then return end
 
@@ -257,10 +233,8 @@ end
 
 --------------------------------------------------------------------------------
 -- Command Execution
--- These functions apply commands to the game state
 --------------------------------------------------------------------------------
 
--- Execute a single command
 function M.execute_command(cmd, store, simulation)
   if not store or not simulation then
     return false, "No game state"
@@ -269,7 +243,6 @@ function M.execute_command(cmd, store, simulation)
   local E = rawget(_G, "E") or require("entity_db")
 
   if cmd.type == M.CMD_TOWER_BUILD then
-    -- Find the tower holder and set upgrade_to
     for _, entity in pairs(store.entities or {}) do
       if entity.tower and entity.tower.holder_id == cmd.holder_id then
         entity.tower.upgrade_to = cmd.tower_type
@@ -301,7 +274,7 @@ function M.execute_command(cmd, store, simulation)
       if power.level < power.max_level then
         power.level = power.level + 1
         power.changed = true
-        -- Gold deduction happens in the original callback
+        -- The original callback deducts the gold.
       end
       return true
     end
@@ -373,7 +346,6 @@ end
 -- Hook Installation
 --------------------------------------------------------------------------------
 
--- Install all command capture hooks
 function M.install_hooks(hook_module)
   if M.hooks_installed then
     return true
@@ -381,18 +353,11 @@ function M.install_hooks(hook_module)
 
   main_hook = hook_module
 
-  -- Try to hook into game_gui classes
-  -- Note: These hooks need to be installed when the game classes are loaded
-  -- For now, we use a polling approach in main_hook to detect game state
-
-  -- Store originals for restoration
   M._originals = {}
 
-  -- Hook into global game_gui if it exists
   local ok = pcall(function()
     local game_gui = rawget(_G, "game_gui")
     if game_gui then
-      -- Hook TowerMenu if it exists
       if game_gui.towermenu and game_gui.towermenu.button_callback then
         M._originals.tower_menu_callback = game_gui.towermenu.button_callback
         game_gui.towermenu.button_callback = hook_tower_menu_callback(M._originals.tower_menu_callback)
@@ -404,13 +369,11 @@ function M.install_hooks(hook_module)
   return true
 end
 
--- Remove all command capture hooks
 function M.remove_hooks()
   if not M.hooks_installed then
     return true
   end
 
-  -- Restore originals
   local ok = pcall(function()
     local game_gui = rawget(_G, "game_gui")
     if game_gui and M._originals.tower_menu_callback then
@@ -429,7 +392,6 @@ end
 -- Debug
 --------------------------------------------------------------------------------
 
--- Get command type name
 function M.get_command_name(cmd_type)
   local names = {
     [M.CMD_TOWER_BUILD] = "TOWER_BUILD",
@@ -446,7 +408,6 @@ function M.get_command_name(cmd_type)
   return names[cmd_type] or "UNKNOWN"
 end
 
--- Format command for logging
 function M.format_command(cmd)
   local name = M.get_command_name(cmd.type)
   local details = ""

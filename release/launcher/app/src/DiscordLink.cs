@@ -1,4 +1,4 @@
-// The Discord invite link (TASK-302). The URL comes only from the launcher's config
+// The Discord invite link. The URL comes only from the launcher's config
 // (launcher.json, "discordInvite"); nothing is built in. While it is empty or not an invite
 // in one of the two forms below, the page shows no link at all.
 using System.Text.RegularExpressions;

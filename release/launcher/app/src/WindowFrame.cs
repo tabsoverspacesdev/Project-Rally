@@ -1,4 +1,4 @@
-// The launcher window has no Windows title bar (TASK-283). The page draws its own bar and
+// The launcher window has no Windows title bar. The page draws its own bar and
 // asks for window actions by name through the "win" command; nothing else is accepted.
 // MainForm does the actions. This file holds the parts the self tests can check.
 using System;

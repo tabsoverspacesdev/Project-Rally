@@ -1,4 +1,4 @@
-// Tests for first-run setup (src/Setup.cs, TASK-197) against a fake release feed on
+// Tests for first-run setup (src/Setup.cs) against a fake release feed on
 // 127.0.0.1, with an ephemeral release key. Everything is written in the temp folder;
 // the shortcuts go to a temp folder and no launcher is started.
 using System;
@@ -11,7 +11,7 @@ namespace CoopLauncher
 {
     internal static partial class Tests
     {
-        // S323-2 (TASK-323): with %APPDATA% unresolved the settings path is relative; the launcher
+        // With %APPDATA% unresolved the settings path is relative; the launcher
         // must never read, make or write settings.lua in its working folder.
         static void SettingsPathTests(string tmp)
         {
@@ -42,10 +42,10 @@ namespace CoopLauncher
             string sx = Sha(U("x"));
             var ui = new[] { "ui/index.html", sx };
             Check(!Setup.Needed(full, sx, sx, ui), "setup: a full folder with the pinned DLLs and ui runs the window");
-            // S257-1: DLLs beside the exe that aren't this build's own never load; setup runs.
+            // DLLs beside the exe that aren't this build's own never load; setup runs.
             Check(Setup.Needed(full), "setup: look-alike WebView2 DLLs beside the exe set up first");
             Check(Setup.Needed(full, sx, null, ui), "setup: no pin for the loader sets up first");
-            // S257-3: the page gets the bridge only from exactly the ui\ files this build shipped.
+            // The page gets the bridge only from exactly the ui\ files this build shipped.
             Check(Setup.Needed(full, sx, sx, null), "setup: no ui pins sets up first");
             Check(Setup.Needed(full, sx, sx, new[] { "ui/index.html", Sha(U("y")) }), "setup: a planted ui\\index.html sets up first");
             Check(Setup.Needed(full, sx, sx, new[] { "ui/index.html", sx, "ui/app.js", sx }), "setup: a pinned ui file that is missing sets up first");
@@ -172,7 +172,7 @@ namespace CoopLauncher
                 }
                 else Check(false, "setup: test junction made");
 
-                // S197-8: files the release doesn't have are removed first; the launcher's data stays.
+                // Files the release doesn't have are removed first; the launcher's data stays.
                 string sroot = freshRoot();
                 Directory.CreateDirectory(Path.Combine(sroot, "ui", "deep"));
                 Directory.CreateDirectory(Path.Combine(sroot, "art"));
@@ -184,7 +184,7 @@ namespace CoopLauncher
                 Check(kept.All(f => File.ReadAllText(Path.Combine(sroot, f)) == "planted"), "setup: the launcher's own data is left alone");
                 Check(File.ReadAllBytes(Path.Combine(sroot, "ui", "index.html")).SequenceEqual(files["ui/index.html"]), "setup: the release's ui\\ is in place");
 
-                // Repair (TASK-257): an install that fails its pins is reinstalled over, through the
+                // Repair: an install that fails its pins is reinstalled over, through the
                 // same signed path, keeping the launcher's data; never a dead end.
                 Action<string> breakUi = r =>
                 {
@@ -213,7 +213,7 @@ namespace CoopLauncher
                 var sres2 = Setup.Install(upd(), rroot, rroot, Path.Combine(top, "shortcuts repair"), quiet);
                 Check(sres2.Installed && sres2.Message.StartsWith("Repaired") && repaired(rroot), "setup repair: the installed launcher repairs its own folder");
                 Check(sres2.Repaired && rres.Repaired && !res.Repaired, "setup repair: a repair (and only a repair) starts the launcher with " + Setup.RepairedFlag);
-                // S257-4: once, never a loop. Started after a repair, a folder that still fails stops.
+                // Once, never a loop. Started after a repair, a folder that still fails stops.
                 Check(Setup.Decide(rroot, true, need) == Setup.Start.Window && Setup.Decide(rroot, false, need) == Setup.Start.Window, "setup repair: a repaired folder opens the window");
                 breakUi(rroot);
                 before = srv.Requests;
@@ -222,7 +222,7 @@ namespace CoopLauncher
                 string failMsg = Setup.RepairFailedMessage(rroot);
                 Check(failMsg.Contains("stopped") && failMsg.Contains("delete " + Path.Combine(rroot, SelfUpdate.ExeName)), "setup repair: the stop message says what to do");
                 Check(Setup.Decide(Path.Combine(top, "lone"), true, need) == Setup.Start.RepairFailed, "setup repair: the flag never sends a lone exe back to setup");
-                // S257-5: with update checks off, the installed launcher asks before a repair downloads.
+                // With update checks off, the installed launcher asks before a repair downloads.
                 var off = new LauncherConfig { checkUpdates = false };
                 Check(Setup.AskBeforeRepair(rroot, rroot, off) && !Setup.AskBeforeRepair(rroot, rroot, new LauncherConfig()), "setup repair: checks off asks first; checks on doesn't");
                 Check(!Setup.AskBeforeRepair(lone, rroot, off), "setup repair: the lone exe (an install the player started) doesn't ask");                // A bad release is refused and the broken install is left as it was.
@@ -291,7 +291,7 @@ namespace CoopLauncher
             }
         }
 
-        // TASK-315 c: the launcher's own uninstall, on a fake LocalAppData in the test temp.
+        // The launcher's own uninstall, on a fake LocalAppData in the test temp.
         static void UninstallTests(string tmp)
         {
             string top = Path.Combine(tmp, "uninst"), lad = Path.Combine(top, "Local"), root = Path.Combine(lad, AppInfo.DataFolderName);
@@ -318,7 +318,7 @@ namespace CoopLauncher
             int before = count();
             Func<bool> notAdmin = () => false;
 
-            // S315U-6/8/9: the confirm refuses before the yes.
+            // The confirm refuses before the yes.
             var t0 = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);
             string hand = Uninstall.ByHand(root, lnks);
             Check(hand.Contains(root) && lnks.All(l => hand.Contains(l)), "S315U-8: the by-hand text lists the folder and both shortcuts");
@@ -332,7 +332,7 @@ namespace CoopLauncher
             Check(Uninstall.YesProblem(true) == Uninstall.AskProblem(false, true, 0, DateTime.MinValue, t0, hand) && Uninstall.YesProblem(false) == null,
                 "WARDEN-195: work started while the box was open stops the yes, with the same text");
 
-            // S315U-2: never from an elevated launcher.
+            // Never from an elevated launcher.
             ThrowsMsg(() => Uninstall.Run(root, lad, root, lnks, exe, Setup.ShortcutTarget, 1, 0, () => true), "administrator", "uninstall: an elevated launcher refuses");
 
             // Refused, and nothing deleted.
@@ -357,7 +357,7 @@ namespace CoopLauncher
             string renamed = Path.Combine(top, "Programs", "Other.lnk");
             SaveLnk(renamed, exe);
             Check(!Uninstall.OurShortcut(renamed, new[] { renamed }, exe, Setup.ShortcutTarget), "uninstall: a shortcut with another name isn't");
-            // WARDEN-192: a Desktop that is a link (a synced folder) still counts; the target decides.
+            // A Desktop that is a link (a synced folder) still counts; the target decides.
             string realDesk = Path.Combine(top, "SyncedDesktop"), deskLink = Path.Combine(top, "DesktopLink");
             Directory.CreateDirectory(realDesk);
             if (Junction(deskLink, realDesk))
@@ -369,8 +369,8 @@ namespace CoopLauncher
             }
             else Check(false, "uninstall: couldn't make the Desktop junction");
 
-            // S315U-2: a folder swapped for a junction between its check and the walk is never
-            // walked; the stop says what was removed (S315U-5).
+            // A folder swapped for a junction between its check and the walk is never
+            // walked; the stop says what was removed.
             string lad3 = Path.Combine(top, "Local3"), root3 = Path.Combine(lad3, AppInfo.DataFolderName);
             Directory.CreateDirectory(Path.Combine(root3, "swap"));
             File.WriteAllText(Path.Combine(root3, "swap", "f.txt"), "x");
@@ -406,7 +406,7 @@ namespace CoopLauncher
                 "S315U-1: ping only by its full System32 path, never by bare name");
             Check(Uninstall.FinishCommand(root, new[] { Path.Combine(root, "a%PATH%.dll") }) == null, "uninstall: a '%' in a path: no finish, the player is told");
             Check(Uninstall.FinishCommand(root, new[] { Path.Combine(root, "webview", "y.dat") }) == null, "uninstall: something left below the top: no finish");
-            // S315U-1 probe: a ping.bat where the old working folder was never runs.
+            // A ping.bat where the old working folder was never runs.
             string plant = Path.Combine(Path.GetTempPath(), "ping.bat"), marker = Path.Combine(top, "planted-ran.txt");
             File.WriteAllText(plant, "@echo x> \"" + marker + "\"\r\n");
             Check(!Uninstall.StartFinish(root, r.Left, AddonImport.Resolved(victim)), "S315U-2: no finish when the folder no longer resolves to itself");
@@ -418,7 +418,7 @@ namespace CoopLauncher
         }
 
 #if TESTRUN
-        // TASK-423: --test-uninstall runs the button's uninstall on the button's scope. Each case
+        // --test-uninstall runs the button's uninstall on the button's scope. Each case
         // gets its own fake LocalAppData with the launcher's folder, a read-only file, a cache,
         // a junction to a victim folder, our shortcut and another program's shortcut of our name.
         static void TestUninstallTests(string tmp)

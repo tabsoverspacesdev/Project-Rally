@@ -7,7 +7,7 @@
 // also reads a whole file from memory with it, so the bytes it checks are the bytes
 // it writes.
 //
-// Names are read the way Python's zipfile reads them (S198 notes 1-2): cut at a NUL,
+// Names are read the way Python's zipfile reads them: cut at a NUL,
 // then `\` turned into `/`. A repeated name (after that) sets HasDuplicates; Find
 // returns the last one, as zipfile does.
 using System;
@@ -203,7 +203,7 @@ namespace CoopLauncher
                 throw new InvalidDataException("zip entry too large: " + e.Name);
             if ((e.Flags & 0x1) != 0) throw new InvalidDataException("encrypted entry: " + e.Name);
             // A STORED entry is its bytes: two sizes that disagree mean a damaged or crafted
-            // directory (S197-7). Checked before anything is read.
+            // directory. Checked before anything is read.
             if (e.Method == 0 && e.CompressedSize != e.Size) throw new InvalidDataException("stored entry sizes differ: " + e.Name);
             byte[] lh = ReadAt(e.AbsOffset, 30);
             if (BitConverter.ToUInt32(lh, 0) != LocalSig) throw new InvalidDataException("local header is damaged: " + e.Name);

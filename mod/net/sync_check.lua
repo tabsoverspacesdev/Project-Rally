@@ -5,7 +5,7 @@
 -- all players to detect simulation divergence. The hash is a drift
 -- detector, not a sync mechanism.
 --
--- Hash scope (TASK-012). Only state that is meant to agree is hashed, and
+-- Hash scope. Only state that is meant to agree is hashed, and
 -- every entity is keyed by an identity that is the same on all machines:
 --   S  scalars: store.tick, gold, lives, wave
 --   T  towers by holder_id ("h:<holder>"): template + level
@@ -14,7 +14,7 @@
 --   E  other damageable entities with host IDs (< CLIENT_ID_OFFSET):
 --      id + template + HP (enemies, reinforcements, hero summons).
 --      Enemies also hash their position on a POS_GRID cell (see below).
---      A unit's `shield` entity (TASK-237) goes on its owner's E line as
+--      A unit's `shield` entity goes on its owner's E line as
 --      shield=<hp>, never as an E line of its own: each side's boss script
 --      makes it locally (KRO eb_drow_queen.update -> decal_drow_queen_shield,
 --      health hp 0, host id < 100000, client id 100000+), so by its own id
@@ -41,7 +41,7 @@
 --
 -- Detection is symmetric: the local hash of every net tick is remembered,
 -- so a peer hash that arrives after we passed that tick is still compared
--- (previously only the trailing side ever compared). TASK-039: the leader
+-- (not only on the trailing side). The leader
 -- keeps HISTORY_NET_TICKS of hashes, far more than the lead seen over Steam.
 -- A peer hash for a tick we no longer hold is counted as too_old and
 -- logged, never ignored. Breakdown lines (the whole state, large) are kept
@@ -61,7 +61,7 @@ local log = require("mod.logger").get("SYNC")
 --------------------------------------------------------------------------------
 
 M.CLIENT_ID_OFFSET = 100000      -- client-local entity IDs start here (host_authority)
--- Local hashes kept for a peer that runs behind (TASK-039). Measured host
+-- Local hashes kept for a peer that runs behind. Measured host
 -- leads over Steam: 39, 141 (loaded VM) and 16 net ticks. 1500 net ticks
 -- is 2.5 min at 10 per s (60 game ticks/s), the same lead combat_events
 -- trusts (K_ABS_AHEAD = 9000 game ticks). Cost: one number per tick plus a compared-pid table,
@@ -74,10 +74,8 @@ M.TOO_OLD_LINES = 5              -- too_old lines logged before thinning
 M.TOO_OLD_LOG_GAP = 100          -- after that, at most one line per N net ticks (10 s)
 M.SUMMARY_EVERY_NET_TICKS = 100  -- DESYNC SUMMARY line every N net ticks (10 s)
 M.MAX_BREAKDOWN_LINES = 150      -- cap on lines written per breakdown dump
--- Breakdown dumps per level (TASK-022). TASK-243: 5 dumps 10 net ticks
--- apart were all spent on the first minute (KRO L11: the autotest hero XP
--- ramp), so a 22000-tick level's drift went untyped. Now the gap doubles
--- after each dump up to BREAKDOWN_MAX_GAP: 12 dumps cover about 3600 net
+-- Breakdown dumps per level. Evenly spaced dumps would all be spent in the
+-- first minute of a long level, so the gap doubles after each dump up to BREAKDOWN_MAX_GAP: 12 dumps cover about 3600 net
 -- ticks (6 min) from the first desync. Each dump's header carries the
 -- per-part hashes (S T B H E), so diffing the two sides' headers types
 -- every dump even when its lines run past MAX_BREAKDOWN_LINES.
@@ -155,7 +153,7 @@ local function entry_text(e)
   return s
 end
 
--- The live entity `ent` holds as `shield` (TASK-237), or nil. Only KRO's
+-- The live entity `ent` holds as `shield`, or nil. Only KRO's
 -- eb_drow_queen sets one (kr3 game_scripts eb_drow_queen.update; no other
 -- `.shield =` in the KR1, KRF or KRO scripts).
 local function held_shield(ent, entities)
@@ -258,7 +256,7 @@ function M.compute_state_hash(store)
 
   local lines = build_lines(store)
   local h = 7
-  -- Per-part hashes (TASK-243), for breakdown headers only; the state hash
+  -- Per-part hashes, for breakdown headers only; the state hash
   -- is unchanged.
   local parts = {}
   for i = 1, #lines do
@@ -406,7 +404,7 @@ local function note_too_old(t, pid, player_data, net_tick)
   M._too_old_seen[player_data] = true
   M.too_old = M.too_old + 1
   -- Every one is counted; lines: the first TOO_OLD_LINES, then at most one
-  -- per TOO_OLD_LOG_GAP net ticks (security T39-1).
+  -- per TOO_OLD_LOG_GAP net ticks.
   local last = M._too_old_logged_at
   if M.too_old <= M.TOO_OLD_LINES or last == nil or net_tick < last
       or net_tick - last >= M.TOO_OLD_LOG_GAP then
@@ -573,7 +571,7 @@ function M.check_desync_n_player(net_tick, pending_ticks, local_player_id, local
     M.desync_count = 0
   end
 
-  -- Running totals on both sides (TASK-039); new fields go at the end.
+  -- Running totals on both sides; new fields go at the end.
   if net_tick % M.SUMMARY_EVERY_NET_TICKS == 0 then
     log.info("DESYNC SUMMARY nt=%d compared=%d desyncs=%d logged=%d too_old=%d",
         net_tick, M.compared_total, M.desync_total, #M.desync_log, M.too_old)
@@ -586,7 +584,7 @@ end
 -- Reset
 --------------------------------------------------------------------------------
 
---- A synced restart (TASK-470, lockstep._restart_clear_queue): net ticks start
+--- A synced restart (lockstep._restart_clear_queue): net ticks start
 --- over at 0, so everything keyed by net tick goes; the level totals stay.
 function M.restart_reset()
   M.desync_count = 0

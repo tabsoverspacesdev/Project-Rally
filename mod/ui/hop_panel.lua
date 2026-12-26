@@ -1,22 +1,19 @@
--- ui/hop_panel.lua: the hop's Onward screen inside the lobby panel (TASK-297)
+-- ui/hop_panel.lua: the hop's Onward screen inside the lobby panel.
 --
--- docs/design/full-game-vision.md B4 H0: Onward to the next game works only
--- when every player owns it, has it installed, and has co-op of this build
--- in it. Until then the host's Onward stays greyed (the game's own disabled
--- tint) and one line per player says who is missing what, worded as H0's
--- table and H0a's install row. Only the host can press Onward (H1); a
--- joiner's stays greyed. A player with no answer yet shows "Checking <name>..."
--- on the host and nothing on a joiner (H0: "nothing extra").
+-- Onward to the next game works only when every player owns it, has it
+-- installed, and has co-op of this build in it. Until then Onward stays
+-- greyed and one line per player says who is missing what. Only the host can
+-- press Onward. A player with no answer yet shows "Checking <name>..." on the
+-- host and nothing on a joiner.
 --
 -- When anyone lacks the game, a STEAM STORE button sits next to the first
 -- such line. It opens a fixed https store URL from STORE_URLS on this PC,
 -- nothing else: the destination only picks a key in that table, and no text
 -- from a peer is ever part of a URL.
 --
--- lobby.lua's show_hop(status, actions) (first open) and update_hop(status)
--- (each recheck, only while the screen is open) clear its panel and call
--- build().
--- status (filled by the hop code, see TASK-297 Log):
+-- lobby.lua's show_hop(status, actions) and update_hop(status) clear its
+-- panel and call build().
+-- status:
 --   to       destination game key: "kr1" | "kr2" | "kr3"
 --   is_host  true on the host
 --   players  list of { slot, me, name, code } (mod/net/hop_status.lua
@@ -42,11 +39,9 @@ local GAME_NAMES = { kr1 = "Kingdom Rush", kr2 = "Frontiers", kr3 = "Origins" }
 -- Panel layout (options_bg_notxt, 720x570; lobby rows use the same units).
 local HEADER_TEXT, HEADER_W, HEADER_Y = "ONWARD", 200, 40
 local NEXT_Y, NEXT_H = 100, 30
--- TASK-311: a friend's line with a long name ("<24 chars>...'s co-op for
--- Kingdom Rush is a different version") shrank to under half size in one
--- 420-wide line. Rows are now two lines tall when there is room (2 players:
--- 60 high, 64 apart), and only the row with the store button is 420 wide.
--- With more players the rows share the room down to one line each.
+-- Rows are two lines tall when there is room so long names don't shrink the
+-- text; only the row with the store button is 420 wide. With more players
+-- the rows share the room down to one line each.
 local LINES_X, LINES_Y, LINES_W = 60, 145, 420
 local LINES_BOTTOM_DY = 130               -- rows end above ONWARD/BACK (top ~sh-121)
 local LINE_GAP = 4
@@ -66,7 +61,7 @@ local PROBLEM_COLOR = { 255, 150, 100, 255 }  -- lobby's peer orange
 local CHECKING_COLOR = { 200, 200, 200, 255 }
 local READY_COLOR = { 100, 220, 100, 255 }    -- lobby READY green
 
--- hop_status.lua's codes (R1); each side words them with its own table.
+-- hop_status.lua's codes; each side words them with its own table.
 local CODE_OK, CODE_NOT_OWNED, CODE_NOT_INSTALLED = 0, 1, 2
 local CODE_NEEDS_COOP, CODE_OTHER_BUILD = 3, 4
 -- code -> {own line (campaign), friend line (name, campaign)}.
@@ -96,8 +91,8 @@ local function create_label(panel, text, w, h, size, rs)
   return lbl
 end
 
--- A peer's name for the screen, through the shared name filter (TASK-563:
--- bad UTF-8, control, invisible or bidi characters give the fallback), at
+-- A peer's name for the screen, through the shared name filter (bad UTF-8,
+-- control, invisible or bidi characters give the fallback), at
 -- most MAX_NAME_CHARS characters with "..." marking a cut.
 function M.safe_name(name, slot)
   local fallback = "Player " .. (tonumber(slot) and math.floor(slot) or "?")
@@ -175,7 +170,7 @@ end
 
 -- Builds the screen into panel (already cleared). Returns its views:
 -- {next, lines = {labels}, store, onward, back}.
--- units (TASK-336j, from lobby.lua): unit_k scales the game's views (header,
+-- units (from lobby.lua): unit_k scales the game's views (header,
 -- buttons) to map size, text_rs is the map's font unit. A level loads their
 -- sprites at 768/1080 size; without units they keep this screen's size.
 function M.build(panel, status, actions, units)

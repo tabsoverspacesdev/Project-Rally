@@ -1,36 +1,23 @@
 -- ui/loading_label.lua: the loading screen names the co-op level and its
--- difficulty (TASK-110), for example "Level 5 - Veteran".
+-- difficulty, for example "Level 5 - Veteran".
 --
 -- A co-op level plays on the host's difficulty whatever player 2's own
--- setting is. The status box is hidden from the frame a level start is
--- queued (TASK-096), so the line goes on the game's own loading screen.
+-- setting is, so the loading screen shows it.
 --
--- Source of the value: while a level loads, the director's active item is
--- the loading screen and its queued item is the game, whose store was built
--- from the start's args (all/director.lua:420-424, :470-474, :514). That
--- store.level_difficulty is what the level really plays (TASK-059 writes the
--- host's value into those args). With a comic first, the queued item is the
--- comic and the game is its game_item (:498-512).
+-- While a level loads, the director's queued item is the game (or a comic
+-- whose game_item is the game); its store.level_difficulty, built from the
+-- start's args, is what the level really plays.
 --
--- Look: a GGLabel child of the loading screen's own KWindow, in the game's
--- heading font "h" with the gold text and black shadow of the game's
--- end-of-level labels (kr1-desktop/data/kui_templates/game_gui_defeat_view.lua
--- :154-178), centred above the tips panel (screen_loading.lua:94-152). The
--- words are the game's own: _("Level") and LEVEL_SELECT_DIFFICULTY_*.
---
--- Lifetime: the game's KWindow draws and updates the label (no present-hook
--- drawing, no push/pop here). Each loading screen makes a new window
--- (screen_loading:init); the director destroys it with all its children
--- when the level replaces it (director.lua:692, :362; screen_loading:destroy).
--- update() runs every frame (from lobby.update) and looks at each new
--- loading window once.
+-- A GGLabel child of the loading screen's KWindow, styled like the game's
+-- end-of-level labels, centred above the tips panel. The director destroys
+-- it with the window (no push/pop here). update() runs every frame (from
+-- lobby.update) and looks at each new loading window once.
 
 local M = {}
 
 local log = require("mod.logger").get("LOADING_UI")
 
--- The game's string keys for difficulties 1 to 3 (kr1-desktop strings
--- en.lua:873, :1109, :951) and for the word "Level" (en.lua:1721).
+-- The game's string keys for difficulties 1 to 3 and for the word "Level".
 local DIFFICULTY_KEYS = {
   "LEVEL_SELECT_DIFFICULTY_CASUAL",
   "LEVEL_SELECT_DIFFICULTY_NORMAL",
@@ -135,8 +122,8 @@ local function build_label(loading, window, text)
   lbl.colors.text = { unpack(TEXT_COLOR) }
   lbl.colors.text_shadow = { unpack(SHADOW_COLOR) }
   lbl.colors.background = { 0, 0, 0, 0 }
-  -- Font made at the window's own scale, as the game's screens do
-  -- (screen_map.lua:188), so the text is sharp at any window size.
+  -- Font made at the window's own scale, as the game's screens do, so the
+  -- text is sharp at any window size.
   local scale = window.scale and window.scale.x
   if type(scale) == "number" and scale > 0 and scale < math.huge then
     lbl._font_scale = scale

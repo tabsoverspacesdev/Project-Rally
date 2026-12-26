@@ -1,4 +1,4 @@
-// A window with no Windows title bar (TASK-283, TASK-294). WndProc drops the caption and
+// A window with no Windows title bar. WndProc drops the caption and
 // keeps the system's left, right and bottom frame, so the taskbar, Aero Snap, Win+arrows,
 // the edges and the shadow stay the system's own. MainForm builds on it; no WebView2 type
 // is used here, so the self tests can open one.
@@ -12,7 +12,7 @@ namespace CoopLauncher
     internal class FramelessForm : Form
     {
         const int WM_NCCALCSIZE = 0x0083, WM_WINDOWPOSCHANGED = 0x0047;
-        bool _inPosChanged;               // inside WinForms' WM_WINDOWPOSCHANGED handling (TASK-294)
+        bool _inPosChanged;               // inside WinForms' WM_WINDOWPOSCHANGED handling
         const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20, DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -77,7 +77,7 @@ namespace CoopLauncher
         // at its own normal position and size. WinForms then sets the bounds again, in its
         // WM_WINDOWPOSCHANGED handling (Form.RestoreWindowBoundsIfNecessary), from the client
         // size it saved, converted with a caption this window doesn't have: every restore grew
-        // by the caption height, 31 px (TASK-294). Keep the system's bounds. So no Resize or
+        // by the caption height, 31 px. Keep the system's bounds. So no Resize or
         // Move handler on this form may set its bounds; none in the launcher does.
         protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
         {
@@ -104,7 +104,7 @@ namespace CoopLauncher
 
         // Centre again once the real size is set. MainForm's constructor creates the handle early
         // (CreateGraphics), while the form still has WinForms' default 300x300, so CenterScreen
-        // centred that size and the full window grew down and right of centre (TASK-294 review).
+        // centred that size and the full window grew down and right of centre.
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);

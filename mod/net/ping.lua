@@ -1,4 +1,4 @@
--- mod/net/ping.lua: each player's round trip to the host, in ms (TASK-300a).
+-- Each player's round trip to the host, in ms.
 --
 -- Fills require("mod.shared_state").ping_ms, keyed by player slot (the
 -- transport pid, host = 1), whole ms or nil while unknown:
@@ -21,10 +21,10 @@
 -- A round trip is our own clock (love.timer) from our ping to its pong; no
 -- time from the peer is ever read, so a lying peer can only answer late (a
 -- pong after MAX_RTT_S is no sample). Each ping's n is a nonce from a
--- private generator (S300-1), so no pong can leave before its ping came: the
+-- private generator, so no pong can leave before its ping came: the
 -- lowest value is the real link. A pong for an n we have no ping out for is
--- dropped. The host's rtt_all values age out after STALE_S (S300-2), and a
--- peer that left is forgotten at the next update (S300-3).
+-- dropped. The host's rtt_all values age out after STALE_S, and a
+-- peer that left is forgotten at the next update.
 -- Accuracy: packets are polled once a frame on each side, so a value is the
 -- link plus up to a frame on each side (a 1-5 ms VM link reads about
 -- 15-40 ms at 60 fps).
@@ -97,7 +97,7 @@ local function peer(pid)
   return p
 end
 
--- S300-1: a nonce no peer can guess, from our own generator. Never
+-- A nonce no peer can guess, from our own generator. Never
 -- math.random or love.math.random: the synced game RNG (main_hook seeds it
 -- on both sides) must not move. nil without love.math (then no ping).
 local rng = nil
@@ -351,7 +351,7 @@ local function on_all(packet, now, ls)
   st.n.all_in = st.n.all_in + 1
 end
 
--- Read helpers for the HUD (TASK-713, mod/ui top bar): a slot's live ms, a
+-- Read helpers for the HUD top bar: a slot's live ms, a
 -- whole number 0..SHOW_MAX_MS, or nil while unknown (the host's slot 1 is
 -- always nil: the HUD shows HOST there). Values come from shared_state's
 -- ping_ms as publish() wrote it; nothing is measured or sent here.

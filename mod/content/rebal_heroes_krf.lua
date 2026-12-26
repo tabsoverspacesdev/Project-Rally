@@ -1,12 +1,5 @@
--- TASK-712 (3.1): ReBBBorn balance inputs for the 16 Kingdom Rush Frontiers heroes.
---
--- Pure data. No requires, no globals, no side effects. Source:
--- docs/research/rebbb-balance-reference.md, "Hero ReBBB Stats Sheet", KRF block
--- (lines 1922-2081). Template names match mod/content/xgame_heroes.lua.
---
--- Only the sheet's INPUT numbers are here. Derived columns (EHP, DPS, "Total",
--- "w/ upgrades", "Average ..." rows, attack-count products such as Flurry 201
--- or Blood Axe 192) are left out on purpose. Recompute them from these numbers.
+-- ReBBBorn balance inputs for the 16 Frontiers heroes. Pure data, no side effects.
+-- Only the sheet's input numbers are here; recompute derived columns from them.
 --
 -- Units:
 --   hp, damage      engine units

@@ -1,6 +1,4 @@
--- Home star upgrades for ported towers (TASK-614 step 3; design
--- docs/design/cross-game-towers.md "G1 for every ported tower", research
--- docs/research/home-upgrade-trees-for-ported-towers.md).
+-- Home star upgrades for ported towers.
 --
 -- A ported tower plays its HOME game's star tree at the levels the host's
 -- session gives that game, capped by this level's cap:
@@ -21,19 +19,18 @@
 --            pass's entity_db pointed at the private db again. Only the
 --            private db's templates change; the ported ones are the same
 --            tables as their copies in the running game's db, the running
---            game's own templates are never touched (research trap 4).
+--            game's own templates are never touched.
 --   guard    a ported tower whose patched templates now name a template the
 --            running game lacks (a mod or fx the port doesn't carry), or
 --            whose home patch threw, is put back as it was before the patch
 --            (level 0 templates, and its class 0 in the home UP its scripts
 --            read, so every port of that class plays 0) with one error line
 --            naming what it needs.
---   native   gap A (design Q5): the running game's own name lists (the
---            eagle, consecrate, roar; S1's summon lists) gain the barracks
---            and summons of every game whose towers are in this level
---            (mod/coop/xgame_buffs.lua, the same B1 append the loader does
---            on its private db).
--- S614-2 (receiver checklist): host_tree nil means level 0 on both sides;
+--   native   the running game's own name lists (the eagle, consecrate,
+--            roar; summon lists) gain the barracks and summons of every
+--            game whose towers are in this level (mod/coop/xgame_buffs.lua,
+--            the same append the loader does on its private db).
+-- host_tree nil means level 0 on both sides;
 -- read only in a level, after the host's start send (a host reads only
 -- while a peer is in its session, when _send_upgrades_at_start ran before
 -- its start_battle); every level clamped again here; the tree returned is
@@ -68,7 +65,7 @@ M.MAX_NEEDS = 4         -- names a line shows per tower
 
 M.MAX_REASON = 80
 
--- An error's first line for the log (S614-4): the loader's short() scrub,
+-- An error's first line for the log: the loader's short() scrub,
 -- since these lines reach the peer's log stream. Drive and UNC paths and a
 -- chunk path Lua shortened to "..." (up to its ":<line>:") are blanked.
 function M.short(err)
@@ -314,7 +311,7 @@ local function apply_one(rec, cap)
   return parts
 end
 
--- Gap A: the running game's own lists gain the games whose towers are here.
+-- The running game's own lists gain the games whose towers are here.
 local function native_lists(rec)
   local running = rawget(_G, "KR_GAME") or "kr1"
   local loaded = {[running] = true}
@@ -370,7 +367,7 @@ end
 -- running UP:patch_templates) once per module table; the original stays on
 -- the module (WRAP_KEY). Wrapped again only when the original is back in
 -- place (a reset took the wrap off). Anything else there is a wrap above
--- ours, which already calls ours: wrapping it would loop (S614-3).
+-- ours, which already calls ours: wrapping it would loop.
 function M.hook(DI)
   if type(DI) ~= "table" or type(DI.patch_templates) ~= "function" then return false end
   local orig, cur = rawget(DI, M.WRAP_KEY), DI.patch_templates
@@ -396,7 +393,7 @@ function M.note_pass(L, pass, db, require_fn, live)
       warned = prev and prev.warned or M._warned_for(key)}
     -- No difficulty module (never in a game: all/systems.lua requires it):
     -- no apply, so no "xgame upgrades" line. Nothing logged at a pass (the
-    -- loader's install lines are counted, t291).
+    -- loader's install lines are counted).
     M.hook(package.loaded["difficulty"])
   end)
   if not ok then log.error("xgame upgrades: pass not kept: %s", M.short(err)) end

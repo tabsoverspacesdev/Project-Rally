@@ -281,7 +281,7 @@ namespace CoopLauncher
                 ThrowsMsg(() => SelfUpdate.Apply(fi, ver, 1, new FakeHost()), "isn't a staged update", "apply: only from its own staging folder");
             }
 
-            // A move that fails part way, inside Apply (S176-4): rolled back, the old launcher restarted.
+            // A move that fails part way, inside Apply: rolled back, the old launcher restarted.
             {
                 bool allOk = true;
                 for (int k = 0; k <= 9; k++)
@@ -347,7 +347,7 @@ namespace CoopLauncher
                 Check(SelfUpdate.OnStart(si, data, DateTime.UtcNow, false) == "busy", "start: an unreadable fresh journal waits");
                 File.SetLastWriteTimeUtc(Path.Combine(si, SelfUpdate.JournalName), DateTime.UtcNow.AddMinutes(-5));
                 Check(SelfUpdate.OnStart(si, data, DateTime.UtcNow, false) == "ok" && !SelfUpdate.HasJournal(si) && Same(Snapshot(si), original), "start: an unreadable old journal is set aside; no path from it is used");
-                // S176-5: stamps from the future count as stale; after --update-failed nothing waits.
+                // Stamps from the future count as stale; after --update-failed nothing waits.
                 StageT(zip, ver, si, "0.0.0");
                 SelfUpdate.Swap(si, "0.0.0", ver, nm, om, -1);
                 Check(SelfUpdate.OnStart(si, data, DateTime.UtcNow.AddYears(-5), false) == "rolled back" && Same(Snapshot(si), original), "start: a journal stamped in the future is rolled back, not waited for");

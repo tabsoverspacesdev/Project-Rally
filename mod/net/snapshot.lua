@@ -1,4 +1,4 @@
--- net/snapshot.lua - snapshot playback for host-driven units (TASK-248, TASK-253)
+-- net/snapshot.lua - snapshot playback for host-driven units
 --
 -- The logic only: no game module, no transport, no store writes.
 -- host_authority captures and drives; lockstep carries the parts and the ack.
@@ -35,7 +35,7 @@ local log = require("mod.logger").get("SNAP")
 
 M.Q_POS = 16                 -- position steps per px
 M.Q_HP = 16                  -- hp steps per point
--- Top of the id ranges (TASK-487 r2): every host id, with no top at 99999 (an
+-- Top of the id ranges: every host id, with no top at 99999 (an
 -- honest host passes it in long levels). The client drives only host copies
 -- (host_authority snap_drive), never a client-local id.
 M.ID_TOP = 2147483647
@@ -51,7 +51,7 @@ M.PART_MAX_BYTES = 1100      -- a part's JSON; the snap envelope stays under 119
 M.MAX_PARTS = 8              -- per capture: at most 8.8 KB
 M.RING = 32                  -- captures the host keeps as baselines (1.6 s)
 M.FRAME_CAP = 64             -- frames the client keeps (3.2 s)
-M.BUDGET_BURST = 32          -- client: parts taken at once (S248-1)
+M.BUDGET_BURST = 32          -- client: parts taken at once
 M.BUDGET_PER_S = 160         -- client: parts per second refill (honest: <= 8 x 20)
 
 M.F_X, M.F_Y, M.F_ANIM, M.F_ATS, M.F_FLIP, M.F_HP, M.F_DEAD = 1, 2, 4, 8, 16, 32, 64
@@ -61,8 +61,8 @@ M.F_ALL = 2047
 M.NAV_LIMIT = 100000         -- pi, spi, ni bound on the wire; the caller checks path_db
 M.EXTRAP_TICKS = 6           -- by tick: past the newest frame, go on this far
 M.FRESH_TICKS = 60           -- by tick: units are driven while the newest frame is this near
-M.FRESH_AHEAD_TICKS = 600    -- ... and no further ahead of T than this (S248-7)
-M.SCAN_FRAMES = 8            -- by tick: frames looked at each way for a unit (S253-2)
+M.FRESH_AHEAD_TICKS = 600    -- ... and no further ahead of T than this
+M.SCAN_FRAMES = 8            -- by tick: frames looked at each way for a unit
 local FIELDS = {
   {bit = 1, key = "x", kind = "pos"},
   {bit = 2, key = "y", kind = "pos"},
@@ -87,8 +87,8 @@ local function is_int(v, lo, hi)
   return type(v) == "number" and v == v and v >= lo and v <= hi and math.floor(v) == v
 end
 
--- Default unit filter: the prototype templates, a wire id (the host's ids,
--- TASK-487 r2), with a position.
+-- Default unit filter: the prototype templates, a wire id (the host's ids),
+-- with a position.
 function M.default_filter(e)
   return type(e) == "table" and M.TEMPLATES[e.template_name] == true
     and is_int(e.id, 1, M.ID_TOP)
@@ -436,7 +436,7 @@ local function frame_for(c, b)
 end
 
 -- This part's units: the baseline's in [lo, hi], then its gone ids and
--- records. Unit states are never changed in place (S248-1). nil, reason when
+-- records. Unit states are never changed in place. nil, reason when
 -- a record names a unit the baseline doesn't have without every field.
 local function part_units(b, base)
   local units = {}
@@ -480,8 +480,8 @@ end
 -- Take one part that arrived at time now (seconds, the budget's clock).
 -- Returns "ok", "stale", "dropped", "bad" or "no_base".
 function Client:receive_part(b, now)
-  if not finite(now) then return "dropped" end   -- S248-2
-  -- part budget on the client's own clock (S248-1): burst, then a steady rate
+  if not finite(now) then return "dropped" end
+  -- part budget on the client's own clock: burst, then a steady rate
   if self.budget_at then
     local refill = (now - self.budget_at) * M.BUDGET_PER_S
     if refill > 0 then
@@ -558,7 +558,7 @@ end
 --------------------------------------------------------------------------------
 -- Client: by tick
 --------------------------------------------------------------------------------
--- The client draws by its own tick: TASK-250's accumulator runs 60 steps per
+-- The client draws by its own tick: the frame accumulator runs 60 steps per
 -- real second, and the main_script slot of tick T writes the host's T state,
 -- so units line up with tick-stamped events and the state hash sees the
 -- host's numbers. Frames are keyed by host tick; a client at tick T shows the
@@ -568,7 +568,7 @@ end
 -- The newest frame is at most FRESH_TICKS behind tick T: units may be driven.
 -- In ticks, not seconds, so a pause (no ticks on either side) costs nothing
 -- and a host that stops sending hands the units back to their scripts. A
--- newest frame far ahead of T is not fresh either (S248-7): honest frames
+-- newest frame far ahead of T is not fresh either: honest frames
 -- lead the client by the transit plus the pacing band, under 1 s.
 function Client:is_fresh_at(T)
   if not is_int(T, 0, M.MAX_TICK) or #self.order == 0 then return false end
@@ -589,7 +589,7 @@ end
 -- Frames a (<= T), b (> T) and p (before a) that hold id's range, each
 -- within SCAN_FRAMES of where its scan starts: frames that never hold the
 -- range (parts lost, or a host's one-id parts) can't make every unit walk
--- the whole window each tick (S253-2). Honest loss misses a range in 8
+-- the whole window each tick. Honest loss misses a range in 8
 -- captures in a row (24 ticks) far less often than once a level.
 local function unit_bracket(c, id, T)
   local k = split_index(c, T)
@@ -616,7 +616,7 @@ local function unit_bracket(c, id, T)
   return a, b, p
 end
 
--- Extrapolated positions stay inside the wire bound (S248-8).
+-- Extrapolated positions stay inside the wire bound.
 local function clamp_q(v)
   local lim = M.POS_LIMIT * M.Q_POS
   if v > lim then return lim elseif v < -lim then return -lim end
@@ -650,7 +650,7 @@ end
 -- no longer holds the unit: the host's goal line, a tunnel, a removal) or
 -- "held" (more than EXTRAP_TICKS past the newest frame, or nothing to
 -- extrapolate from). For both the copy's own script takes over from its
--- last driven spot, so it never steps back or stands still (WARDEN-100).
+-- last driven spot, so it never steps back or stands still.
 function Client:unit_at_tick(id, T, spawn)
   if not is_int(T, 0, M.MAX_TICK) or #self.order == 0 then return nil end
   local a, b, p = unit_bracket(self, id, T)
@@ -699,7 +699,7 @@ end
 -- Where the host's unit lies dead near tick T: frame a (<= T) if it says
 -- dead there, else frame b (the host died between the two; a dead unit stays
 -- put). A lerp across that gap is not the host's spot, and a copy that dies
--- on it keeps the wrong cell for its whole death (TASK-248 batch 4: 1 px).
+-- on it keeps the wrong cell for its whole death.
 function Client:death_spot(id, T)
   if not is_int(T, 0, M.MAX_TICK) or #self.order == 0 then return nil end
   local a, b = unit_bracket(self, id, T)

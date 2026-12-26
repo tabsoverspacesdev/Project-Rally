@@ -1,19 +1,19 @@
-// Test runs only, no window (TASK-402a): the rig installs the mod and asks for One Kingdom
+// Test runs only, no window: the rig installs the mod and asks for One Kingdom
 // through the launcher's own code, the way a player does. Nothing here is on the page.
 // Compiled only into test builds (build.ps1 -TestRun, -define:TESTRUN); every other build
-// fails if its exe holds one of build.ps1's $TestRunTokens (S402a-1).
+// fails if its exe holds one of build.ps1's $TestRunTokens.
 //   --test-install <game_dir>
 //       The Install/Update button's code (ModInstaller.Act, the payload next to this exe) on
 //       the Kingdom Rush.exe in <game_dir>, picked as Locate picks it (Detect.FromFolder).
 //       not_installed: install; out_of_date: update; installed: nothing to do.
 //   --test-remove <game_dir>
-//       The Games page's Remove (TASK-423): ModInstaller.Act "remove" on that exe, as
+//       The Games page's Remove: ModInstaller.Act "remove" on that exe, as
 //       Launcher.ModAct runs it. not_installed: nothing to do.
 //   --test-rally <game_dir>
 //       ONE KINGDOM's request (Fuse.Request, the button's code; Frontiers and Origins found
 //       through Steam) for the Kingdom Rush.exe in <game_dir>.
 //   --test-uninstall <launcher_folder>
-//       The Uninstall button's routine after its yes (TASK-423): Uninstall.Installed on
+//       The Uninstall button's routine after its yes: Uninstall.Installed on
 //       Uninstall.PlayerScope(), then the same finish (Uninstall.StartFinish), with no dialog.
 //       <launcher_folder> must name the folder that goes, %LOCALAPPDATA%\CoopModLauncher, or
 //       nothing happens. As for the button, it must be that folder's own exe running, not
@@ -23,7 +23,7 @@
 // this exits. It inherits this exe's handles, so a caller reading stdout to the end returns
 // once the finish is over (about 8 s). Play starts the game through Steam
 // (steam://rungameid), which passes no args and runs only Steam's own copy, so the rig starts
-// the exe itself, as before (S402a-1; WARDEN-283: no child holding the stdout pipe for long).
+// the exe itself (no child holding the stdout pipe for long).
 // One line to stdout and the launcher log. Exit codes: 0 done, 1 refused or failed,
 // 2 bad arguments, 3 this launcher folder is incomplete or has no installer.
 #if TESTRUN

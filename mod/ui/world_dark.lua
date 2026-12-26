@@ -1,28 +1,23 @@
--- ui/world_dark.lua: the One Kingdom world map's dark areas (TASK-685; the
--- owner, 2026-12-21 03:45; spec in the task file, "Spec (designer)").
+-- ui/world_dark.lua: the One Kingdom world map's dark areas.
 --
 -- At rest every part of the world outside the game the player is on is
--- darker (black rectangles, DARK alpha: map x0.45, the earlier map edge's
--- BRIGHT_REST), with a soft RAMP on the dark side of the bright area's
--- edge (RAMP_BANDS thin bands over fuse_strip's BLEND_W, a smoothstep, so
--- no band steps more than RAMP_STEP_MAX and the line is never hard), and
--- the live map's own cloud drifting along the edges of each other playable
--- game's area: the earlier map edge's fog (mod/ui/fuse_edge.lua,
--- TASK-386/430/431) on the one big map. The cloud is a frame of the live
--- map's own atlas, already loaded by the game (KR1 and Frontiers: `cloud`,
--- screen_map.lua:45's screen_map_animations; Origins: its map clouds
--- map_background_0011/0012 in its screen_map atlas): no image, atlas or
--- copy is made here (W5: fuse_strip's cloud copy cost the low 2 GB). Each
--- game's clouds stay in its own hit area (CLOUD_SPILL); the coming-soon
--- corner is blanketed in them (soon_layout); a hover there only slides out
--- the few over the citadel and darkens it to SOON_PEEK_DARK (W24C-03).
+-- darker (DARK alpha), with a soft RAMP on the dark side of the bright area's
+-- edge, and the live map's own cloud drifting along the edges of each other
+-- playable game's area. The cloud is a frame of the live map's own atlas,
+-- already loaded by the game: no image, atlas or copy is made here, since a
+-- copy costs room in LuaJIT's low 2 GB. Each game's clouds stay in its own hit
+-- area (CLOUD_SPILL); the coming-soon corner is blanketed in them
+-- (soon_layout); a hover there only slides out the few over the citadel and
+-- darkens it to SOON_PEEK_DARK.
 -- Hover parts a game's clouds and brightens it (its title is world_soon's,
--- W23D-01, in M.top()); a click anywhere on it asks for the move
+-- in M.top()); a click anywhere on it asks for the move
 -- (opts.on_travel). Not
 -- darkened: the bright area, the strip that is never on screen, and a
--- grey game (world_map's flat
--- grey: not installed or not in this session; no clouds, no hover, no
--- click).
+-- grey game (world_map's flat grey box; no clouds, no hover, no click).
+-- An absent game (opts.absent = { game = "not installed" or "not in this
+-- session" }) darkens as sea at DARK, under a sparse cloud blanket
+-- (blanket_layout); it never parts, never travels and has no hit view
+-- (absent_at is world_soon's hover hint only).
 --
 -- The caller (mod/coop/world_map.lua, mod/coop/world_move.lua):
 --   M.attach(world, opts)   on a new world view, after its top slot: the
@@ -40,8 +35,8 @@
 --                           target nil: the move was refused on this same
 --                           map (no switch); the look goes back to rest.
 --   M.arrive(k)             each frame of the arrival, k 0..1 (raw).
---   M.uncover(target, k)    the seamless switch (the owner, 2026-12-21 07:14:
---                           no full-screen cloud cover, ever): the target's
+--   M.uncover(target, k)    the seamless switch (no full-screen cloud
+--                           cover): the target's
 --                           own clouds part and dissolve and its area comes
 --                           up to full brightness (alpha 0) while the live
 --                           area darkens to DARK and the other games' clouds
@@ -70,8 +65,7 @@
 --                           raised over the layer, so the live game's
 --                           markers are never dimmed and open their level
 --                           wherever they sit. A marker's game is the key
---                           its caller passes, never the area it is in
---                           (the manager, 2026-12-21 04:51).
+--                           its caller passes, never the area it is in.
 --   M.detach()              when the window changes: the views went with
 --                           the window (KView:destroy, kui.lua:690, may
 --                           already have emptied them: those are skipped).
@@ -80,8 +74,8 @@
 --                           world_soon's slot over the dark and the clouds,
 --                           the dark game hovered now, a title spot in view.
 -- opts.never (a hard hole, alpha 0) is for a world whose camera never shows
--- it: world_map leaves it out on the unified world (W23D-02, the sharp cuts
--- at x 0 and y 1080), so the strip is sea under the live game's feather.
+-- it: world_map leaves it out on the unified world (the sharp cuts at x 0
+-- and y 1080), so the strip is sea under the live game's feather.
 --
 -- The darkening is one shader view when the engine compiles SOFT_SRC
 -- (rounded, feathered realms in every state; summary soft=1), else the
@@ -95,7 +89,7 @@ local M = {}
 local log = require("mod.logger").get("WORLD_DARK")
 
 --------------------------------------------------------------------------------
--- Spec values (TASK-685 spec; the fog's numbers are fuse_edge.lua's)
+-- Spec values (the fog's numbers are fuse_edge.lua's)
 --------------------------------------------------------------------------------
 
 M.DARK = 140                -- black alpha at rest: map x0.45 (fuse_edge BRIGHT_REST 115)
@@ -112,8 +106,7 @@ for k = 1, M.RAMP_BANDS do
   local t = k / M.RAMP_BANDS
   M.RAMP[k] = math.floor(M.DARK * t * t * (3 - 2 * t) + 0.5)
 end
--- The soft edge (the owner, Run 1a: no hard square corner or edge, in any
--- state). One shader over the world (1 view, no texture) gives each realm
+-- The soft edge (no hard square corner or edge, in any state). One shader over the world (1 view, no texture) gives each realm
 -- a rounded-box distance s and darkens min over the realms of
 -- mix(DARK, realm's darkness, 1 - smoothstep(-SOFT_IN, SOFT_OUT, s)):
 -- round corners, the same feather at rest, hover, travel, uncover and
@@ -123,22 +116,17 @@ M.SOFT_RADIUS = 64          -- world px corner radius of each realm's lit shape
 M.SOFT_IN = 24              -- world px the feather reaches inside a realm's edge
 M.SOFT_OUT = 160            -- world px it reaches outside (RAMP_BANDS x RAMP_BAND)
 M.SOFT_MAX = 8              -- boxes the shader takes (realms, corners, grey and never holes)
--- The shared corner (the owner, 2026-12-21: "pull back our clouds and
--- darkened area slightly on the corner"): where two games' maps overlap,
+-- The shared corner: where two games' maps overlap,
 -- the bright area reaches this far past the overlap and no cloud comes
 -- nearer to it (pull_boxes).
 M.CORNER_PULL = 48          -- world px
--- The live map's seam (W7c: host world_05 x 1920, world_07 y 1080, world_06
--- x 0): the game's own map ends in a straight line on the launcher's fill
--- (the same art at 0.58 px per world px, softer and a little darker). The
--- fill's resident tiles are drawn again over the live map's inner edge,
--- alpha 1 at the edge to 0 SEAM_W in (SEAM_SRC), under the dark: the map
--- cross-fades into the fill. Only edges inside the world, not on a grey
--- game's map; no image is made (the cache's own tiles). SEAM_W stays under
--- the nearest a tile the cache never loads (wholly under the live map)
--- comes to a fading edge: 42 px on v9, Frontiers' bottom (test_t685_seam).
--- Nothing here names a layout or an order: boxes, shared corners, seam
--- sides and cloud edges all come from o.layout / o.order (test_t685_v9).
+-- The live map's seam: the game's own map ends in a straight line on the
+-- launcher's fill. The fill's resident tiles are drawn again over the live
+-- map's inner edge, alpha 1 at the edge to 0 SEAM_W in (SEAM_SRC), under the
+-- dark, so the map cross-fades into the fill. SEAM_W stays under the nearest
+-- a never-loaded tile comes to a fading edge (42 px).
+-- Boxes, shared corners, seam sides and cloud edges all come from o.layout /
+-- o.order; nothing here names a layout.
 M.SEAM_W = 32               -- world px
 M.SEAM_EPS = 0.5            -- world px: an edge this near the world's is the world's
 M.ERR_MAX = 200            -- chars of an error logged (the log reaches the peer)
@@ -154,8 +142,7 @@ M.CLOUD_W, M.CLOUD_H = 409, 178   -- a cloud's size when no frame is given
 -- KR1's screen_map_animations `cloud` (414x183, alias ma_cloud_0001).
 -- Frontiers' screen_map_animations (kr2-desktop fullhd, read from its 2026
 -- exe) has the same cloud as `ma_cloud_0001` only (414x183, quad 409x178
--- at 1442,6 of screen_map_animations-1), no `cloud` alias: Run 1a built
--- 0 clouds on it. A table entry lists alternate names, the first one the
+-- at 1442,6 of screen_map_animations-1), no `cloud` alias. A table entry lists alternate names, the first one the
 -- atlas has is used. Origins has no `cloud`, its map clouds are these two
 -- frames of its screen_map atlas (world_clouds.CLOUD_SPEC).
 M.CLOUD_FRAMES = {
@@ -167,14 +154,11 @@ M.CLOUD_SPACING = 30        -- world px of edge per cloud
 M.MAX_CLOUDS = 110          -- spacing grows past this (fill cost: at most 91 on
                             -- screen at the worst camera spot at 1920x1080)
 M.CLOUD_REACH_MAX = 300     -- px inside the dark area a centre may sit
--- W23D-01 (the owner's Rally shot: clouds over the open sea between KR1 and
--- Frontiers, where a hover lights nothing): a cloud's box, with its sway,
--- drift and part, stays in its own game's hit area (the cells the hover and
--- the click test, inactive_game_at) but for this many px. (It was
--- FOG_OVERLAP = 60 px over the bright area, with no bound on the sea.)
+-- A cloud's box, with its sway, drift and part, stays in its own game's hit
+-- area (inactive_game_at's cells) but for this many px, so no cloud sits
+-- over open sea where a hover lights nothing.
 M.CLOUD_SPILL = 16          -- world px
--- The coming-soon corner (W23D-01, the owner: "heavily blanket" the dark
--- castle in the in-game clouds, which never part on a hover): a jittered grid
+-- The coming-soon corner (clouds that never part on a hover): a jittered grid
 -- of the live map's own cloud frames over the whole corner, in the sea
 -- group (no hover, no part), kept CLOUD_SPILL of its edges.
 M.SOON_STEP_X, M.SOON_STEP_Y = 150, 85    -- world px between grid spots
@@ -185,9 +169,30 @@ M.SOON_ALPHA = { 215, 250 }
 M.SOON_SHADE = { 206, 232 }
 M.SOON_TILT = 0.08
 M.SOON_SEED = 686
--- W24C-03 (the owner: "barely uncover the clouds when hovering ... only like
--- barely show the castle and the rocks ... keep the area dark, like very
--- dark"): a hover on the corner slides out and thins only the inner clouds
+-- An absent realm (not installed, or not in this session; opts.absent):
+-- buried in cloud edge to edge, so no px of its sea shows; never parted,
+-- never a peek. The frames are see-through (KR1 and Frontiers' cloud peaks
+-- at alpha 173), so the blanket overlaps their opaque cores: ABSENT_CORE
+-- is the cloud's alpha >= 140 box (240x73 at 34,66 of 414x183) as shares
+-- of its frame, and the staggered grid steps are shares of the smallest
+-- core. Each core, with its drift, stays in its cell grown ABSENT_BLEED
+-- (in the world), so it straddles the cut; the soft rim reaches further.
+M.ABSENT_CORE = { 0.082, 0.361, 0.662, 0.760 }   -- left, top, right, bottom
+M.ABSENT_SCALE = { 1.25, 1.75 }
+M.ABSENT_STEP_KX, M.ABSENT_STEP_KY = 0.6, 0.8
+M.ABSENT_JITTER = 0.1       -- of a step
+M.ABSENT_TILT = 0.03        -- rad
+M.ABSENT_BLEED = 56         -- world px
+M.ABSENT_MAX = 600          -- per realm, a guard (a 2060x1160 realm takes 200-250)
+M.ABSENT_CLOUD_A = 255
+M.ABSENT_EDGE_MAX = 100     -- edge slots on absent sides (spacing grows past)
+-- An absent edge cloud's box (with sway) may reach this far past
+-- its realm's cut, so it straddles the straight map edge there (the dark
+-- realm's keep CLOUD_SPILL). Under a live map's flag band: a flag sits
+-- further in, and KR1's flags are lifted over the layer.
+M.ABSENT_STRADDLE = 64      -- world px
+M.ABSENT_SEED = 687
+-- The corner's peek: a hover on the corner slides out and thins only the inner clouds
 -- whose rest centre is in the PEEK ellipse round the citadel (never an edge
 -- row or column), and a black veil under the clouds takes the corner from
 -- DARK to PEEK_DARK (90%: a tenth of the art shows). No hover game, no title,
@@ -220,7 +225,7 @@ M.SEED = 685
 M.CULL_MARGIN = 8
 
 --------------------------------------------------------------------------------
--- Pure parts (tests/lua/ui/test_t685_dark.lua)
+-- Pure parts
 --------------------------------------------------------------------------------
 
 local function clamp(x, lo, hi)
@@ -285,8 +290,7 @@ function M.game_rect(o, game)
 end
 
 -- o.order (bottom to top) with o.live moved to the top: the live game wins
--- every overlap (the owner, 2026-12-21: Frontiers' Hammerhold corner was
--- KR1's, dark and clouded, while on Frontiers).
+-- every overlap (else a shared corner stays dark while the player is on it).
 function M.order(o)
   local out = {}
   for _, g in ipairs(o.order) do
@@ -314,12 +318,15 @@ end
 -- The shared corners: each overlap of two games' rects grown by
 -- CORNER_PULL: { x0, y0, x1, y1, pull, pair = { lower, upper } in o.order }.
 -- Its darkness is the brighter game's (soft_boxes); with the live game in
--- the pair no cloud reaches into it (cloud_layout).
+-- the pair no cloud reaches into it (cloud_layout). An absent
+-- realm shares no corner (no map of it is drawn: the corner lit past the
+-- live map's edge was a bare L of sea, its clouds kept off it).
 function M.pull_boxes(o)
   local rects, out = {}, {}
   for _, g in ipairs(o.order) do
     local r = M.game_rect(o, g)
-    if r and finite(r.x + r.w) and finite(r.y + r.h) then
+    local gone = o.absent and o.absent[g] and g ~= o.live
+    if r and not gone and finite(r.x + r.w) and finite(r.y + r.h) then
       rects[#rects + 1] = { game = g, x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h }
     end
   end
@@ -348,7 +355,7 @@ end
 
 -- The world cut into a grid by every rectangle's edges. Each cell: x, y, w,
 -- h, i, j, owner (the top game there in M.order(o), else "sea") and kind:
--- "live" (bright), "dark" (another playable game), "sea", "grey", "soon"
+-- "live" (bright), "dark" (another playable game), "sea", "absent", "grey", "soon"
 -- (coming_soon) or "never". Returns cells, columns, rows and the grid
 -- (grid[i][j] = cell).
 function M.cells(o)
@@ -401,6 +408,8 @@ function M.cells(o)
         kind = "live"
       elseif owner == "sea" then
         kind = "sea"
+      elseif o.absent and o.absent[owner] then
+        kind = "absent"
       elseif o.grey and o.grey[owner] then
         kind = "grey"
       else
@@ -485,7 +494,8 @@ local function cell_rects(c, live, out)
         r.h = y1 - r.y
       else
         r = { x = xs[s.i0], y = y0, w = xs[s.i1] - xs[s.i0], h = y1 - y0, a = s.a,
-          group = c.owner, cell = c, ramp = s.a < M.DARK or nil }
+          group = c.kind == "absent" and "sea" or c.owner, cell = c,
+          ramp = s.a < M.DARK or nil }
         out[#out + 1] = r
       end
       next_open[key] = r
@@ -495,12 +505,11 @@ local function cell_rects(c, live, out)
 end
 
 -- The dark layer's rectangles: { x, y, w, h, a, group, cell, ramp } with
--- group the cell's owner ("sea" for sea). Dark and sea cells are at DARK
+-- group the cell's owner ("sea" for sea and absent). Dark and sea cells are at DARK
 -- past RAMP_BANDS x RAMP_BAND of the bright area and on the ramp nearer
--- (ramp = true); no px is covered twice. `coming_soon` is the owner's fill
--- art now (the obsidian citadel, 2026-12-21 06:20), so it darkens as sea:
--- left bright, it read as part of the live game and met a dark Frontiers
--- in a hard line at y 644. The live cells get one rectangle
+-- (ramp = true); no px is covered twice. `coming_soon` is fill
+-- art (the obsidian citadel), so it darkens as sea: left bright, it would
+-- read as part of the live game. The live cells get one rectangle
 -- each in group "live" at alpha DARK (shown only while the player leaves
 -- or arrives).
 function M.rects(o)
@@ -511,7 +520,7 @@ function M.rects(o)
   end
   local out = {}
   for _, c in ipairs(cells) do
-    if c.kind == "dark" or c.kind == "sea" or c.kind == "soon" then
+    if c.kind == "dark" or c.kind == "sea" or c.kind == "soon" or c.kind == "absent" then
       cell_rects(c, live, out)
     elseif c.kind == "live" then
       out[#out + 1] = { x = c.x, y = c.y, w = c.w, h = c.h, a = M.DARK, group = "live", cell = c }
@@ -524,35 +533,40 @@ end
 -- a cell of another owner inside the world (not the never-on-screen strip).
 -- { game, x0, y0, x1, y1, nx, ny (unit normal into the dark area), len,
 -- pull (px its clouds keep off the edge, on a shared corner with the live
--- game, else nil) }; and live_pulls(o).
+-- game, else nil) }; and live_pulls(o). An absent realm's sides
+-- too (absent = true, after every dark one), so soft clouds hide its
+-- rectangle's straight border; they stay in the sea group (no hit, no travel).
 function M.segments(o)
   local cells, _, _, grid = M.cells(o)
   local pulls = live_pulls(o)
   local out = {}
-  for _, c in ipairs(cells) do
-    if c.kind == "dark" then
-      for _, s in ipairs(SIDES) do
-        local n = neighbour(grid, c, s)
-        if n and n.owner ~= c.owner and n.kind ~= "never" then
-          local seg = { game = c.owner, nx = -s.di, ny = -s.dj }
-          if s.name == "left" then
-            seg.x0, seg.y0, seg.x1, seg.y1 = c.x, c.y, c.x, c.y + c.h
-          elseif s.name == "right" then
-            seg.x0, seg.y0, seg.x1, seg.y1 = c.x + c.w, c.y, c.x + c.w, c.y + c.h
-          elseif s.name == "top" then
-            seg.x0, seg.y0, seg.x1, seg.y1 = c.x, c.y, c.x + c.w, c.y
-          else
-            seg.x0, seg.y0, seg.x1, seg.y1 = c.x, c.y + c.h, c.x + c.w, c.y + c.h
-          end
-          seg.len = math.abs(seg.x1 - seg.x0) + math.abs(seg.y1 - seg.y0)
-          for _, p in ipairs(pulls) do
-            if math.min(seg.x0, seg.x1) >= p.x0 - 1e-6 and math.max(seg.x0, seg.x1) <= p.x1 + 1e-6
-                and math.min(seg.y0, seg.y1) >= p.y0 - 1e-6
-                and math.max(seg.y0, seg.y1) <= p.y1 + 1e-6 then
-              seg.pull = p.pull
+  for _, kind in ipairs({ "dark", "absent" }) do
+    for _, c in ipairs(cells) do
+      if c.kind == kind then
+        for _, s in ipairs(SIDES) do
+          local n = neighbour(grid, c, s)
+          if n and n.owner ~= c.owner and n.kind ~= "never" then
+            local seg = { game = c.owner, nx = -s.di, ny = -s.dj,
+              absent = kind == "absent" or nil }
+            if s.name == "left" then
+              seg.x0, seg.y0, seg.x1, seg.y1 = c.x, c.y, c.x, c.y + c.h
+            elseif s.name == "right" then
+              seg.x0, seg.y0, seg.x1, seg.y1 = c.x + c.w, c.y, c.x + c.w, c.y + c.h
+            elseif s.name == "top" then
+              seg.x0, seg.y0, seg.x1, seg.y1 = c.x, c.y, c.x + c.w, c.y
+            else
+              seg.x0, seg.y0, seg.x1, seg.y1 = c.x, c.y + c.h, c.x + c.w, c.y + c.h
             end
+            seg.len = math.abs(seg.x1 - seg.x0) + math.abs(seg.y1 - seg.y0)
+            for _, p in ipairs(pulls) do
+              if math.min(seg.x0, seg.x1) >= p.x0 - 1e-6 and math.max(seg.x0, seg.x1) <= p.x1 + 1e-6
+                  and math.min(seg.y0, seg.y1) >= p.y0 - 1e-6
+                  and math.max(seg.y0, seg.y1) <= p.y1 + 1e-6 then
+                seg.pull = p.pull
+              end
+            end
+            out[#out + 1] = seg
           end
-          out[#out + 1] = seg
         end
       end
     end
@@ -643,21 +657,27 @@ end
 -- reaches more than CLOUD_SPILL past its own game's hit area (its dark
 -- cells: not over the sea, the bright area or another game), or meets a
 -- shared corner of the live game (pull_boxes; its edge's clouds sit pull px
--- off it). Pure.
+-- off it). An absent realm's edge clouds reach ABSENT_STRADDLE past its
+-- cells instead (over the cut). Pure.
 function M.cloud_layout(o, frames)
   if not (frames and #frames > 0) then frames = { { w = M.CLOUD_W, h = M.CLOUD_H } } end
   local segs, pulls = M.segments(o)
   local cells = M.cells(o)
   local areas = {}
-  local total = 0
-  for _, s in ipairs(segs) do total = total + s.len end
-  local spacing = math.max(M.CLOUD_SPACING, total / M.MAX_CLOUDS)
+  -- absent sides have their own budget: a dark realm's bank stays as it was
+  local total, ab_total = 0, 0
+  for _, s in ipairs(segs) do
+    if s.absent then ab_total = ab_total + s.len else total = total + s.len end
+  end
+  local dark_spacing = math.max(M.CLOUD_SPACING, total / M.MAX_CLOUDS)
+  local ab_spacing = math.max(M.CLOUD_SPACING, ab_total / M.ABSENT_EDGE_MAX)
   local shares = 0
   for _, L in ipairs(M.CLOUD_LAYERS) do shares = shares + L.share end
   local r = rng(M.SEED)
   local out = {}
   local turn = 0
   for _, s in ipairs(segs) do
+    local spacing = s.absent and ab_spacing or dark_spacing
     local count = math.max(1, math.floor(s.len / spacing))
     local tx, ty = (s.x1 - s.x0) / s.len, (s.y1 - s.y0) / s.len
     for i = 1, count do
@@ -676,6 +696,9 @@ function M.cloud_layout(o, frames)
       local hx, hy = M.half_extents(sx, sy, tilt, fw, fh)
       local half_n = (s.nx ~= 0) and hx or hy
       local near = half_n + M.CLOUD_SWAY + (s.pull or -M.CLOUD_SPILL)
+      -- an absent side's clouds straddle its cut
+      local spill_max = s.absent and M.ABSENT_STRADDLE or M.CLOUD_SPILL
+      if s.absent then near = near + M.CLOUD_SPILL - M.ABSENT_STRADDLE end
       local reach = lerp(L.reach[1], L.reach[2], r())
       local depth = lerp(near, math.max(near, M.CLOUD_REACH_MAX), reach)
       local along = (i - 0.5) * s.len / count + (r() - 0.5) * 0.8 * s.len / count
@@ -685,7 +708,8 @@ function M.cloud_layout(o, frames)
       local ex = hx + math.abs(tx) * move + math.abs(s.nx) * M.CLOUD_SWAY
       local ey = hy + math.abs(ty) * move + math.abs(s.ny) * M.CLOUD_SWAY
       local c = {
-        game = s.game, seg = s, layer = li, x = x, y = y, tx = tx, ty = ty, nx = s.nx, ny = s.ny,
+        game = s.absent and "sea" or s.game, absent = s.absent and s.game or nil,
+        seg = s, layer = li, x = x, y = y, tx = tx, ty = ty, nx = s.nx, ny = s.ny,
         sx = sx, sy = sy, flip = r() < 0.5 and -1 or 1, r = tilt,
         a = lerp(L.alpha[1], L.alpha[2], r()),
         shade = math.floor(lerp(L.shade[1], L.shade[2], r()) + 0.5),
@@ -693,9 +717,12 @@ function M.cloud_layout(o, frames)
         side = along < s.len / 2 and -1 or 1, hx = hx, hy = hy, ex = ex, ey = ey,
         frame = fi, w = fw, h = fh,
       }
-      areas[s.game] = areas[s.game] or area_of(cells, "dark", s.game)
-      local area = areas[s.game]
+      if s.absent then c.a = M.ABSENT_CLOUD_A end
+      local akey = (s.absent and "absent:" or "dark:") .. s.game
+      areas[akey] = areas[akey] or area_of(cells, s.absent and "absent" or "dark", s.game)
+      local area = areas[akey]
       local clear = M.spill(area, x, y, ex, ey, o.world) <= M.CLOUD_SPILL
+      if s.absent then clear = M.spill(area, x, y, ex, ey, o.world) <= spill_max end
       if not clear then
         -- an end slot slides along its edge until its box is off the ends
         -- (half the spill in), or to the edge's middle when it can't be
@@ -705,7 +732,7 @@ function M.cloud_layout(o, frames)
         if a2 ~= along then
           x, y = s.x0 + tx * a2 + s.nx * depth, s.y0 + ty * a2 + s.ny * depth
           c.x, c.y, c.side = x, y, a2 < s.len / 2 and -1 or 1
-          clear = M.spill(area, x, y, ex, ey, o.world) <= M.CLOUD_SPILL
+          clear = M.spill(area, x, y, ex, ey, o.world) <= spill_max
         end
       end
       for _, p in ipairs(pulls) do
@@ -752,21 +779,27 @@ local function peek_slide(o, area, pulls, x, y, ex, ey, cx, cy)
   return { dx = 0, dy = 0 }
 end
 
-function M.soon_layout(o, frames)
+-- The blanket over the cells of `kind` in rect q (kind "absent": of the
+-- game `owner` only), a jittered step_x x step_y grid, at most `max`. Kind
+-- "soon" is the coming-soon corner (SOON_ALPHA, the peek); any other kind is
+-- an absent realm (ABSENT_CLOUD_A, never a peek; c.absent = its game). Pure.
+function M.blanket_layout(o, frames, q, kind, step_x, step_y, max, seed, owner)
   if not (frames and #frames > 0) then frames = { { w = M.CLOUD_W, h = M.CLOUD_H } } end
-  local q = o.coming_soon
   if not (type(q) == "table" and finite(q.x) and finite(q.y) and finite(q.w) and finite(q.h)
       and q.w > 0 and q.h > 0) then
     return {}
   end
-  local area = area_of(M.cells(o), "soon")
+  local area = area_of(M.cells(o), kind, owner)
   if #area == 0 then return {} end
+  local soon = kind == "soon"
+  local alpha = soon and M.SOON_ALPHA or { M.ABSENT_CLOUD_A, M.ABSENT_CLOUD_A }
   local pulls = live_pulls(o)
-  local nx = math.max(1, math.ceil(q.w / M.SOON_STEP_X))
-  local ny = math.max(1, math.ceil(q.h / M.SOON_STEP_Y))
-  local r = rng(M.SOON_SEED)
+  local nx = math.max(1, math.ceil(q.w / step_x))
+  local ny = math.max(1, math.ceil(q.h / step_y))
+  local r = rng(seed)
   local out, turn, sp = {}, 0, M.CLOUD_SPILL
-  local pcx, pcy = M.soon_peek_spot(o)
+  local pcx, pcy
+  if soon then pcx, pcy = M.soon_peek_spot(o) end
   for j = 1, ny do
     for i = 1, nx do
       turn = turn + 1
@@ -799,25 +832,120 @@ function M.soon_layout(o, frames)
         end
       end
       local c = {
-        game = "sea", soon = true, layer = li, x = x, y = y, tx = 1, ty = 0, nx = 0, ny = 1,
+        game = "sea", soon = soon or nil, absent = (not soon) and owner or nil,
+        layer = li, x = x, y = y, tx = 1, ty = 0, nx = 0, ny = 1,
         sx = sx, sy = sy, flip = r() < 0.5 and -1 or 1, r = tilt,
-        a = lerp(M.SOON_ALPHA[1], M.SOON_ALPHA[2], r()),
+        a = lerp(alpha[1], alpha[2], r()),
         shade = math.floor(lerp(M.SOON_SHADE[1], M.SOON_SHADE[2], r()) + 0.5),
         ph = r() * 2 * math.pi, ph2 = r() * 2 * math.pi, side = 1,
         hx = hx, hy = hy, ex = ex, ey = ey, frame = fi, w = fw, h = fh,
       }
-      local clear = #out < M.SOON_MAX and M.spill(area, x, y, ex, ey) <= sp
+      local clear = #out < max and M.spill(area, x, y, ex, ey) <= sp
       for _, p in ipairs(pulls) do
         if meets(p, x - ex, y - ey, x + ex, y + ey) then clear = false end
       end
       if clear then
         -- the outer ring (edge rows and columns) never peeks
         c.ring = i == 1 or i == nx or j == 1 or j == ny
-        local ix, iy = (x - pcx) / M.SOON_PEEK_RX, (y - pcy) / M.SOON_PEEK_RY
-        if not c.ring and ix * ix + iy * iy <= 1 then
-          c.peek = peek_slide(o, area, pulls, x, y, ex, ey, pcx, pcy)
+        if pcx then
+          local ix, iy = (x - pcx) / M.SOON_PEEK_RX, (y - pcy) / M.SOON_PEEK_RY
+          if not c.ring and ix * ix + iy * iy <= 1 then
+            c.peek = peek_slide(o, area, pulls, x, y, ex, ey, pcx, pcy)
+          end
         end
         out[#out + 1] = c
+      end
+    end
+  end
+  return out
+end
+
+function M.soon_layout(o, frames)
+  return M.blanket_layout(o, frames, o.coming_soon, "soon", M.SOON_STEP_X, M.SOON_STEP_Y,
+    M.SOON_MAX, M.SOON_SEED)
+end
+
+-- A cloud's opaque core: its centre's offset from the cloud's centre (flip
+-- and tilt applied) and its half size, in world px. Pure.
+function M.absent_core(sx, sy, flip, tilt, w, h)
+  local k = M.ABSENT_CORE
+  local ox = ((k[1] + k[3]) / 2 - 0.5) * w * sx * flip
+  local oy = ((k[2] + k[4]) / 2 - 0.5) * h * sy
+  local co, si = math.cos(tilt), math.sin(tilt)
+  return ox * co - oy * si, ox * si + oy * co, (k[3] - k[1]) * w * sx / 2,
+    (k[4] - k[2]) * h * sy / 2
+end
+
+-- An absent game's blanket: entries as cloud_layout's (game "sea", absent =
+-- the game, tangent x, normal y, core = { ox, oy, hx, hy }); per run of absent
+-- cells, grown ABSENT_BLEED (past the world's edge too, so the realm's
+-- outer edge is covered as its cut is), a staggered grid of cores that
+-- covers it, each core with its drift and sway kept in the grown run; at
+-- most ABSENT_MAX. No hover, no part, no peek. Pure.
+function M.absent_layout(o, frames, game)
+  if not (frames and #frames > 0) then frames = { { w = M.CLOUD_W, h = M.CLOUD_H } } end
+  local k, sc, b = M.ABSENT_CORE, M.ABSENT_SCALE, M.ABSENT_BLEED
+  local cw, ch = math.huge, math.huge
+  for _, f in ipairs(frames) do
+    cw = math.min(cw, (k[3] - k[1]) * f.w * sc[1])
+    ch = math.min(ch, (k[4] - k[2]) * f.h * sc[1])
+  end
+  local step_x, step_y = cw * M.ABSENT_STEP_KX, ch * M.ABSENT_STEP_KY
+  -- side by side cells of one row band are one run (no grid seam between)
+  -- (cells come a column at a time, left to right)
+  local runs = {}
+  for _, c in ipairs(area_of(M.cells(o), "absent", game)) do
+    local run
+    for _, p in ipairs(runs) do
+      if p.y == c.y and p.h == c.h and math.abs(p.x + p.w - c.x) < 1e-6 then run = p end
+    end
+    if run then
+      run.w = c.x + c.w - run.x
+    else
+      runs[#runs + 1] = { x = c.x, y = c.y, w = c.w, h = c.h }
+    end
+  end
+  local r = rng(M.ABSENT_SEED)
+  local out, turn = {}, 0
+  for _, cell in ipairs(runs) do
+    local x0, y0 = cell.x - b, cell.y - b
+    local x1, y1 = cell.x + cell.w + b, cell.y + cell.h + b
+    local gw, gh = x1 - x0, y1 - y0
+    local nx = math.max(1, math.ceil(gw / step_x))
+    local ny = math.max(1, math.ceil(gh / step_y))
+    for j = 1, ny do
+      -- odd rows sit half a step over, one more column (both ends clamped)
+      local shift = j % 2 == 0 and 0 or 0.5
+      for i = j % 2 == 0 and 0 or 1, nx do
+        if #out >= M.ABSENT_MAX then return out end
+        turn = turn + 1
+        local fi = (turn - 1) % #frames + 1
+        local fw, fh = frames[fi].w, frames[fi].h
+        local li = 1   -- the slowest drift: a core that sways less reaches the cut
+        local L = M.CLOUD_LAYERS[li]
+        local sx = lerp(sc[1], sc[2], r())
+        local sy = sx * lerp(1, 1.1, r())
+        local tilt = (r() * 2 - 1) * M.ABSENT_TILT
+        local flip = r() < 0.5 and -1 or 1
+        local ox, oy, chx, chy = M.absent_core(sx, sy, flip, tilt, fw, fh)
+        local drift = L.drift * M.DRIFT_PERIOD / (2 * math.pi)
+        local si, co = math.abs(math.sin(tilt)), math.cos(tilt)
+        local cx = chx * co + chy * si + drift
+        local cy = chx * si + chy * co + M.CLOUD_SWAY
+        local ux = x0 + (i - shift + (r() - 0.5) * 2 * M.ABSENT_JITTER) * gw / nx
+        local uy = y0 + (j - 0.5 + (r() - 0.5) * 2 * M.ABSENT_JITTER) * gh / ny
+        ux = 2 * cx <= gw and clamp(ux, x0 + cx, x1 - cx) or (x0 + x1) / 2
+        uy = 2 * cy <= gh and clamp(uy, y0 + cy, y1 - cy) or (y0 + y1) / 2
+        local hx, hy = M.half_extents(sx, sy, tilt, fw, fh)
+        out[#out + 1] = {
+          game = "sea", absent = game, layer = li, x = ux - ox, y = uy - oy,
+          tx = 1, ty = 0, nx = 0, ny = 1, sx = sx, sy = sy, flip = flip, r = tilt,
+          a = M.ABSENT_CLOUD_A,
+          shade = math.floor(lerp(M.SOON_SHADE[1], M.SOON_SHADE[2], r()) + 0.5),
+          ph = r() * 2 * math.pi, ph2 = r() * 2 * math.pi, side = 1,
+          hx = hx, hy = hy, ex = hx + drift, ey = hy + M.CLOUD_SWAY, frame = fi,
+          w = fw, h = fh, core = { ox = ox, oy = oy, hx = chx, hy = chy },
+        }
       end
     end
   end
@@ -945,7 +1073,7 @@ end
 -- its overlap lies in a shared corner, which is the live game's at rest
 -- and on hover and the uncover target's at its end, so the look doesn't
 -- hang on the order and uncover's end is the next map's first frame (a
--- realm cut left a 1.5 alpha fillet by the corner, W9). nil, why when a
+-- realm cut leaves a 1.5 alpha fillet by the corner). nil, why when a
 -- hole lies under two rects or there are more than SOFT_MAX (the rects
 -- are used then).
 function M.soft_boxes(o)
@@ -959,7 +1087,10 @@ function M.soft_boxes(o)
   end
   local list = {}
   for k, b in ipairs(rect) do
-    b.mode = (b.game ~= o.live and o.grey and o.grey[b.game]) and 2 or 1
+    -- an absent realm (world_map greys it too) is never a hole: it
+    -- darkens as sea at DARK, as the rects and cells() have it
+    local gone = o.absent and o.absent[b.game]
+    b.mode = (b.game ~= o.live and o.grey and o.grey[b.game] and not gone) and 2 or 1
     for j = k + 1, #rect do
       if b.mode == 2 and overlaps(b, rect[j]) then
         if b.cut then return nil, b.game .. " under two maps" end
@@ -1160,12 +1291,12 @@ local apply
 local function once_error(key, err)
   if M._failed[key] then return end
   M._failed[key] = true
-  -- first line only: an engine message cannot forge log lines (S685W6G-1)
+  -- First line only: an engine error message cannot inject forged log lines.
   log.error("%s failed: %s", key, tostring(err):match("^[^\r\n]*"):sub(1, M.ERR_MAX))
 end
 
 local function vector()
-  -- Not the global v: image_db leaks a table named v (TASK-220).
+  -- Not the global v: image_db leaks a table named v.
   return require("klua.vector").v
 end
 
@@ -1521,8 +1652,8 @@ local function soft_groups(o, KView, v, new_group)
     local name
     if c.kind == "live" then
       name = "live"
-    elseif c.kind == "sea" or c.kind == "soon" then
-      name = "sea"
+    elseif c.kind == "sea" or c.kind == "soon" or c.kind == "absent" then
+      name = "sea"   -- absent: no hit view, never a travel
     elseif c.kind == "dark" then
       name = c.owner
     end
@@ -1548,6 +1679,8 @@ local function names(kind)
     local grp = M._groups[g]
     if kind == "grey" and M._o.grey and M._o.grey[g] and g ~= M._o.live then
       list[#list + 1] = g
+    elseif kind == "absent" and M._o.absent and M._o.absent[g] and g ~= M._o.live then
+      list[#list + 1] = g
     elseif kind == "dark" and grp and grp.kind == "dark" then
       list[#list + 1] = g
     end
@@ -1557,9 +1690,9 @@ end
 
 function M.summary()
   if not M._o then return "off" end
-  return string.format("on %s bright=%s dark=%s grey=%s clouds=%d rects=%d soft=%s", M._o.live,
-    M._o.live, names("dark"), names("grey"), #M._clouds, #M._rects,
-    M._soft and "1" or ("0 (" .. tostring(M._soft_why) .. ")"))
+  return string.format("on %s bright=%s dark=%s grey=%s clouds=%d rects=%d soft=%s absent=%s",
+    M._o.live, M._o.live, names("dark"), names("grey"), #M._clouds, #M._rects,
+    M._soft and "1" or ("0 (" .. tostring(M._soft_why) .. ")"), names("absent"))
 end
 
 local function attach(world, o)
@@ -1639,9 +1772,10 @@ local function attach(world, o)
   M._marks, M._marks_view = {}, KView:new(v(0, 0))
   pass_clicks(M._marks_view)
   layer:add_child(M._marks_view)
-  -- W24C-03: the peek's veil over the corner's dark, under its clouds
+  -- the peek's veil over the corner's dark, under its clouds
   M._peek, M._peeking, M._veil = { part = 0, tw = nil }, false, nil
   M._soon_area = area_of(M.cells(o), "soon")
+  M._absent_area = area_of(M.cells(o), "absent")
   local veil_n = 0
   if M._groups.sea then
     local veil = KView:new(v(0, 0))
@@ -1662,7 +1796,7 @@ local function attach(world, o)
   for _, name in ipairs(order) do
     if M._groups[name] then layer:add_child(M._groups[name].clouds) end
   end
-  -- W23D-01: world_soon's labels go over the dark and every cloud (in
+  -- world_soon's labels go over the dark and every cloud (in
   -- world_map's top slot, under this layer, its red came out near black)
   M._top = KView:new(v(0, 0))
   pass_clicks(M._top)
@@ -1677,6 +1811,13 @@ local function attach(world, o)
     end
     if M._groups.sea then
       for _, c in ipairs(M.soon_layout(o, M._frames)) do M._clouds[#M._clouds + 1] = c end
+      for _, game in ipairs(o.order) do
+        if o.absent and o.absent[game] and game ~= o.live then
+          for _, c in ipairs(M.absent_layout(o, M._frames, game)) do
+            M._clouds[#M._clouds + 1] = c
+          end
+        end
+      end
     end
   end
   world:add_child(layer)
@@ -1773,6 +1914,21 @@ function M.soon_peek()
   return M._on and M._peek.part or 0
 end
 
+-- The centre of the largest part of one of cells (of owner, when given)
+-- inside vx0..vx1, vy0..vy1, else nil.
+local function largest_part(cells, owner, vx0, vy0, vx1, vy1)
+  local best, bx, by = 0, nil, nil
+  for _, c in ipairs(cells) do
+    local x0, y0 = math.max(c.x, vx0), math.max(c.y, vy0)
+    local x1, y1 = math.min(c.x + c.w, vx1), math.min(c.y + c.h, vy1)
+    if (owner == nil or c.owner == owner) and x1 > x0 and y1 > y0
+        and (x1 - x0) * (y1 - y0) > best then
+      best, bx, by = (x1 - x0) * (y1 - y0), (x0 + x1) / 2, (y0 + y1) / 2
+    end
+  end
+  return bx, by
+end
+
 -- A spot for game's title in the world rect vx0..vx1, vy0..vy1 (the view):
 -- the centre of the largest visible part of one of its hit cells, else nil.
 function M.title_spot(game, vx0, vy0, vx1, vy1)
@@ -1781,15 +1937,16 @@ function M.title_spot(game, vx0, vy0, vx1, vy1)
       and finite(vy1)) then
     return nil
   end
-  local best, bx, by = 0, nil, nil
-  for _, c in ipairs(g.cells) do
-    local x0, y0 = math.max(c.x, vx0), math.max(c.y, vy0)
-    local x1, y1 = math.min(c.x + c.w, vx1), math.min(c.y + c.h, vy1)
-    if x1 > x0 and y1 > y0 and (x1 - x0) * (y1 - y0) > best then
-      best, bx, by = (x1 - x0) * (y1 - y0), (x0 + x1) / 2, (y0 + y1) / 2
-    end
+  return largest_part(g.cells, nil, vx0, vy0, vx1, vy1)
+end
+
+-- The same spot for an absent game's hover hint (its absent cells), else nil.
+function M.absent_spot(game, vx0, vy0, vx1, vy1)
+  if not (M._on and game and finite(vx0) and finite(vy0) and finite(vx1)
+      and finite(vy1)) then
+    return nil
   end
-  return bx, by
+  return largest_part(M._absent_area or {}, game, vx0, vy0, vx1, vy1)
 end
 
 --------------------------------------------------------------------------------
@@ -1859,13 +2016,29 @@ function M.inactive_game_at(wx, wy)
   return nil
 end
 
+-- The absent game at world point wx, wy and why it is absent ("not
+-- installed" or "not in this session"), else nil. world_soon's hover hint
+-- only: an absent game is never a click or a travel.
+function M.absent_at(wx, wy)
+  if not (M._on and M._o and type(wx) == "number" and type(wy) == "number") then
+    return nil
+  end
+  for _, c in ipairs(M._absent_area or {}) do
+    if inside(c, wx, wy) then
+      local why = M._o.absent and M._o.absent[c.owner]
+      return c.owner, type(why) == "string" and why or "not installed"
+    end
+  end
+  return nil
+end
+
 local function hovered_game()
   local wx, wy = mouse_world()
   if not wx then return nil end
   return M.inactive_game_at(wx, wy)
 end
 
--- True when the mouse is on the coming-soon corner (W24C-03's peek).
+-- True when the mouse is on the coming-soon corner (the peek).
 local function soon_hovered()
   local wx, wy = mouse_world()
   if not wx then return false end
@@ -1974,7 +2147,7 @@ function apply()
     if g and not destroyed(cv) then
       local x, y = M.cloud_pos(c, M._time, g.part)
       local a = lerp(c.a, M.CLOUD_ALPHA_PARTED, g.part)
-      if c.peek and pp > 0 then   -- W24C-03: an inner corner cloud slides out, thins
+      if c.peek and pp > 0 then   -- an inner corner cloud slides out, thins
         x, y = x + c.peek.dx * pp, y + c.peek.dy * pp
         a = lerp(c.a, M.SOON_PEEK_ALPHA, pp)
       end

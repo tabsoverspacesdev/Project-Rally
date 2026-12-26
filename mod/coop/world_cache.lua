@@ -1,7 +1,5 @@
--- TASK-647 lane A: the mod's read of the launcher's world fill cache
--- (world.json v 3, 04-Knowledge/world-cache-v3-contract; security's reader
--- checklist, security/TASK-646-cache-format-review.md items 1-12 and
--- TASK-646-builder-security.md items 13-16).
+-- The mod's read of the launcher's world fill cache (world.json v 3 / v 4).
+-- The cache is untrusted input: every check below is a security boundary.
 --
 -- Where: os.getenv("LOCALAPPDATA") (pattern-checked) + a fixed tail; only
 -- world.json, fill_lod.png and fill_c<c>_r<r>.png are opened, names built
@@ -12,7 +10,7 @@
 -- equal the index's before anything is decoded; the decoder gets the very
 -- FileData that was checked (no second read of the file).
 --
--- v 4 (the owner's 07:14 unified world, 2026-12-21): the same keys and grid,
+-- v 4 (unified world): the same keys and grid,
 -- recipe pinned (RECIPE_ID, PORT) and every one of the 16 tiles listed (all
 -- opaque: the fill and the player's three maps composited by the launcher).
 -- Only a v 4 read is unified(): world_map then reads no other game's whole
@@ -36,12 +34,12 @@
 -- process, one info line with a constant reason (and at most the reader's
 -- own c, r): never a path, an error text or a value from the cache (info
 -- lines reach the other player). Nothing of the cache is sent or synced.
--- But a read short of Lua memory (TASK-657: the joiner right after a game
--- switch) is not the cache's fault: one full collection, one more try of
+-- But a read short of Lua memory (e.g. the joiner right after a game switch)
+-- is not the cache's fault: one full collection, one more try of
 -- that step in a later frame; failing again it is plain sea for this map
 -- visit only and the next visit starts over, MEM_VISITS visits at most.
 --
--- By path (TASK-647, run W2): a tile is never a Lua string. The cache
+-- By path: a tile is never a Lua string (low 2 GB). The cache
 -- folder is mounted read-only at M.MOUNT (PhysFS, once per process); after
 -- the open and size check, Love reads the file into a FileData in C, the
 -- structure walk and the hash read it through Data:getPointer, and the
@@ -79,6 +77,10 @@ M.FORMAT, M.V = "rally-world-fill", 4
 M.V_OLD = 3                      -- still read: the fill only, never unified()
 M.RECIPE_ID, M.PORT = "unified-world-v9-20261221", 5   -- v 4's recipe (v9 art), pinned
 M.GAMES = { "kr1", "krf", "kro" }
+-- keys[game] of a realm the launcher filled with its own art because the
+-- game isn't on this PC (a 2-of-3 build): none of that game's pixels are in
+-- the tiles, so it need not be installed here. KR1's key is never this.
+M.ABSENT_KEY = string.rep("0", 64)
 M.BG_W, M.BG_H = 2560, 1440      -- the launcher's background (never opened here)
 M.OCEAN_FROM_Y = 1080            -- layout.json regions.ocean_from_y
 M.LAYOUT_EPS = 1e-9
@@ -90,39 +92,34 @@ M.IHDR_TAIL = "\8\6\0\0\0"       -- depth 8, colour 6, compression, filter, inte
 -- units (screen_utils clamp_window_aspect, base height 1080): every 16:9
 -- size, 1080p and 1440p alike, sees 1920 x 1080 units and may meet up to
 -- 4 x 3 tiles; the 8 nearest stay resident at any 16:9 resolution.
--- W11 (1440p phase=in): so the read and ready_for count only the
--- MAX_RESIDENT tiles in view nearest its centre (a 9th to 12th one shows the
--- LOD); 12 would cost 4 MiB more of low 2 GB (one per 1 MiB ImageData) on a
--- map entry that reads 37.7 MB free at worst against the 37 MB guard.
--- W23E-01 (the owner's Rally shots: sharp-vs-blurry cuts where the 9th to
--- 12th tile shows the LOD): 16, the whole 4 x 4 grid, while the low 2 GB is
--- not short; LOW_MAX_RESIDENT (W11's 8) once is_low says it is, the extra
--- tiles evicted at the next step.
+-- The read and ready_for count only the MAX_RESIDENT tiles in view nearest
+-- its centre. 16 (the whole grid, no sharp-vs-blurry LOD cuts) while the low
+-- 2 GB is not short; LOW_MAX_RESIDENT once is_low says it is, the extra tiles
+-- evicted at the next step.
 M.MAX_RESIDENT = 16
 M.LOW_MAX_RESIDENT = 8
 M.MAX_DEAD = 4
 M.IDLE_GC_S = 0.4
 M.GC_STEP = 200
--- W7C Z4: dead = 0 only when a step reports the cycle's end (a step that
+-- Dead = 0 only when a step reports the cycle's end (a step that
 -- stops short frees nothing yet); GC_STEPS_MAX steps with none: one info line
 -- a visit; GC_STEPS_CAP (well past one cycle of the 50-80 MB map heap): the
 -- round ends anyway, logged, so loads never wait for good.
 M.GC_STEPS_MAX = 50
 M.GC_STEPS_CAP = 1500
--- Live 1440p Run 1b (20261221-105804): the edge pan moved the camera every
--- frame, so no idle GC ran and dead reached 68 before the joiner died. With
+-- A camera that moves every frame never lets the idle GC run, so dead tiles
+-- pile up until the process dies of low 2 GB. With
 -- HARD_DEAD or more (or MAX_DEAD and the low 2 GB short) a GC step runs while
 -- the camera moves too; with DEAD_CAP or more (HARD_DEAD when short) no new
 -- tile load starts until a round ends (GC_STEPS_MAX frames at most).
 M.HARD_DEAD = 12
 M.DEAD_CAP = 24
--- W9 (Q1b 20261222-015538: 11 fps shot frames, one step a frame, dead 26 at
--- world_09_west): while loads wait on the round (DEAD_CAP, HARD_DEAD when
+-- One GC step a frame is too slow to drain dead tiles: while loads wait on the round (DEAD_CAP, HARD_DEAD when
 -- short) up to GC_BURST_MAX steps a frame, none started past GC_BURST_MS
 -- (about 4 steps of the 50 MB map heap: a ~17 ms map frame stays under 33).
 M.GC_BURST_MAX = 8
 M.GC_BURST_MS = 6
--- W11 (1440p phase=in, host 33-49 ms frames in hooks): while a seamless
+-- While a seamless
 -- move's go() is owed, a tile read (begin_load) or upload (newImage) at most
 -- every MOVE_HEAVY_EVERY frames, and none after a frame over the move's
 -- BUDGET_MS - MOVE_SLACK_MS.
@@ -136,7 +133,7 @@ M.LOW2G_EVERY = 1.0              -- s between low2g reads for that guard
 M.COVER_EPS = 0.01               -- world units: a map edge on a tile edge covers it
 M.LOG_EVERY = 2.0                -- s between two "fill: v3 tiles" lines at most
 M.CHANNEL = "mp_world_fill"      -- the decode thread's channel names' prefix
--- The two out-of-memory texts in the game's dlls (TASK-657): LuaJIT's
+-- The two out-of-memory texts in the game's dlls: LuaJIT's
 -- thrown error and Love's (newFileData copying the tile).
 M.MEM_TEXTS = { "not enough memory", "Out of memory" }
 -- Map visits that may end in plain sea for memory before it stays for the
@@ -185,7 +182,7 @@ function M.env()
 end
 
 --------------------------------------------------------------------------------
--- Pure parts (tests/lua/coop/test_t647_world_cache.lua)
+-- Pure parts
 --------------------------------------------------------------------------------
 
 -- The base folder from LOCALAPPDATA, or nil and "bad base path": a drive
@@ -431,11 +428,18 @@ function M.check_index(root, wm)
   for i, name in ipairs(M.GAMES) do
     if g[i] ~= name then return nil, "games" end
   end
-  -- Q-M4 / S646-8: a cache from someone else's art never draws here.
-  for _, name in ipairs(M.GAMES) do
-    if wm.installed(name) ~= true then return nil, "game not installed" end
-  end
   if not extras_ok(m) then return nil, "json schema" end
+  -- A cache from someone else's art never draws here. A
+  -- v 4 realm whose key is ABSENT_KEY holds the launcher's fill, not its
+  -- game's art; KR1's never may.
+  local absent = {}
+  for _, name in ipairs(M.GAMES) do
+    if m.v == M.V and m.keys.map[name] == M.ABSENT_KEY and name ~= M.GAMES[1] then
+      absent[name] = true
+    elseif wm.installed(name) ~= true then
+      return nil, "game not installed"
+    end
+  end
   if m.v == M.V and not (m.recipe.map.id == M.RECIPE_ID and m.recipe.map.port == M.PORT) then
     return nil, "recipe"
   end
@@ -472,7 +476,7 @@ function M.check_index(root, wm)
   end
   -- v 4: every tile is opaque, so every grid cell is listed.
   if m.v == M.V and #list ~= grid.cols * grid.rows then return nil, "tile list" end
-  return list, nil, m.world_key, lod, m.v
+  return list, nil, m.world_key, lod, m.v, absent
 end
 
 local function be32(s, i)
@@ -480,7 +484,7 @@ local function be32(s, i)
   return ((a * 256 + b) * 256 + c) * 256 + d
 end
 
--- True when s is exactly the w x h tile the writer makes (S646-1): the
+-- True when s is exactly the w x h tile the writer makes: the
 -- size, signature, IHDR, one IDAT, IEND last; zlib header, stored blocks
 -- only (65535 bytes each but the last), the raw size, 4 Adler bytes. The
 -- CRCs and the Adler sum are the decoder's own checks. s: the bytes as a
@@ -614,7 +618,7 @@ end
 -- whole tile t (its world rect x, y, ww, wh).
 function M.covered(t, rects)
   local e = M.COVER_EPS
-  if not rects then return false end   -- no table made per tile (W7C Z5)
+  if not rects then return false end   -- no table made per tile
   for _, q in ipairs(rects) do
     if q.x <= t.x + e and q.y <= t.y + e and q.x + q.w >= t.x + t.ww - e
         and q.y + q.h >= t.y + t.wh - e then
@@ -630,7 +634,7 @@ end
 -- centre first; pre: those one tile ahead in the scroll direction (none
 -- when low); keep: set of at that may stay resident (need, pre, and when
 -- not low every uncovered tile meeting cam grown by one tile each side).
--- out (W7C Z5, the reader's own step): { need, pre, keep } emptied and
+-- out (the reader's own step): { need, pre, keep } emptied and
 -- filled again, read only until the next call; nil: new tables.
 local sort_cx, sort_cy = 0, 0   -- nearer's camera centre (set before each sort)
 
@@ -690,6 +694,7 @@ M._dir = nil        -- the cache folder (never logged)
 M._list = nil       -- check_index's tiles
 M._lod = nil        -- check_index's LOD entry
 M._key = nil        -- world_key
+M._absent = nil     -- check_index's games filled for want of the game ({[game] = true})
 M._lod_img = nil    -- the LOD Image (always resident while ready)
 M._res = {}         -- at -> { t, image, used } per resident tile
 M._n_res = 0
@@ -712,8 +717,8 @@ M._mem_lost = 0     -- visits that ended in plain sea for memory
 M._mem_visit = nil  -- failed for this visit only (memory): the next starts over
 M._mounted = nil    -- the folder string given to PHYSFS_mount (never logged)
 M._low2g_said = nil -- this visit's first low2g line is out
-M._heavy_f = nil    -- W11: M._frame of the last tile read or upload
--- W11: the running move's max ms of each piece (move_ms: world_move's one
+M._heavy_f = nil    -- M._frame of the last tile read or upload
+-- The running move's max ms of each piece (move_ms: world_move's one
 -- line at the move's end).
 M._move_ms = { begin_load = 0, hash = 0, new_image = 0, gc_step = 0 }
 
@@ -744,19 +749,19 @@ local function free_now(obj)
   if ok and type(fn) == "function" then pcall(fn, obj) end
 end
 
--- True while TASK-659's cloud move runs (it owns its own collections).
+-- True while a cloud move runs (it owns its own collections).
 local function move_runs()
   local mv = package.loaded["mod.coop.world_move"]
   return type(mv) == "table" and mv.move ~= nil
 end
 
--- W11: the ms since t0 as the move's max of piece key (only while one runs).
+-- The ms since t0 as the move's max of piece key (only while one runs).
 local function took(key, t0)
   local ms = (now() - t0) * 1000
   if ms > M._move_ms[key] and move_runs() then M._move_ms[key] = ms end
 end
 
--- W11: false while a move's go() is owed and a tile read or upload ran
+-- False while a move's go() is owed and a tile read or upload ran
 -- under MOVE_HEAVY_EVERY frames ago, or the last frame (world_move's
 -- last_ms) took over its BUDGET_MS - MOVE_SLACK_MS; true otherwise.
 local function heavy_ok()
@@ -825,7 +830,7 @@ end
 local function drop_all()
   stop_thread()
   M._list, M._lod, M._lod_img, M._res, M._n_res = nil, nil, nil, {}, 0
-  M._vis, M._thumb, M._v = nil, nil, nil
+  M._vis, M._thumb, M._v, M._absent = nil, nil, nil, nil
 end
 
 local function fail(why, c, r)
@@ -929,13 +934,13 @@ local function is_low()
   return M._low
 end
 
--- W23E-01: the resident tile cap; low: the low 2 GB is short.
+-- The resident tile cap; low: the low 2 GB is short.
 local function max_resident(low)
   if low then return math.min(M.LOW_MAX_RESIDENT, M.MAX_RESIDENT) end
   return M.MAX_RESIDENT
 end
 
--- TASK-647 (run 20261221-033400): the low 2 GB at each level's start and
+-- The low 2 GB at each level's start and
 -- end, on each side, plain co-op too: main_hook.on_enter_game ("start",
 -- "<game>:<level_idx>") and on_leave_game ("end": won, lost, quit or
 -- restart; the level's start id). Two info lines per level (info lines reach
@@ -1012,7 +1017,7 @@ local function data_view(data)
   end
   return view, n
 end
-M.data_view = data_view   -- tests/lua/coop/test_t647_world_cache.lua V rows
+M.data_view = data_view   -- exposed for tests
 
 -- The file read by Love in C through the mount (no Lua string), after its
 -- open and size check: a FileData of exactly exact bytes that comes from the
@@ -1075,13 +1080,13 @@ local function start_index(wm)
   if not text then return fail(rwhy == "size" and "json size" or "no cache") end
   local root, pwhy = M.parse(text)
   if not root then return fail(pwhy) end
-  local list, cwhy, key, lod, ver = M.check_index(root, wm)
+  local list, cwhy, key, lod, ver, absent = M.check_index(root, wm)
   if not list then return fail(cwhy) end
   if not mount_dir() then return fail("no mount") end
   local ok, twhy = start_thread()
   if twhy == "memory" then return mem_fail() end
   if not ok then return fail(twhy) end
-  M._list, M._lod, M._key, M._v = list, lod, key, ver
+  M._list, M._lod, M._key, M._v, M._absent = list, lod, key, ver, absent
   M._res, M._n_res, M._vis, M._thumb = {}, 0, nil, nil
   M._state, M._t0, M._slow = "load", now(), 0
 end
@@ -1240,7 +1245,7 @@ local function gc_step(low)
   end
 end
 
--- W7G: a GC cycle ended on another caller's step (world_map's anim_gc_step),
+-- A GC cycle ended on another caller's step (world_map's anim_gc_step),
 -- so the dead tiles are freed too: the round ends and loads go on.
 function M.cycle_ended()
   M._dead, M._gc_steps = 0, 0
@@ -1258,12 +1263,12 @@ local function log_counts(force)
   log.info("fill: v%d tiles %s", M._v or M.V_OLD, key)
 end
 
--- W7C Z5: step_inner's plan and need set, reused each frame (read in that
+-- step_inner's plan and need set, reused each frame (read in that
 -- step only: evict_lru and the loads below).
 local plan_out = { need = {}, pre = {}, keep = {} }
 local step_need_set = {}
 
--- W11: begin_load of tile t timed, and this frame's tile read.
+-- begin_load of tile t timed, and this frame's tile read.
 local function timed_load(t)
   local t0 = now()
   M._heavy_f = M._frame
@@ -1281,7 +1286,7 @@ local function step_inner(wm, cam, opaque)
   local need, pre, keep = M.plan(wm, M._list, cam, opaque, M._dir_x, M._dir_y, low, plan_out)
   local need_set = emptied(step_need_set)
   local cap = max_resident(low)
-  local n_need = math.min(#need, cap)   -- W11: the nearest only
+  local n_need = math.min(#need, cap)   -- the nearest only
   for i = 1, n_need do
     local t = need[i]
     need_set[t.at] = true
@@ -1329,7 +1334,7 @@ function M.step(wm, cam, opaque)
     -- the step after.
     M._mem = "retry"
     collectgarbage("collect")
-    M._dead, M._gc_steps = 0, 0   -- W7G: a full cycle freed the dead tiles
+    M._dead, M._gc_steps = 0, 0   -- a full cycle freed the dead tiles
     return
   end
   M._mem = nil
@@ -1351,7 +1356,7 @@ function M.end_visit()
   end
 end
 
--- TASK-647 (run 20261221-033400) and v3: the map screen is gone and no move
+-- The map screen is gone and no move
 -- between games runs (world_map's detach), so nothing draws the fill. The
 -- decode thread is told to stop, the LOD and every tile reference dropped
 -- (world_map's detach collects next) and the next visit reads the cache
@@ -1418,11 +1423,18 @@ function M.unified()
   return M._v == M.V
 end
 
+-- True while this visit's v 4 index is read and its key for game is
+-- ABSENT_KEY: that realm in the tiles is the launcher's fill (the game isn't
+-- on this PC), so the art itself shows it and no grey box is needed.
+function M.covers(game)
+  return M._v == M.V and type(M._absent) == "table" and M._absent[game] == true
+end
+
 -- True once the LOD is up and the MAX_RESIDENT tiles meeting cam nearest
 -- its centre (world units; nil: the LOD alone) are resident, none left out
 -- as covered: what draw_seamless needs to show cam with no map drawn over
--- it (W11: a 16:9 view's 9th to 12th tile, never resident, shows the LOD;
--- W23E-01: only while the low 2 GB is short, LOW_MAX_RESIDENT).
+-- it (a tile past the resident cap shows the LOD; only while the low 2 GB is
+-- short, LOW_MAX_RESIDENT).
 function M.ready_for(wm, cam)
   if M._state ~= "ready" or not M._lod_img then return false end
   if not cam then return true end
@@ -1433,7 +1445,7 @@ function M.ready_for(wm, cam)
   return true
 end
 
--- W11: the max ms of begin_load, hash (one frame's), new_image and gc_step
+-- The max ms of begin_load, hash (one frame's), new_image and gc_step
 -- since the last call, while a move ran; the maxima start over.
 function M.move_ms()
   local r = M._move_ms

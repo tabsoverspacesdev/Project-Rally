@@ -1,19 +1,18 @@
--- KR1's hero room page inside Frontiers and Origins (TASK-666; security
--- review S666 r2, conditions R1-R11). The KR1 exe of a One Kingdom session,
--- with KR_GAME kr2 or kr3 loaded, shows KR1's own hero room as a page of
--- mod/ui/hero_pages.lua (TASK-665, the designer's). This file gives that page
--- its parts (xgame_heroes.room_kit("kr1")); it builds no view and touches no
--- KUI class, no live kui_db and no _G name (R4, R5 are the page's).
+-- KR1's hero room page inside Frontiers and Origins. The KR1 exe of a One
+-- Kingdom session, with KR_GAME kr2 or kr3 loaded, shows KR1's own hero room
+-- as a page of mod/ui/hero_pages.lua. This file gives that page its parts
+-- (xgame_heroes.room_kit("kr1")); it builds no view and touches no KUI
+-- class, no live kui_db and no _G name.
 --
 -- Every read is under kr1x/ (xgame.mount_kr1, the running KR1 exe mounted
 -- again) through xgame.kr1_size / kr1_read / kr1_load_chunk, gated on
--- xgame.kr1_result.rc == 1 (R9, round-1 C1):
+-- xgame.kr1_result.rc == 1:
 --   template   kr1-desktop/data/kui_templates/hero_room_view.lua, 64 KiB cap,
 --              a leading UTF-8 BOM stripped, run once in a locked sandbox
---              (R2: v and ctx.cjk only), its output walked and checked (R3),
+--              (v and ctx.cjk only), its output walked and checked,
 --              then a fresh plain copy per kit call
 --   map_data   kr1-desktop/data/map_data.lua, code: run only through
---              xgame_loader.room_map_data's sandbox (S488-3)
+--              xgame_loader.room_map_data's sandbox
 --   slot       kr1/data/slot_template.lua, plain data (empty env)
 --   templates  all/components, all/templates, kr1/game_templates in a
 --              private pass against a private db (run_pass(true)): the room
@@ -24,11 +23,11 @@
 --              only where the running game has none (msgs[k] == nil), and
 --              again into each new msgs table a game switch puts in
 --   frames     every frame of screen_map_hero_room, each page kept whole
---              (xgame.whole_page, R7 option a: Elora's page has 782 frames),
+--              (xgame.whole_page: Elora's page has 782 frames),
 --              and screen_map's heroroom_ and levelSelect_closeBtn_ frames
 --              (the thumbs, the lock, the back, the close button) cut from
---              their pages (xgame.crop_page, room cap); all tagged kr1__ (R8:
---              Frontiers and Origins have heroroom_bg and
+--              their pages (xgame.crop_page, room cap); all tagged kr1__
+--              (Frontiers and Origins have heroroom_bg and
 --              levelSelect_closeBtn_ too); any name already in db_atlas or
 --              db_images is an error, never a fallback
 -- Loaded on first use, once per session; a failed load is final.
@@ -53,14 +52,14 @@ M.CHUNKS = {
 M.ROOM_MAP_DATA = "kr1x/kr1-desktop/data/map_data.lua"
 M.ROOM_SLOT_TEMPLATE = "kr1x/kr1/data/slot_template.lua"
 
--- R1: the template, read under a fixed chunk name with its own cap (the
+-- The template, read under a fixed chunk name with its own cap (the
 -- 2026 file is 11,591 bytes of bytecode; the 2021 source 21,634 with a BOM).
 M.TEMPLATE_FILE = "kr1x/kr1-desktop/data/kui_templates/hero_room_view.lua"
 M.TEMPLATE_CHUNK = "=kr1_hero_room_view"
 M.MAX_TEMPLATE_BYTES = 64 * 1024
 local BOM = "\239\187\191"
 
--- R3: the walk's caps and the classes the template may name.
+-- The walk's caps and the classes the template may name.
 M.TEMPLATE_DEPTH = 16
 M.TEMPLATE_TABLES = 4096
 M.TEMPLATE_STRING_MAX = 256
@@ -166,7 +165,7 @@ local function data_table(name)
 end
 
 --------------------------------------------------------------------------------
--- The template (R1-R3)
+-- The template
 --------------------------------------------------------------------------------
 
 local function sandbox_v(x, y)
@@ -201,7 +200,7 @@ local function value_ok(v)
   return t == "boolean"
 end
 
--- R3: an iterative walk (no recursion), at most TEMPLATE_DEPTH deep and
+-- An iterative walk (no recursion), at most TEMPLATE_DEPTH deep and
 -- TEMPLATE_TABLES tables visited (a table reached twice counts twice, so a
 -- shared or cyclic table ends at the caps). Throws on the first refusal.
 function M.check_template(root)
@@ -242,8 +241,8 @@ local function plain_copy(t)
   return out
 end
 
--- R1, R2: read, strip the BOM, compile under the fixed name, run in an env
--- of exactly {v, ctx = {cjk}} with no metatable, check (R3).
+-- Read, strip the BOM, compile under the fixed name, run in an env of
+-- exactly {v, ctx = {cjk}} with no metatable, then check.
 local function eval_template(locale)
   local data, why = xgame.kr1_read(M.TEMPLATE_FILE, M.MAX_TEMPLATE_BYTES)
   if not data then error("template: " .. tostring(why), 0) end
@@ -363,7 +362,7 @@ end
 -- The KR1 strings the room shows, per KR1 locale (read once each), and the
 -- running game's msgs tables already filled. A fuse switch puts a fresh
 -- strings table in i18n.msgs (fuse_switch commit:strings), so a table not
--- seen yet is filled again (TASK-665: Frontiers then Origins).
+-- seen yet is filled again (Frontiers then Origins).
 local room_strings = {}
 local filled = setmetatable({}, {__mode = "k"})
 
@@ -423,7 +422,7 @@ local function whole_list(t, n)
   return true
 end
 
--- R6: every hero-room frame's page is one of the R6 page names.
+-- Every hero-room frame's page is one of the allowed page names.
 local function room_page_ok(a_name)
   if a_name:match("^screen_map_hero_room%-%d+%.png$") then return true end
   for _, h in ipairs(xgame.KR1_ROOM_HEROES) do
@@ -469,8 +468,8 @@ local function pick_frames(file, size, stems, page_ok)
 end
 
 -- A tagged frame (kind "frame": db_atlas) or page (kind "image": db_images)
--- name not taken yet, in the running game or this load (R8: a collision is
--- an error, never a fallback).
+-- name not taken yet, in the running game or this load (a collision is an
+-- error, never a fallback).
 local function claim(pending, out, kind)
   local db = kind == "frame" and live.I.db_atlas or live.I.db_images
   local set = pending.names[kind]
@@ -699,7 +698,7 @@ function M.load_room(opts)
   return room
 end
 
--- A fresh plain copy of the checked template per build (R3: kui's
+-- A fresh plain copy of the checked template per build (kui's
 -- deserialize merges into it and filter_table rewrites children), or nil.
 function M.template_copy()
   if type(room) ~= "table" or type(room.template) ~= "table" then return nil end

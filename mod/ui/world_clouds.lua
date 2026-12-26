@@ -1,10 +1,7 @@
 -- ui/world_clouds.lua: the clouds of a move between games on the One Kingdom
--- world map, and our own small loading mark on them (TASK-658, child of
--- TASK-649; the owner's world map spec,
--- "Moving between games on the world map").
+-- world map, and our own small loading mark on them.
 --
--- The switch code (TASK-659) drives it and never needs to know how clouds
--- are drawn:
+-- The switch code drives it and never needs to know how clouds are drawn:
 --   M.prepare()        on entering the world map: makes the art once per
 --                      process in a love thread (nothing heavy during a move)
 --   M.available()      true only when every image below is made; false: the
@@ -23,9 +20,8 @@
 --   M.update(dt), M.draw()   every frame while a move runs (update also
 --                      collects the art made by prepare)
 --
--- The veil (TASK-685, the owner 2026-12-21: "covered in like 50% opacity
--- clouds, have the background screen be the map itself"): begin_in({veil =
--- VEIL, pan_s = <the pan's length>}) slides the same sheet in over the pan,
+-- The veil: begin_in({veil = VEIL, pan_s = <the pan's length>}) slides the
+-- same sheet in over the pan,
 -- at veil alpha, never opaque. The old game's map is unloaded under it, so
 -- the map behind is a still picture of the screen taken on the pan's last
 -- frame:
@@ -38,20 +34,20 @@
 -- of another size than the window, or snapshot_done(false)): one line
 -- `[WORLD_DARK] veil: no snapshot (<why>)` and the move fails at once
 -- (fail(opts.fail_text), state "failed"): the old map is still loaded, so
--- it shows behind the raised veil and the message; no stand-in picture
--- (manager's ruling 2026-12-21). The caller sees state() == "failed",
+-- it shows behind the raised veil and the message; no stand-in picture.
+-- The caller sees state() == "failed",
 -- pans back and calls begin_out({back = true}). fail() raises the veil to
 -- FAIL_VEIL for the message; the out fades the veil from where it is.
 -- The canvas is made only once the window's size has held CANVAS_SETTLE_S
 -- (Love 0.10.2 can't free a canvas: a drag-resize must not stack them).
 --
--- The art (no stand-ins, the owner's standing rule): Origins' own map clouds,
+-- The art (no stand-ins): Origins' own map clouds,
 -- frames map_background_0011 (348x274) and map_background_0012 (369x271) of
 -- its fullhd screen_map atlas, page screen_map-2.png (on Origins' map they
 -- are the drifting cloud animations ma_metro_c1 / ma_metro_c2,
 -- kr3-desktop/data/map_data.lua). Read through fuse_strip's checked readers
 -- (xgame.read_map_file for the atlas table, xgame.read_map_filedata for the
--- page: Origins' map allowlist and the gate, S430-2), so a
+-- page: Origins' map allowlist and the gate), so a
 -- player without Origins mounted gets available() == false. The loading mark
 -- is KR1's map compass (frame `compass`, screen_map_animations-6.png) from
 -- KR1's own exe, the same reader.
@@ -76,7 +72,7 @@ local M = {}
 local log = require("mod.logger").get("WORLD_CLOUDS")
 local dark_log = require("mod.logger").get("WORLD_DARK")
 
-M.T_IN = 0.6        -- s, the owner: "about 0.6 s"
+M.T_IN = 0.6        -- s
 M.T_COVER = 0.42    -- s the sheet halves settle; they meet (full cover)
                     -- at 0.37-0.40 s: "about two-thirds of the way"
 M.T_OUT = 0.6       -- s
@@ -114,7 +110,7 @@ M.TEXT_WIDTH = 900       -- design px
 M.TEXT_FONT = "body"     -- the game's body font alias
 M.TEXT_COLOR = { 52, 64, 76 }   -- 7.0:1 on the tinted sheet (#CDD2DB)
 M.BACK_LINE = "Taking you back."
-M.VEIL = 128             -- the veil's alpha: "like 50% opacity" (TASK-685)
+M.VEIL = 128             -- the veil's alpha: about 50% opacity
 M.FAIL_VEIL = 230        -- the veil under the failure message
 M.FAIL_VEIL_S = 0.3      -- s it takes to rise
 M.PAN_MIN_S, M.PAN_MAX_S = 0.1, 2.0   -- pan_s accepted
@@ -344,7 +340,7 @@ end
 -- One frame's quad, its page name, the page as a Love FileData read by path
 -- and the page's header, through fuse_strip's checked readers (the atlas
 -- table through read_checked, the page through read_checked_filedata: never
--- one Lua string, TASK-658 follow-up), or nil and why. The header is
+-- one Lua string), or nil and why. The header is
 -- checked here, before any decode.
 local function read_page(S, spec, frame)
   local q, a_name = S.read_frame({ source = spec.source, dir = spec.dir,
@@ -456,7 +452,7 @@ end
 
 -- Starts making the art once per process (again after PREPARE_RETRY_S if it
 -- failed: Origins may be mounted later). Never throws.
--- The veil's snapshot canvas, the window's size (TASK-685): made on the
+-- The veil's snapshot canvas, the window's size: made on the
 -- map, never during a move; remade when the window's size changes, but
 -- only once that size has held CANVAS_SETTLE_S (a burst of resizes makes
 -- one canvas, at its end). A size that failed is not tried again (its
@@ -530,7 +526,7 @@ M._text = nil
 M._want_back = false
 M._w, M._h = 1920, 1080
 M._pinned = false
-M._veil = nil       -- veil alpha (TASK-685), nil: the opaque cover
+M._veil = nil       -- veil alpha, nil: the opaque cover
 M._veil_now = 0     -- the veil's alpha this frame
 M._cover_s = M.T_COVER   -- s the halves take to settle (the pan's in veil mode)
 M._snap = nil       -- veil: "wait" | "done" | "none"
@@ -606,14 +602,14 @@ local function settled()
 end
 
 -- True only while the two opaque bodies together hold every screen px.
--- TASK-685 veil: see-through, so "covered" = settled and the map behind
+-- The veil is see-through, so "covered" = settled and the map behind
 -- is the snapshot; never without one (the move has failed then).
 function M.covered()
   if M._veil and M._snap ~= "done" then return false end
   return settled()
 end
 
--- TASK-685: the canvas the caller draws the game into this frame, or nil.
+-- The canvas the caller draws the game into this frame, or nil.
 function M.want_snapshot()
   if M._veil and M._snap == "wait" and (M._state == "in" or M._state == "cover")
       and pan_over() then
@@ -622,15 +618,15 @@ function M.want_snapshot()
   return nil
 end
 
--- No picture to hold behind the veil: the move fails here (the ruling: no
--- stand-in world). M.fail is defined below; called only at run time.
+-- No picture to hold behind the veil: the move fails here (no stand-in
+-- world). M.fail is defined below; called only at run time.
 local function no_snapshot(why)
   M._snap = "none"
   dark_log.info("veil: no snapshot (%s)", tostring(why))
   M.fail(M._veil_text or M.VEIL_FAIL_TEXT)
 end
 
--- TASK-685: the caller drew the game into the canvas (ok false: it could
+-- The caller drew the game into the canvas (ok false: it could
 -- not; the move then fails, see no_snapshot).
 function M.snapshot_done(ok)
   if not (M._veil and M._snap == "wait") then return false end
@@ -717,7 +713,7 @@ function M.begin_out(opts)
     return false
   end
   M._state, M._t = "out", 0
-  M._veil_from = M._veil_now   -- TASK-685: the veil fades from where it is
+  M._veil_from = M._veil_now   -- the veil fades from where it is
   return true
 end
 
@@ -778,7 +774,7 @@ function M.update(dt)
     M._state, M._t, M._hold_t, M._text = "idle", 0, nil, nil
   end
   if M._veil then
-    -- TASK-685: the veil follows the halves in and out; it rises under a
+    -- The veil follows the halves in and out; it rises under a
     -- failure message and fades from wherever it was when the out began.
     local st2 = M._state
     if st2 == "out" then
@@ -880,7 +876,7 @@ local function draw_inner()
   local s, bw_t, bh_t, fr = sheet_geometry(w, h)
   local xl, xr, bw = M.bodies(w, h)
   local a, q = M._art, M._quads
-  local va = 255   -- the clouds' alpha: opaque cover, or the veil (TASK-685)
+  local va = 255   -- the clouds' alpha: opaque cover, or the veil
   local st0 = M._state
   if M._veil then
     va = M._veil_now
@@ -968,7 +964,7 @@ function M.draw()
   end
 end
 
--- The seamless route's failure notice (TASK-649 #5 / 658 #3 / 659 #3): that
+-- The seamless route's failure notice: that
 -- route runs with no clouds (world_move's m.clouds is nil), so fail() had
 -- nothing to show. The notice is a small card in the pause wood (the game's
 -- options_bg_notxt, view_options atlas loaded on the map, screen_map.lua:46)

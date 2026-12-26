@@ -1,5 +1,4 @@
--- coop/rebal_wire.lua - the One Kingdom Rebalanced glue the game hooks call
--- (Wave 16B; docs/research/rebal-hook-wiring-blueprint.md sections 1-6).
+-- coop/rebal_wire.lua - the One Kingdom Rebalanced glue the game hooks call.
 --
 -- Each hook site is one pcall(require("mod.coop.rebal_wire").fn, ...) line, so
 -- no file at its LuaJIT local cap gains a local. Every function here is
@@ -12,7 +11,7 @@
 --   stamp_start(cmd_data)        host: the level descriptor on start_battle
 --   apply_start(cmd_data, pid)   joiner: check it; false = refuse the start
 --   session_end()                session over: drop the latched descriptor
--- stamp_start and apply_start fail closed (R6): false means no level.
+-- stamp_start and apply_start fail closed: false means no level.
 local M = {}
 
 M.HOST_PID = 1   -- lockstep.lua: the host is always player 1
@@ -62,8 +61,7 @@ function M.templates(E)
   end) == true
 end
 
--- R8: the pool lift to the First Tower floor, okr co-op only; never lowers gold.
--- gold.first_tower_floor lifts only with opts.rebalanced (S712A-13).
+-- The pool lift to the First Tower floor, okr co-op only; never lowers gold.
 local function lift_floor(store, d, ls, n)
   local okr = d ~= nil and d.rs == "okr" and ls ~= nil and ls.enabled == true
   local gold = okr and mod("mod.coop.gold") or nil
@@ -79,7 +77,7 @@ local function sweep_one(rebal, e)
   end
 end
 
--- Every player hero in the store (not stage heroes) gets its ReBBB stats once.
+-- Every player hero in the store (not stage heroes) gets its stats once.
 -- The level's own start hero is still queued here (LU.insert_hero ran in the
 -- level init, before this start), so the queue is swept too, in its order:
 -- the insert's first level_up then reads the scaled level_stats.
@@ -98,7 +96,7 @@ local function level_start(store, why)
   if not rebal or type(store) ~= "table" then return false end
   local d, ls = active_desc(), lockstep()
   local n = d and d.n or (ls and ls.player_count) or 1
-  -- S16F-5: the restart reset runs on the old store; post_restart lifts after game:restart.
+  -- The restart reset runs on the old store; post_restart lifts after game:restart.
   if why ~= "restart" then lift_floor(store, d, ls, n) end
   local on = rebal.on_level_start(store, n, { E = package.loaded["entity_db"],
     difficulty = store.level_difficulty, impossible = d ~= nil and d.imp == true })
@@ -121,8 +119,8 @@ function M.level_start(store, why)
 end
 
 -- After game:restart (game_hooks.run_restart): the restart reset's level_start
--- ran on the old store, and the restart then reset player_gold (systems.lua:88)
--- and the entities. The latched level is kept; only the lift and sweep again.
+-- ran on the old store, and the restart then reset player_gold and the
+-- entities. The latched level is kept; only the lift and sweep again.
 local function post_restart(store)
   local rebal = mod("mod.coop.rebal")
   if not rebal or type(store) ~= "table" or rebal.is_active() ~= true then return false end
@@ -161,10 +159,9 @@ function M.banner(store, is_host)
   end) == true
 end
 
--- TASK-711: 3 to 6 players only in a loopback test run. Both must hold: the
--- loopback backend (never Steam) and a live mod.autotest.runner config with a
--- role. runner.lua never ships (export_public.test_only), so a player's build
--- stays at rebal_sync.MAX_LIVE_PLAYERS.
+-- 3 to 6 players only in a loopback test run: the loopback backend (never
+-- Steam) and a live autotest runner config with a role. The runner never
+-- ships, so a player's build stays at rebal_sync.MAX_LIVE_PLAYERS.
 local function allow_six()
   local tr = package.loaded["mod.net.transport"]
   if type(tr) ~= "table" or tr.BACKEND_LOOPBACK == nil
@@ -199,12 +196,10 @@ local function start_key(c)
   return tostring(c.round_id) .. "/" .. tostring(c.level_idx) .. "/" .. tostring(c.level_mode)
 end
 
--- W34B-03 (TASK-711): a joiner links to the host only, so its connected count
--- stays 2 in a 3-6 player session, and the plot split, the wallets, the HUD
--- portraits and the hero clicks then knew P1 and P2 only. The host's accepted
--- start names every seat: hero_selections keyed by pid (the host's connected
--- players, hero_picks.start_selections) and desc.n. The joiner takes that
--- count as lockstep's; gold.lua reads M.seats for the wallets.
+-- A joiner links to the host only, so its connected count stays 2 in a 3-6
+-- player session. The host's accepted start names every seat
+-- (hero_selections keyed by pid, and desc.n); the joiner takes that count as
+-- lockstep's, and gold.lua reads M.seats for the wallets.
 M.seats = nil
 
 -- The start's seat pids in order, or nil unless they are desc.n whole pids
@@ -247,8 +242,8 @@ local function apply_start(cmd_data, from_pid)
   local ru = type(get) == "function" and get() or nil
   if type(ru) ~= "string" then return false end
   local key = start_key(cmd_data)
-  -- R7, R9: receive refuses another round, level, mode or a ruleset not the session's.
-  -- No reset here (S16F-3): a refused start must not clear the latched descriptor.
+  -- receive refuses another round, level, mode or a ruleset not the session's.
+  -- No reset here: a refused start must not clear the latched descriptor.
   local desc = sync.receive(cmd_data.rebal, from_pid, { is_host = ls and ls.is_host,
     host_pid = M.HOST_PID, session_ru = ru, round_id = cmd_data.round_id,
     level_idx = cmd_data.level_idx, mode = cmd_data.level_mode, allow_six = allow_six() })
@@ -258,13 +253,13 @@ local function apply_start(cmd_data, from_pid)
   return true
 end
 
--- Joiner: true when cmd_data.rebal is accepted for this start (R6, R7, R9).
+-- Joiner: true when cmd_data.rebal is accepted for this start.
 function M.apply_start(cmd_data, from_pid)
   if type(cmd_data) ~= "table" then return false end
   return safe("apply_start", apply_start, cmd_data, from_pid) == true
 end
 
--- S16F-4: the session ended (disconnect, host left). Round ids are per process, so
+-- The session ended (disconnect, host left). Round ids are per process, so
 -- the next host's round 1 must not meet this session's latched descriptor.
 function M.session_end()
   M.seats = nil

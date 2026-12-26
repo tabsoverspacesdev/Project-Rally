@@ -1,24 +1,21 @@
--- TASK-719 (W17A-01): static allow-list of the 12 shop items (SH-R2).
+-- Static allow-list of the 12 shop items.
 --
--- Stock and prices: docs/research/shop-and-gems-engine-audit.md section 2
--- (iap_data.lua of the 2026 exes). KR1 and Frontiers sell the same six items
--- (page "shared"); Origins sells its own six (page "kro"). idx is the
--- engine's item_idx (shop_views.lua:338-355 reads inaps_*_%04i by it; bag
--- icons and pointers use the same number, game_gui.lua:2791, :4630-4652).
+-- KR1 and Frontiers sell the same six items (page "shared"); Origins sells
+-- its own six (page "kro"). idx is the engine's item_idx: shop, bag icons and
+-- pointer frames are all numbered by it.
 --
--- SH-R2: the template name is a literal in this table, never
--- "user_item_" .. id. get(id) accepts only a 1..32 char [%w_] string and
--- looks it up with rawget. This module only describes items: whether the
--- template and art are live in this process (SH-R14) is the caller's check.
+-- The template name is a literal in this table, never "user_item_" .. id, so
+-- a peer-supplied id can't name an arbitrary template. get(id) accepts only a
+-- 1..32 char [%w_] string and looks it up with rawget. Whether the template
+-- and art are live in this process is the caller's check.
 --
 -- Fields:
 --   targeted   the clicked world point is used by the item (pos, aura or
---              radius). The others ignore the click (GG:6491-6502 always
---              sets pos; atomic_bomb then overrides it, GG:2766-2769).
+--              radius). The others ignore the click (the engine always
+--              sets pos; atomic_bomb then overrides it).
 --   class      nuke|freeze|aoe|gold|lives|teleport|timewarp|buff|totem|midas
---   level_cap  uses per player per level; LEVEL_CAP_NONE (0) = no cap
---              (design doc section 5: no per-level caps in 1.0).
---   cooldown_s anti-double-fire gap per player (design C2: 1 s).
+--   level_cap  uses per player per level; LEVEL_CAP_NONE (0) = no cap.
+--   cooldown_s anti-double-fire gap per player.
 --   amount     the item's headline number; unit per class (see each row).
 --   icon_*     image_db frame names. Shared page: vanilla gui_shop frames
 --              (all three exes) and KRF gui_common bag frames. Origins page:
@@ -26,7 +23,7 @@
 --   desc_note  optional co-op rule M.desc appends to the game's or our text.
 --   vfx_frame  the item's main in-world sprite, or false when the item has
 --              no in-world sprite (hand_midas). KR1/KRF rows name KRF
---              go_towers / go_decals frames (all/templates.lua:1748-1943).
+--              go_towers / go_decals frames.
 
 local M = {}
 
@@ -38,7 +35,7 @@ M.PAGE_SHARED = "shared"
 M.PAGE_KRO = "kro"
 
 M.ITEMS = {
-  -- Shared page (KR1 + Frontiers), all/templates.lua, IS_KR1 or IS_KR2.
+  -- Shared page (KR1 + Frontiers).
   atomic_bomb = {
     id = "atomic_bomb", idx = 1, page = "shared",
     name = "Fat Boy",
@@ -95,7 +92,7 @@ M.ITEMS = {
     id = "hearts", idx = 5, page = "shared",
     name = "Heartbox",
     desc = "Magical hearts trapped in a box: 5 extra shared lives.",
-    desc_note = "Lives above the level's starting lives are lost.",    -- W21C-02
+    desc_note = "Lives above the level's starting lives are lost.",
     price = 350, template = "user_item_hearts", targeted = false,
     class = "lives", level_cap = 0, cooldown_s = 1,
     amount = 5,                                         -- lives (template reward)
@@ -117,7 +114,7 @@ M.ITEMS = {
     icon_bag = "backPack_icons_0006", icon_bag_off = "backPack_icons_off_0006",
     icon_pointer = "pointer_bag_item_0006", vfx_frame = "gold_gnome",
   },
-  -- Origins page, kr3/game_templates.lua. Art: shop_kro_atlas.lua.
+  -- Origins page. Art: shop_kro_atlas.lua.
   wrath_of_elynia = {
     id = "wrath_of_elynia", idx = 7, page = "kro",
     name = "Wrath of Elynie",
@@ -233,7 +230,6 @@ function M.capped(item)
     and item.level_cap > M.LEVEL_CAP_NONE
 end
 
--- W17B-05: the optional helpers ui/shop_pages.lua reads (its contract, :33).
 -- The price as a whole number, or nil for an unknown id.
 function M.price(id)
   local item = M.get(id)
@@ -260,9 +256,9 @@ function M.name(id)
   return game_string(string.format("INAPP_NAME_%04i", item.idx)) or item.name
 end
 
--- The item's description, as name (INAPP_DESCRIPTION_<idx>). W21C-02
--- (TASK-718 #5): a row's desc_note (the co-op rule) is appended to either
--- text, once (not when the text already holds it).
+-- The item's description, as name (INAPP_DESCRIPTION_<idx>). A row's
+-- desc_note (the co-op rule) is appended to either text, once (not when the
+-- text already holds it).
 function M.desc(id)
   local item = M.get(id)
   if not item then return nil end

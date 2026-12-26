@@ -1,19 +1,7 @@
--- net/lockstep.lua — Deterministic lockstep synchronization controller
---
--- REFACTORED: This is the slim orchestrator. Game hooks, command execution,
--- power logic, hero spawning, pause sync, and desync detection have been
--- extracted into separate modules under mod/hooks/ and mod/net/.
---
--- This module retains:
--- - Tick sync engine (boundaries, waiting, advancing)
--- - Transport/connection management
--- - Packet routing
--- - Command buffer + sender helpers
--- - The update() loop that delegates to sub-modules
+-- net/lockstep.lua: tick sync, transport wiring, packet routing and the command buffer.
 
 local M = {}
 
--- Core dependencies
 local protocol = require("mod.net.protocol")
 local commands = require("mod.coop.commands")
 local ownership = require("mod.coop.ownership")
@@ -23,7 +11,6 @@ local coop_ui = require("mod.coop.ui")
 local log = require("mod.logger").get("LOCKSTEP")
 local util = require("mod.util")
 
--- Sub-modules (extracted from old lockstep.lua)
 local sync_check = require("mod.net.sync_check")
 local host_authority = require("mod.net.host_authority")
 local command_exec = require("mod.hooks.command_exec")
@@ -33,30 +20,21 @@ local hero_spawn = require("mod.hooks.hero_spawn")
 local pause_sync = require("mod.hooks.pause_sync")
 local target_sync = require("mod.hooks.target_sync")
 local combat_events = require("mod.hooks.combat_events")
-local ping = require("mod.net.ping")   -- TASK-300a: round trip to the host
-local hop_status = require("mod.net.hop_status")   -- TASK-297: Onward checks
-local vote = require("mod.net.vote")   -- TASK-327a: team votes, the host judges
+local ping = require("mod.net.ping")
+local hop_status = require("mod.net.hop_status")
+local vote = require("mod.net.vote")
 
--- Transport layer
 local transport = nil
 local transport_module = nil
 pcall(function()
   transport_module = require("mod.net.transport")
 end)
 
---------------------------------------------------------------------------------
--- Configuration
---------------------------------------------------------------------------------
-
 M.NET_TICK_INTERVAL = 6     -- Game ticks per net tick (6 x 1/60 s = 0.1 s)
 M.CMD_TIMEOUT_MS = 5000     -- Max time to wait for peer commands (ms)
 M.DESYNC_THRESHOLD = 3      -- Number of hash mismatches before pause
 M.MAX_PLAYERS = 8           -- Maximum supported players
 M.MAX_AHEAD_TICKS = 10      -- Allow running this many net ticks ahead before freezing (~2 seconds)
-
---------------------------------------------------------------------------------
--- State
---------------------------------------------------------------------------------
 
 M.enabled = false           -- Multiplayer mode active
 M.local_player_id = 1       -- This client's player ID (1 = host)
@@ -65,55 +43,44 @@ M.lobby_id = nil            -- Current lobby ID
 M._join_confirmed = false   -- True after we receive our join confirmation
 M.game_seed = 0             -- Shared random seed for determinism
 
--- Transport mode
 M.transport_mode = "relay"  -- "relay" (legacy), "tcp", or "steam"
 M.is_host = false           -- True if we're the host (player 1)
 
--- Tick tracking
 M.current_net_tick = 0      -- Current network tick
 M.last_game_tick = 0        -- Last game tick processed
 M.lobby_ready = false       -- True when enough players joined
 
--- N-Player tracking
 M.connected_players = {}    -- Set of connected player IDs: {[player_id] = true}
 M.player_count = 1          -- Number of connected players (including self)
 
--- Command buffers (N-player structure)
 M.local_commands = {}       -- Commands from local player for current net tick
 M.pending_ticks = {}        -- Remote commands: {[net_tick] = {[player_id] = {cmds=[], hash=N}}}
 M.sent_ticks = {}           -- Track which ticks we've sent: {[net_tick] = {cmds, hash}}
 M.confirmed_players = {}    -- Per-tick confirmation: {[net_tick] = {[player_id] = true}}
 
--- Sync state
 M.waiting_for_tick = nil    -- Net tick we're waiting for from peer
 M.waiting_for_players = {}  -- Players we're waiting for: {[player_id] = true}
 M.wait_start_time = 0       -- When we started waiting (for timeout)
 M.game_paused = false       -- True when waiting for peer (display pause overlay)
 M._held_late_cmds = {}      -- Late tick cmds that arrived during an MP pause
--- TASK-355 (N349-1): the live part of _held_late_cmds is [first, last]; the
--- oldest go first past MAX_HELD_LATE_CMDS. _host_ticks_ran is the highest
--- host net tick whose commands ran (or were held) here; a late host tick at
--- or below it is a replay and is dropped.
+-- _held_late_cmds is holey: its live range is [first, last], so never use #.
 M._held_late_first, M._held_late_last = 1, 0
 M._held_late_over = 0       -- held commands dropped over the cap, per level
 M._host_ticks_ran = -1
 M._late_replays = 0         -- late host ticks dropped as replays, per level
 M._lockstep_active = false  -- True when in-game AND connected (tick sync should run)
 
--- Level validation
 M.peer_level_idx = nil
 M.peer_level_mode = nil
 M.level_mismatch = false
 
--- Start sync
 M.local_ready = false
 M.peer_ready = false
 M.both_ready = false
 M._sync_round_id = 0        -- Incremented each level load to reject stale level_loaded
-M._level_info_pending = false -- level_info still to send for this level entry (TASK-107)
+M._level_info_pending = false -- level_info still to send for this level entry
 M._level_info_tick = nil      -- store.tick last seen by that check (a restart sets it back)
 
--- Callbacks
 M.on_desync = nil           -- function(net_tick, local_hash, remote_hash)
 M.on_peer_joined = nil      -- function(player_id)
 M.on_peer_left = nil        -- function(player_id)
@@ -121,38 +88,18 @@ M.on_lobby_ready = nil      -- function(players)
 M.on_game_paused = nil      -- function(waiting_for_tick)
 M.on_game_resumed = nil     -- function()
 
--- References
 M.store = nil
 M.simulation = nil
 
--- Hero spawn peer status (shared with hero_spawn module)
 M._peer_hero_statuses = {}
 M._heroes_spawned = false
 M._hero_sent_to = {}
 
--- Remote log sharing
 local LOG_BUFFER_MAX = 50
 local LOG_SEND_INTERVAL = 2.0
 local LOG_LAST_SEND = 0
 
---------------------------------------------------------------------------------
--- Client catch-up (TASK-047)
---------------------------------------------------------------------------------
--- A client more than 3 net ticks (6 game ticks, 0.1 s each) behind the host
--- catches up until it is within 2 (the owner, 2026-12-13, at 2 and 1; moved
--- up one in TASK-254 to sit above pacing's band). Since TASK-250
--- every machine runs 60 steps per real second (main_hook's accumulator), so
--- the client only falls behind when it loses time (a frame over the clamp,
--- a CPU-bound stretch). main_hook asks step_rate(dt) once per frame: during
--- an episode the client runs up to 1 + CATCHUP_EXTRA_RATE times real time,
--- never further than the pacing estimate allows (it stops at PACE_TARGET, so
--- a 10 fps frame can't overshoot into late results). want_extra_tick() is
--- the episode rule step_rate uses (TASK-049's frame path called it directly).
--- lead = newest host net tick - our last sent net tick (current_net_tick - 1:
--- current_net_tick is the next one we send), so a client level with the host
--- reads 0. The host net tick is the net_tick of the host's tick_cmds
--- (handle_tick_cmds: host only, a whole number within NET_TICK_WINDOW of
--- ours), kept per level.
+-- Client catch-up: lead = newest host net tick - (current_net_tick - 1).
 local CATCHUP_START_LEAD = 3      -- start when the lead is more than this
 local CATCHUP_STOP_LEAD = 2       -- stop once the lead is this or less
 local CATCHUP_HOST_SILENT_S = 2.0 -- no host tick_cmds this long (it sends 10 per s): stop
@@ -161,7 +108,7 @@ local CATCHUP_LOG_GAP = 50        -- this many of our own net ticks (5 s), whate
 
 M._host_net_tick = nil      -- Newest host net tick this level (client), nil until one arrives
 M._host_net_tick_at = 0     -- Wall-clock time it arrived
-M._host_ra_adj = 0          -- Its result age past one step a frame (ra - 2, TASK-250)
+M._host_ra_adj = 0          -- Its result age past one step a frame (ra - 2)
 M._catchup = false          -- True during an episode (want_extra_tick says yes)
 M._catchup_frames = 0       -- Frames this episode asked main_hook for an extra tick
 M._catchup_episodes = 0     -- Episodes this level (since reset(), not reset_hooks())
@@ -169,7 +116,6 @@ M._catchup_total_frames = 0 -- Frames this level that asked for an extra tick
 M._catchup_info = true      -- This episode's start and stop lines go out at info
 M._catchup_info_net_tick = nil  -- current_net_tick of the last episode logged at info
 
--- Wall-clock seconds (love.timer is real time, independent of frame rate).
 local function wall_now()
   local love_ref = rawget(_G, "love")
   if love_ref and love_ref.timer and love_ref.timer.getTime then
@@ -178,9 +124,7 @@ local function wall_now()
   return os.clock()
 end
 
--- Restart epoch (TASK-327a, design V8): every host packet carries it as `ep`,
--- and a joiner drops a host packet of an older epoch before reading anything
--- in it, so nothing sent before a restart lands in the restarted level.
+-- Every host packet carries the restart epoch as `ep`; joiners drop older ones unread.
 M._restart_epoch = 0   -- restarts since level entry: M.init and restart_level set it
 M._epoch_drops = 0     -- old-epoch host packets dropped since the last restart
 
@@ -189,10 +133,7 @@ local function stamp_epoch(packet)
   return packet
 end
 
--- nil is not old: a packet nobody stamped (game_hooks.quit_now's quit_level).
--- Nor is anything while this side is not in a level (WARDEN-201): after a
--- restart the host's next level starts at epoch 0 while we still hold ours
--- until our own level entry (M.init), and its level_loaded must get through.
+-- nil is never old, nor is anything outside a level: the host's next level restarts at epoch 0.
 local function old_epoch(ep)
   if ep == nil then return false end
   local main_hook_ref = package.loaded["mod.main_hook"]
@@ -201,7 +142,6 @@ local function old_epoch(ep)
     and ep >= M._restart_epoch)
 end
 
--- One info line per restart, the rest at debug. what is a checked cmd_type.
 local function note_old_epoch(what, ep)
   M._epoch_drops = M._epoch_drops + 1
   local write = M._epoch_drops == 1 and log.info or log.debug
@@ -214,18 +154,12 @@ local function catchup_lead()
   return M._host_net_tick - (M.current_net_tick - 1)
 end
 
--- The lead the episode rule compares: less the host's result age in net
--- ticks, so a host that flushes late (several steps a frame) holds the client
--- as far back as pacing does and the two never fight.
 local function catchup_lead_eff()
   local lead = catchup_lead()
   if lead == nil then return nil end
   return lead - M._host_ra_adj / 6
 end
 
--- Start and stop lines are info (they reach the peer's log): the first
--- CATCHUP_LOG_FIRST episodes of a level, then at most one episode per
--- CATCHUP_LOG_GAP of our own net ticks; the others go to debug.
 local function catchup_log(fmt, ...)
   if M._catchup_info then log.info(fmt, ...) else log.debug(fmt, ...) end
 end
@@ -252,10 +186,7 @@ local function catchup_start(lead)
       lead, M._host_net_tick, M.current_net_tick, tostring(M.store and M.store.tick), n)
 end
 
--- Close an open episode and forget the host tick (reset_hooks: start_battle,
--- quit_level). Only a level entry (reset(), level_entry true) writes the
--- level total and clears the episode count and info allowance: a host can
--- cause reset_hooks with one start_battle packet (security S47-2).
+-- Only a level entry clears the totals: one start_battle packet can trigger reset_hooks.
 local function catchup_reset(reason, level_entry)
   catchup_stop(reason)
   M._host_net_tick = nil
@@ -271,21 +202,16 @@ local function catchup_reset(reason, level_entry)
   M._catchup_info_net_tick = nil
 end
 
--- Client, host's tick_cmds only (handle_tick_cmds checked it is a whole number
--- within NET_TICK_WINDOW of ours). The newest is the latest: the transport is
--- reliable and ordered, and a host tick that went back (restart) replaces it.
 local function note_host_net_tick(net_tick)
   M._host_net_tick = net_tick
   M._host_net_tick_at = wall_now()
 end
 
--- Why no catch-up (and no pacing trim) may run now (a short reason), or nil.
 local function catchup_refusal()
   if M.is_host then return "host" end
   if not (M.enabled and M.lobby_ready and M._lockstep_active and M.store) then
     return "not in a synced level"
   end
-  -- quit_level / start_battle ran: the level is being left.
   if rawget(_G, "_mp_reset_hooks_pending") then return "level ending" end
   local main_hook = package.loaded["mod.main_hook"]
   if type(main_hook) == "table" and main_hook._waiting_for_sync_start then
@@ -298,9 +224,6 @@ local function catchup_refusal()
   return nil
 end
 
--- Asked once per frame by step_rate (main_hook's accumulator, TASK-250), only
--- while the store isn't paused. True: a catch-up episode is on, and step_rate
--- may run faster than real time.
 function M.want_extra_tick()
   if M.is_host then return false end
   local why = catchup_refusal()
@@ -321,65 +244,21 @@ function M.want_extra_tick()
   return M._catchup
 end
 
---------------------------------------------------------------------------------
--- Client pacing (TASK-238, TASK-254, 2026-12-16): the client stays behind
--- the host by the one-way delay plus about PACE_TARGET ticks, so host results
--- stamped for a tick, and the next 10/s snapshot (TASK-248), reach it before
--- it gets there. It never waits for a packet: it follows the host's clock by
--- trimming its step rate (main_hook's accumulator, TASK-250), within
--- +-PACE_TRIM_MAX. The estimate settles in the band PACE_TARGET - PACE_BAND
--- .. PACE_TARGET + PACE_BAND ([8, 12]): no trim from PACE_TARGET to the top
--- edge; below PACE_TARGET it slows by PACE_TRIM_GAIN a tick, the full 5 % above
--- the bottom edge, so even a host 5 % slow (CPU-bound) is held above 8; above the
--- top edge it speeds up the same way. Below PACE_LATE results are about to
--- land late, and it runs at RATE_MIN until it is back at the band. Once per
--- level it holds its first steps until the estimate reaches PACE_TARGET (the
--- start hold), at most START_HOLD_MAX_S. The host never paces.
--- Measure: the host sends net tick N at its boundary, game tick 6N+6 on the
--- same mapping as ours, so at the arrival of the host's tick_cmds N
---   A = (host game tick at send) - (our tick now) = 6 * catchup lead - tick % 6
--- (6N+6 = 6 * (N + 1); our last boundary is 6 * floor(tick / 6) for net tick
--- current_net_tick - 1). A includes the transit. The host flushes its
--- stamped results (spawns, combat) at the start of its next frame, so a
--- host that runs several steps a frame sends results older than its
--- tick_cmds. tick_cmds carry `ra` (TASK-250): the boundary tick minus the
--- tick the host's previous frame started from; the sample is A minus
--- (ra - PACE_RA_BASE), ra being the median of the last PACE_WINDOW values
--- (one hitch burst doesn't count), 2 being ra at one step a frame, so a 60 fps host
--- reads as before and a 12 fps host keeps its results on time. Snapshots
--- leave in the boundary step like tick_cmds, so they keep at least A.
--- The newest PACE_WINDOW samples (1 s of host net ticks) are kept; their
--- minimum is the worst arrival seen, moved by how far our tick has fallen
--- behind real time since (pace_shift: 60 steps per s minus the ticks run),
--- so our own trim never makes the estimate hunt.
--- Batches (TASK-254 batch 5): the tick_cmds handled in one client frame all
--- see the same tick, so an older one reads 6 lower per packet. Only the
--- newest shows the host's clock now: in a host burst (debt repaid, `ra`
--- 6, 12, 18..) the older ones left late, and after our own freeze the older
--- ones waited in the queue. So each older sample of the batch is raised to
--- at least the newest's minus one net tick (PACE_BATCH_SLACK). A steady two
--- per frame (a client under 10 fps) is unchanged. step_rate closes a batch.
--- A frame after a long one of ours (over PACE_GAP_FACTOR times the mean frame time
--- and PACE_GAP_MIN_S) takes no sample: its packets waited in our queue for
--- an unknown part of the gap. The kept samples plus pace_shift already show
--- the time we lost, so catch-up still sees it.
--- Band with TASK-047 catch-up (lead > 3 net ticks, about A > 18 - tick % 6):
--- the +trim covers the band's top edge up to there, and catch-up stops at
--- PACE_TARGET, so the two never fight.
---------------------------------------------------------------------------------
+-- Client pacing: trail the host by about PACE_TARGET ticks by trimming the step rate, never by waiting.
+-- Sample A = (host game tick at send) - (our tick now), less the host's result age `ra`.
 M.PACE_TARGET = 10       -- ticks: the next 10/s snapshot (6) + 2, then the band
 M.PACE_BAND = 2          -- the band [8, 12]; no trim in [10, 12]
 M.PACE_TRIM_MAX = 0.05   -- the normal trim stays within +-5 % of real time
 M.PACE_TRIM_GAIN = 0.04  -- per tick below PACE_TARGET or above the band's top
 M.PACE_LATE = 4          -- below this: late mode (combat 2, target sync 3, +1)
-M.RATE_MIN = 0.8         -- late mode's rate (the old 1-in-5 skip bound, S238-1)
+M.RATE_MIN = 0.8         -- late mode's rate
 M.START_HOLD_MAX_S = 2.0 -- the start hold never lasts longer than this
 M.START_HOLD_TICKS = 6   -- it only starts at a tick this low (a level start)
 M.PACE_WINDOW = 10       -- samples kept (host tick_cmds, 10 per s)
 M.PACE_AHEAD_MAX = 600   -- a sample more than 10 s ahead of the host is not trusted
 M.PACE_RA_BASE = 2       -- result age `ra` of a host running one step a frame
 M.PACE_RA_MAX = 60       -- a larger or malformed `ra` (1 s) is ignored
-M.STEPS_PER_S = 60       -- the fixed step rate on every machine (TASK-250)
+M.STEPS_PER_S = 60       -- the fixed step rate on every machine
 M.CATCHUP_EXTRA_RATE = 1.0  -- catch-up runs at up to 2x real time
 M.PACE_BATCH_SLACK = 6   -- an older sample of a batch: at least the newest's minus this
 M.PACE_DT_WEIGHT = 0.1   -- the running mean frame time (the gap rule, the adjusted range)
@@ -389,7 +268,7 @@ local PACE_LOG_FIRST = 20
 local PACE_REPORT_S = 30   -- one PACE window line per this much wall time
 
 M._pace_samples = {}        -- ring of A - shift at the sample
-M._ra_ring = {}             -- the last PACE_WINDOW valid `ra` values (TASK-254)
+M._ra_ring = {}             -- the last PACE_WINDOW valid `ra` values
 M._ra_next = 1              -- its write index
 M._pace_batch = nil         -- ring slots sampled this client frame (set: slot -> true)
 M._pace_dt_mean = nil       -- running mean of the wall time between step_rate calls (s)
@@ -406,10 +285,7 @@ M._pace_level = nil         -- the level's totals
 M._frame_tick = nil         -- host: store.tick at this frame's lockstep.update
 M._frame_tick_prev = nil    -- host: the same for the frame before (result_age)
 
--- How far our tick is behind real time at 60 steps per s, plus a constant
--- (only the difference between two reads matters). The host steps at that
--- rate too, so between samples our margin moves by exactly this: a dropped
--- step or a lost frame raises it by one tick each, a catch-up step lowers it.
+-- Only the difference between two reads matters.
 local function pace_shift()
   local tick = M.store and tonumber(M.store.tick) or 0
   return M.STEPS_PER_S * wall_now() - tick
@@ -420,10 +296,6 @@ local function new_pace_counts()
     est_min = nil, est_max = nil, adj_min = nil, adj_max = nil}
 end
 
--- One PACE line for a window (or the level total): seconds in each state and
--- the estimate's range, raw (read at frame start, before the frame's steps)
--- and frame-adjusted (less 60 * (dt - mean frame time): one long frame of ours reads
--- high by its extra steps until they run).
 local function pace_report(c, what)
   log.info("PACE %s: margin %s..%s ticks (frame-adjusted %s..%s; band %d-%d), slowed %.1f s, "
       .. "sped up %.1f s, late mode %.1f s, catch-up %.1f s, start hold %.2f s, "
@@ -433,8 +305,7 @@ local function pace_report(c, what)
       M._pace_episodes)
 end
 
--- Late mode stays over a reset_hooks (S238-2's lesson: a reset must not lift
--- a slowdown); only a level entry clears it.
+-- Late mode survives reset_hooks; only a level entry clears it.
 local function pace_clear()
   M._pace_samples = {}
   M._pace_next = 1
@@ -443,13 +314,7 @@ local function pace_clear()
   M._pace_batch = nil
 end
 
--- The lower median of the kept `ra` values, or nil with none (TASK-254). One
--- host hitch sends one burst with a large ra (12-15) and the next frame is
--- normal again, so the newest ra alone over-reads it. A steadily slow host
--- (12 fps: ra 6-10 every packet) moves it from an empty ring in 2 of 3
--- packets; mid-level the lower median of 10 needs 6 high values: 6 packets,
--- about 0.6 s at 10 per s, late results meanwhile on a sudden drop to under
--- about 10 fps (the trade-off for ignoring one burst; 5 slots fail that).
+-- A median, so one host hitch burst does not over-read the result age.
 local function ra_median()
   local v = {}
   for i = 1, M.PACE_WINDOW do
@@ -473,8 +338,6 @@ local function pace_reset(level_entry)
   M._pace_win, M._pace_level = nil, nil
 end
 
--- Client: the host's tick_cmds N arrived now (store.tick = our tick), with
--- the host's result age ra (nil or out of range: none).
 local function pace_note_arrival(net_tick, ra)
   if M.is_host or not M.store or type(M.store.tick) ~= "number" then return end
   local tick = M.store.tick
@@ -508,7 +371,6 @@ local function pace_note_arrival(net_tick, ra)
   M._pace_next = M._pace_next % M.PACE_WINDOW + 1
 end
 
--- The worst arrival margin of the kept samples, as it stands now.
 local function pace_estimate()
   local low = nil
   for i = 1, M.PACE_WINDOW do
@@ -519,9 +381,6 @@ local function pace_estimate()
   return math.floor(low + pace_shift() + 0.5)
 end
 
--- Counts dt seconds in a state ("slow", "fast", "late", "catchup", "hold" or
--- nil for the band) and the estimate, for this window and the level.
--- One window line per PACE_REPORT_S of wall time.
 local function pace_note_rate(state, dt, est)
   local now = wall_now()
   if M._pace_win == nil or now < M._pace_win.at then M._pace_win = new_pace_counts() end
@@ -552,9 +411,7 @@ local function pace_log(fmt, ...)
   write(fmt, ...)
 end
 
--- A restart (game:restart keeps the store and goes back to tick 0, and
--- lockstep.init doesn't run): the samples were taken against the old ticks,
--- so they go, and the start hold is armed again.
+-- game:restart keeps the store and returns to tick 0 without running lockstep.init.
 local function pace_note_tick()
   local tick = tonumber(M.store.tick) or 0
   if tick < M._pace_tick_seen then
@@ -565,11 +422,7 @@ local function pace_note_tick()
   M._pace_tick_seen = tick
 end
 
--- The start hold (TASK-254): at a level start the client may begin before
--- the host (it starts as soon as it has the host's level_loaded) and pass
--- the host's first stamped inserts (hero spawns, stamp 2) before they
--- arrive. So its first steps wait until the estimate reaches PACE_TARGET,
--- or START_HOLD_MAX_S. True while holding.
+-- A client can start before the host and pass its first stamped inserts, so it holds first.
 local function pace_start_hold(est)
   local tick = tonumber(M.store.tick) or 0
   local now = wall_now()
@@ -596,7 +449,6 @@ local function pace_start_hold(est)
   return true
 end
 
--- The trim outside catch-up (TASK-254), from the estimate.
 local function pace_trim(est, over_budget)
   local lo, hi = M.PACE_TARGET - M.PACE_BAND, M.PACE_TARGET + M.PACE_BAND
   if M._pace_late then
@@ -619,28 +471,14 @@ local function pace_trim(est, over_budget)
   return 1, nil
 end
 
--- Asked by main_hook once per frame before the steps, with the frame's
--- clamped dt (TASK-250). The accumulator adds dt * rate; the step length
--- stays 1/60 s, so ticks and the hash are unaffected. The rate:
---   host, or stale / paused (catchup_refusal): 1;
---   the start hold: 0;
---   a TASK-047 catch-up episode with room: up to 1 + CATCHUP_EXTRA_RATE,
---     never taking the estimate below PACE_TARGET this frame;
---   else the trim: RATE_MIN in late mode, 1 -+ up to PACE_TRIM_MAX outside
---     the band, 1 inside it.
--- over_budget: main_hook's last frame hit its step time budget or step cap.
--- Then nothing speeds up (S250-2: a CPU-bound client can't catch up, and a
--- forged lead would hold it there); slowing down still works.
+-- The step length stays fixed, so ticks and the hash are unaffected by the rate.
+-- over_budget: never speed up, since a CPU-bound client can't catch up anyway.
 function M.step_rate(dt, over_budget)
-  -- This frame's tick_cmds are in; the next ones are a new batch. The mean
-  -- is of the wall time between calls (main_hook's dt is clamped to 0.25 s).
   local now = wall_now()
   local gap = M._pace_frame_at and now - M._pace_frame_at
   M._pace_batch, M._pace_frame_at = nil, now
   if M.is_host then return 1 end
-  -- A frame after our own long gap took no sample (pace_note_arrival), and
-  -- the estimate, read before this frame's steps, is high by them: like
-  -- main_hook's dt_capped, it never speeds up (WARDEN-106 r5).
+  -- After our own long gap the estimate reads high, so never speed up.
   local was_gap = gap ~= nil and M._pace_dt_mean ~= nil and gap > M.PACE_GAP_MIN_S
     and gap > M.PACE_GAP_FACTOR * M._pace_dt_mean
   if gap == nil or gap ~= gap or gap <= 0 or gap > 1 then -- not a frame gap; the mean stays
@@ -671,28 +509,18 @@ function M.step_rate(dt, over_budget)
   return rate
 end
 
---------------------------------------------------------------------------------
--- Initialization
---------------------------------------------------------------------------------
-
 local function new_tap_stats()
   return { queued = 0, capped = 0, bad = 0, absent = 0, unchecked = 0, logged = false }
 end
 
--- Client COMPLEX requests per level attempt (TASK-119, S119B-1): per type
--- {run = handed to the handler, capped = dropped by complex_request_admit}.
 local function new_req_stats()
   return { types = {}, logged = false }
 end
 
--- The host's one [REQ_CAP] count line per level attempt, at the same points
--- as log_tap_total. Types in a fixed order; none seen, no line.
 local REQ_CAP_ORDER = { "buy_soldier", "move_hero", "use_power_1", "use_power_2", "use_power_3",
   "give_gold" }
 local function log_req_total(reason)
-  -- TASK-713: give_gold's own counts (one line, then they start over)
   pcall(function() require("mod.net.give_gold").log_totals(reason) end)
-  -- W17D (Opus #3): shop_item's [ITEM] <reason> totals line, the same way
   pcall(function() require("mod.net.shop_item").log_totals(reason) end)
   local rs = M._req_stats
   if type(rs) ~= "table" or rs.logged then return end
@@ -710,14 +538,10 @@ local function log_req_total(reason)
     tostring(reason))
 end
 
--- Plot gate (TASK-139): commands refused per level attempt, per type, and
--- plot commands passed unchecked, per reason (S139-1).
 local function new_plot_stats()
   return { refused = 0, types = {}, unchecked = 0, why = {}, logged = false }
 end
 
--- The host's one [PLOT_GATE] count line per level attempt, only when it
--- refused or passed unchecked something, at the same points as log_req_total.
 local PLOT_ORDER = {
   "build_tower", "sell_tower", "upgrade_power", "buy_attack", "set_rally", "buy_soldier",
 }
@@ -737,10 +561,6 @@ local function log_plot_total(reason)
     ps.unchecked, table.concat(parts, ", "), tostring(reason))
 end
 
--- Routed taps (TASK-120): the host's one count line per level attempt (a
--- client admits no taps), at its own victory or defeat (all/systems.lua:202,
--- :240), at a restart, or at the next level entry when none of these came.
--- Rig runs quit without a next level entry.
 local function log_tap_total(reason)
   local ts = M._tap_stats
   if ts.logged or ts.queued + ts.capped + ts.bad + ts.absent == 0 then return end
@@ -749,16 +569,12 @@ local function log_tap_total(reason)
     ts.queued, ts.capped, ts.bad, ts.absent, ts.unchecked, tostring(reason))
 end
 
--- Once per process (hump.signal handlers are never cleared). game:restart
--- keeps the store, never reaches M.init, sets store.restarted and emits
--- game-start (all/game.lua:185-200); the retry then counts afresh.
+-- Once per process: hump.signal handlers are never cleared.
 local function register_tap_signals()
   if M._tap_signals then return end
   local signal = package.loaded["hump.signal"]
   if type(signal) ~= "table" or type(signal.register) ~= "function" then return end
   M._tap_signals = true
-  -- The [REQ_CAP] (TASK-119) and [PLOT_GATE] (TASK-139) lines ride the same
-  -- three signals.
   signal.register("game-victory", function()
     pcall(log_tap_total, "victory")
     pcall(log_req_total, "victory")
@@ -777,8 +593,8 @@ local function register_tap_signals()
       M._req_stats = new_req_stats()
       pcall(log_plot_total, "restart")
       M._plot_stats = new_plot_stats()
-      M._crystal_unrouted = 0   -- TASK-335
-      M._simon_log_n, M._simon_ctrl = 0, nil   -- TASK-337a-2
+      M._crystal_unrouted = 0
+      M._simon_log_n, M._simon_ctrl = 0, nil
     end
   end)
 end
@@ -789,32 +605,25 @@ function M.init(store_ref, simulation_ref)
   M.store = store_ref
   M.simulation = simulation_ref
 
-  -- Increment round ID for sync start validation (rejects stale level_loaded)
   M._sync_round_id = (M._sync_round_id or 0) + 1
 
-  -- One level_info per level entry (TASK-107), sent from M.update.
   M._level_info_pending = true
   M._level_info_tick = nil
-  M._shop_bag_pending = true   -- TASK-716 (SH-R5): one bag declaration a level entry
-  -- One [LOCKED_TOWER] line per level entry (TASK-320b).
+  M._shop_bag_pending = true   -- one bag declaration a level entry
   M._locked_tower_logged = false
-  -- One "Host queued client request" info line per level entry (N-320-2).
   M._queued_req_logged = false
-  -- START_REFUSED info lines start over a level (TASK-426).
   M._start_refused_logged = {}
   M._start_refused_info = 0
   M._tick_carry_n = 0
-  -- Team votes and the restart epoch start over at each level entry (TASK-327a).
   M._restart_epoch = 0
   M._epoch_drops = 0
-  M.log_restart_drops()   -- also clears the S327a-1 restart gap
+  M.log_restart_drops()   -- also clears the restart gap
   vote.reset("level entry")
   vote.init(M, M._vote_hooks)
-  M.host_level_notice = nil   -- TASK-442 (a): we are in a level ourselves now
+  M.host_level_notice = nil   -- we are in a level ourselves now
   local reg_ok, reg_err = pcall(M.register_restart_resets)
   if not reg_ok then log.error("RESTART resets not registered: %s", tostring(reg_err)) end
 
-  -- Preserve connection state if we're already connected
   local was_lobby_ready = M.lobby_ready
   local was_enabled = M.enabled
   local saved_connected_players = M.connected_players
@@ -823,15 +632,9 @@ function M.init(store_ref, simulation_ref)
 
   M.reset()
 
-  -- Plot split (TASK-139): the next ownership.update recomputes it from this
-  -- level's store. The game is active, so game_gui.game is it (game_gui.lua:394)
-  -- and the director already ticked it once (director.lua:669-694), so the
-  -- holders are in. reset_hooks alone can run while the old level is still
-  -- up (client start in "wait", command_exec.lua:3889-3895) and the split
-  -- computed from the old store stayed for the whole new level.
+  -- reset_hooks can run under the old level, so recompute the plot split from this store.
   ownership.ownership_computed = false
 
-  -- Restore connection state after reset
   if was_lobby_ready then
     M.lobby_ready = true
     M.enabled = was_enabled
@@ -845,15 +648,11 @@ function M.init(store_ref, simulation_ref)
     M._lockstep_active = false
     log.info("Lockstep controller initialized")
   end
-  pcall(M._level_seat_count)   -- BUG-22-5: a mid-level joiner's count applies from here
-  -- TASK-460: the tick length this level steps at (game:init handed
-  -- TICK_LENGTH to simulation:init, which put it in the store). A joiner
-  -- follows the host's fps setting, so both sides log the same value.
+  pcall(M._level_seat_count)   -- a mid-level joiner's count applies from here
   local tl = type(store_ref) == "table" and tonumber(store_ref.tick_length) or nil
   log.info("TICK level tick length %s", tl and tl > 0 and tl < 1
     and string.format("1/%d s", math.floor(1 / tl + 0.5)) or "?")
 
-  -- Initialize sub-modules with references to us
   command_exec.init(M, powers, pause_sync)
   game_hooks.init(M, transport)
   powers.init(M)
@@ -865,8 +664,7 @@ function M.init(store_ref, simulation_ref)
   pause_sync.init(function(cmd_type, cmd_data)
     return M.send_game_command(cmd_type, cmd_data)
   end)
-  -- Arm pause sync once per level start, only with a connected peer.
-  -- connected_players = self + peers (transport's count includes the host twice).
+  -- connected_players = self + peers (the transport's count includes the host twice).
   if M.lobby_ready and M.enabled and M.get_connected_player_count() > 1 then
     pause_sync.arm(M._sync_round_id)
   else
@@ -876,12 +674,6 @@ function M.init(store_ref, simulation_ref)
   target_sync.init(M)
   combat_events.init(M)
 
-  -- The host's upgrades reach the level through the upgrades.set_levels hook
-  -- at sys.level:init (TASK-147), not from here: by now the level's
-  -- templates are patched and tick 1 has run.
-
-  -- The host's E.last_id is no longer sent (TASK-324): the client's ids carry
-  -- host_authority's CLIENT_ID_OFFSET, so they never match a host id anyway.
   if M.lobby_ready then
     pcall(function()
       local E = package.loaded["entity_db"] or rawget(_G, "E")
@@ -894,7 +686,6 @@ end
 
 function M.is_lockstep_active()
   local active = M._lockstep_active and M.enabled and M.lobby_ready and M.store ~= nil
-  -- Debug: log why lockstep is not active (once per second)
   if not active and M.enabled then
     M._ls_diag_counter = (M._ls_diag_counter or 0) + 1
     if M._ls_diag_counter % 30 == 1 then
@@ -920,21 +711,16 @@ function M.reset()
   M.wait_start_time = 0
   M.game_paused = false
   M._held_late_reset()
-  M._late_carry_reset()   -- TASK-369
-  -- Net ticks start over at 0 (TASK-355): so does the replay mark.
+  M._late_carry_reset()
   M._host_ticks_ran, M._late_replays, M._held_late_over = -1, 0, 0
-  -- Routed taps (TASK-120): the count line if the level has not written
-  -- it yet, then fresh counts.
   pcall(log_tap_total, "level reset")
   M._tap_stats = new_tap_stats()
   M._tap_per_key, M._tap_keys, M._tap_key_n = {}, {}, {}
-  M._crystal_unrouted = 0   -- TASK-335
-  M._simon_log_n, M._simon_ctrl = 0, nil   -- TASK-337a-2
-  -- COMPLEX request caps (TASK-119): the same.
+  M._crystal_unrouted = 0
+  M._simon_log_n, M._simon_ctrl = 0, nil
   pcall(log_req_total, "level reset")
   M._req_stats = new_req_stats()
   M._complex_reqs, M._complex_reqs_at = {}, nil
-  -- Plot gate (TASK-139): the same.
   pcall(log_plot_total, "level reset")
   M._plot_stats = new_plot_stats()
   M._lockstep_active = false
@@ -954,20 +740,13 @@ function M.reset_hooks()
   powers.reset()
   pause_sync.reset_hooks()
 
-  -- Reset hero spawning for new level
   M._heroes_spawned = false
   M._hero_sent_to = {}
   pcall(function() hero_spawn.reset_hero_spawning() end)
 
-  -- Reset ownership for new level
   ownership.ownership_computed = false
 
-  -- Commands queued on the map screen, while loading or at the end of the
-  -- previous level must not run in the next one (security G-5). Nothing
-  -- legitimate crosses: start_battle, quit_level, hero_select and the
-  -- sync-start handshake travel as immediate game_cmd packets, and no net
-  -- tick boundary runs outside a level, so these queues only hold commands
-  -- meant for the level being left.
+  -- Commands queued outside a level must never run in the next one.
   local pending_n = 0
   for _ in pairs(M.pending_ticks) do pending_n = pending_n + 1 end
   log.info("Cleared queued commands for new level: local=%d pending_ticks=%d held_late=%d"
@@ -976,30 +755,18 @@ function M.reset_hooks()
   M.local_commands = {}
   M.pending_ticks = {}
   M._held_late_reset()
-  M._late_carry_reset()   -- TASK-369
+  M._late_carry_reset()
   M._late_carry_drops = 0
   M._tap_per_key, M._tap_keys, M._tap_key_n = {}, {}, {}
-  M._crystal_unrouted = 0   -- TASK-335
-  M._simon_log_n, M._simon_ctrl = 0, nil   -- TASK-337a-2
-  -- The host tick of the level being left must not be chased in the next.
+  M._crystal_unrouted = 0
+  M._simon_log_n, M._simon_ctrl = 0, nil
   catchup_reset("level reset")
   pace_reset(false)
 
   log.info("Hooks reset - will re-install on next update")
 end
 
---------------------------------------------------------------------------------
--- Transport Setup
---------------------------------------------------------------------------------
-
--- BUG-22-5 (W22B-02, TASK-611 run 20261223-181526): a peer that connects
--- while a level runs (loopback's rejoin is a new P3) must not split the plots
--- of the level being played: P1's 8 shrank to 6 while it fought alone.
--- Mid-level, a connect that takes the count past this level's seats
--- (M._level_seats, set at level entry in M.init) leaves ownership's count
--- alone; the next level entry applies it. A count at or under the seats (a
--- Steam rejoin on its own pid after a disconnect) applies at once.
--- True when ownership took the count.
+-- A mid-level connect past this level's seats waits for the next level, so plots don't re-split.
 function M._count_on_connect(pid)
   local seats = M._level_seats
   if type(seats) == "number" and M.player_count > seats and M._rebal_in_level() then
@@ -1011,8 +778,6 @@ function M._count_on_connect(pid)
   return true
 end
 
--- Level entry (M.init): ownership takes the connected count, and it is this
--- level's seats.
 function M._level_seat_count()
   if ownership.player_count ~= M.player_count then coop_ui.set_player_count(M.player_count) end
   M._level_seats = M.player_count
@@ -1028,7 +793,7 @@ function M.set_transport(t, mode)
       log.info("Transport: peer P%d connected", pid)
       M.connected_players[pid] = true
       M.player_count = M.get_connected_player_count()
-      M._count_on_connect(pid)   -- BUG-22-5
+      M._count_on_connect(pid)
       if M.on_peer_joined then M.on_peer_joined(pid) end
     end
     transport.on_peer_disconnected = function(pid, reason)
@@ -1036,26 +801,21 @@ function M.set_transport(t, mode)
       M.connected_players[pid] = nil
       M.player_count = M.get_connected_player_count()
       coop_ui.set_player_count(M.player_count)
-      pcall(M._rebal_peer_left, pid)   -- G-1 (TASK-712): host only, once per leave
-      pcall(function() require("mod.net.thunder_link").forget_peer(pid) end)   -- TASK-429c
+      pcall(M._rebal_peer_left, pid)   -- host only, once per leave
+      pcall(function() require("mod.net.thunder_link").forget_peer(pid) end)
       if M.on_peer_left then M.on_peer_left(pid) end
     end
   end
 
-  -- Update game_hooks with new transport reference
   game_hooks.init(M, transport)
   log.info("Transport set to: %s", mode or "relay")
 end
 
 local HOST_PID = 1                -- transport.host_game always takes pid 1
 
--- The joiner's session is over (TASK-147, security SEC-7(b)): the host's
--- upgrades are forgotten and save_sync applies the session record. On a host
--- or solo side on_session_end does nothing.
 local function end_joiner_session(reason)
   M._session_upgrades, M._kept_upgrades, M._upgrade_seq_seen = nil, nil, nil
-  M.seated_players = nil   -- W34B: the host's seats end with its session
-  -- Host spawns kept for a level that never came (TASK-425, S425-1).
+  M.seated_players = nil   -- the host's seats end with its session
   pcall(host_authority.clear_prelevel_spawns, reason)
   local ok, err = pcall(function()
     require("mod.coop.save_sync").on_session_end(reason)
@@ -1063,9 +823,6 @@ local function end_joiner_session(reason)
   if not ok then
     log.error("Co-op session end (%s) failed: %s", reason, tostring(err):sub(1, 120))
   end
-  -- S16F-4 (TASK-712): drop the latched level descriptor, so a new session
-  -- in this process whose first start reuses round 1 is checked fresh.
-  -- Runs on M.disconnect and on the joiner's host-left transport path.
   ok, err = pcall(function() require("mod.coop.rebal_wire").session_end() end)
   if not ok then
     log.error("[REBAL] session end (%s) failed: %s", reason, tostring(err):sub(1, 120))
@@ -1091,7 +848,6 @@ function M.init_with_transport()
 
   M.is_host = (transport_module.mode == "host")
   M.local_player_id = transport_module.get_player_id()
-  -- W34B: a new session takes its seats from its own host only
   M.seated_players = nil
   pcall(function() require("mod.net.roster_sync").reset() end)
   M.connected_players[M.local_player_id] = true
@@ -1101,33 +857,26 @@ function M.init_with_transport()
   M.enabled = true
   M.lobby_ready = true
   M._lockstep_active = true
-  M.reset_peer_watch()   -- TASK-157: armed again by the new session's first packets
+  M.reset_peer_watch()   -- armed again by the new session's first packets
   M._host_left_to_map = false
   M._host_left_notice = false
 
-  -- A new session starts with no host upgrades; the host's session_state
-  -- comes after the connect (TASK-147).
   M._session_upgrades, M._kept_upgrades, M._upgrade_seq_seen = nil, nil, nil
   M._upgrade_drop_logged = false
   M._upgrade_info_lines = 0
-  -- TASK-613: a host reads its trees again in each session (its co-op
-  -- slot can differ from the last session's).
   M._host_trees = {}
-  M._host_disk_filled = false   -- TASK-614: the disk fill runs once a session
+  M._host_disk_filled = false   -- the disk fill runs once a session
   pcall(function() M.install_upgrade_hook() end)
   pcall(function() M.register_upgrade_resend() end)
 
-  -- Initialize save sync (level restriction, victory tracking)
   pcall(function()
     local save_sync = require("mod.coop.save_sync")
     save_sync.init(M)
   end)
 
-  -- Initialize co-op systems
   coop_ui.init(M.local_player_id, M.player_count)
   log.info("Co-op UI initialized for P%d of %d", M.local_player_id, M.player_count)
 
-  -- Read local player's hero from game state
   pcall(function()
     local screen_map = package.loaded["all-desktop.screen_map"]
         or package.loaded["screen_map"]
@@ -1140,27 +889,15 @@ function M.init_with_transport()
     end
   end)
 
-  -- Wire up peer connect/disconnect callbacks
-  --
-  -- CRITICAL ordering: the game-state updates and the lobby transition (prev
-  -- callback -> build_connected) MUST happen BEFORE the optional network sends
-  -- below. Those sends (hero_select, session_state) can throw, and
-  -- if they ran first an exception would abort the whole callback — leaving the
-  -- transport reporting "connected" (green indicator) while the lobby stays stuck
-  -- on JOINING/HOSTING and ownership never learns the real player_count. Each
-  -- non-essential step is individually pcall-guarded so one failure can't cascade.
+  -- State updates and the lobby transition must run before the optional sends, which can throw.
   local prev_on_peer_connected = transport_module.on_peer_connected
   transport_module.on_peer_connected = function(pid, sender)
-    -- The Steam ID's last 4 digits only (TASK-188 S188-8); a loopback key whole.
     log.info("Transport: peer P%d connected (steam=%s)", pid, util.short_sid(sender))
 
-    -- Re-read our own player ID: it stays 0 until the P2P handshake assigns it,
-    -- so the value recorded in init_with_transport() is a placeholder on clients.
+    -- Our player id stays 0 until the P2P handshake assigns it.
     local updated_pid = transport_module.get_player_id()
     if updated_pid and updated_pid > 0 and updated_pid ~= M.local_player_id then
       log.info("Updating local_player_id: %d -> %d", M.local_player_id, updated_pid)
-      -- Drop the placeholder (id=0) entry recorded before the handshake, then
-      -- record ourselves under the real id so player_count is accurate.
       M.connected_players[M.local_player_id] = nil
       M.local_player_id = updated_pid
       commands.local_player_id = updated_pid
@@ -1180,22 +917,15 @@ function M.init_with_transport()
       end)
     end
 
-    -- Essential state: register the peer and recompute counts so ownership splits
-    -- correctly. Guarded, but must always run.
     M.connected_players[pid] = true
     M.player_count = M.get_connected_player_count()
-    pcall(M._count_on_connect, pid)   -- BUG-22-5
+    pcall(M._count_on_connect, pid)
     pcall(function() if M.on_peer_joined then M.on_peer_joined(pid) end end)
 
-    -- Transition the lobby to CONNECTED (build_connected) BEFORE the sends below,
-    -- so a failing send can never leave the UI stuck on the JOINING/HOSTING view.
     pcall(function()
       if prev_on_peer_connected then prev_on_peer_connected(pid, sender) end
     end)
 
-    -- Optional session bootstrap — each guarded independently.
-
-    -- Send our hero selection to the new peer
     pcall(function()
       if not M._hero_sent_to then M._hero_sent_to = {} end
       if not M._hero_sent_to[pid] then
@@ -1208,11 +938,10 @@ function M.init_with_transport()
       end
     end)
 
-    -- Host sends session state (upgrades) to new peer
     pcall(function()
       if M.is_host then M.send_session_state() end
     end)
-    -- W34B: every joiner learns the seats (joiners have no link to each other)
+    -- Joiners have no link to each other, so the host tells each one the seats.
     pcall(M.send_roster, "connect")
   end
 
@@ -1224,22 +953,20 @@ function M.init_with_transport()
     coop_ui.set_player_count(M.player_count)
 
     if not M.is_host and pid == HOST_PID then end_joiner_session("host left") end
-    pcall(M._rebal_peer_left, pid)   -- G-1 (TASK-712): host only, once per leave
-    pcall(M.send_roster, "leave")   -- W34B: host only
+    pcall(M._rebal_peer_left, pid)   -- host only, once per leave
+    pcall(M.send_roster, "leave")   -- host only
 
-    pcall(function() require("mod.net.thunder_link").forget_peer(pid) end)   -- TASK-429c
+    pcall(function() require("mod.net.thunder_link").forget_peer(pid) end)
     if M.on_peer_left then M.on_peer_left(pid) end
     if prev_on_peer_disconnected then prev_on_peer_disconnected(pid, reason) end
   end
 
-  -- TASK-442: a seated peer back as a new process (host only).
   transport_module.on_peer_rejoined = function(pid, _, loud)
     local ok, err = pcall(M._on_peer_rejoined, pid, loud)
-    -- (short is defined below this function: tostring and sub here)
+    -- short() is defined below this function.
     if not ok then log.error("REJOIN resend failed: %s", tostring(err):sub(1, 120)) end
   end
 
-  -- Update sub-modules with correct state
   game_hooks.init(M, transport)
   command_exec.init(M, powers, pause_sync)
   powers.init(M)
@@ -1250,12 +977,9 @@ function M.init_with_transport()
   return true
 end
 
--- W34B: a joiner links to the host only, so its connected_players is the
--- host and itself. While the host is connected, the host's seats
--- (seated_players, mod/net/roster_sync.lua) count too.
+-- A joiner links to the host only, so the host's seats (seated_players) count too.
 M.seated_players = nil
 
--- The seats a joiner counts beyond connected_players: {[pid] = true} or nil.
 function M._roster_extra()
   local seated = M.seated_players
   if M.is_host or type(seated) ~= "table" or M.connected_players[HOST_PID] ~= true then
@@ -1283,9 +1007,7 @@ function M.get_connected_player_list()
   return list
 end
 
--- HOST (W34B): its seated pids to every joiner, as the host-only roster
--- command. Sent straight on the transport: the synced start's input lock
--- must not hold it. True when sent.
+-- Sent straight on the transport: the synced start's input lock must not hold it.
 function M.send_roster(why)
   if not (M.is_host and M.lobby_ready and transport and transport.send) then return false end
   local rs = require("mod.net.roster_sync")
@@ -1303,10 +1025,6 @@ function M.send_roster(why)
   return true
 end
 
--- JOINER (W34B): the host's roster (sender checked in handle_game_cmd and
--- again in roster_sync.apply). A changed count reaches ownership by the
--- connect rule (BUG-22-5: mid-level, a count over this level's seats waits
--- for the next level). True when taken.
 function M._apply_roster(cmd_data, from_pid)
   local ok, taken, before = pcall(require("mod.net.roster_sync").apply, M, cmd_data, from_pid)
   if not ok then
@@ -1320,10 +1038,6 @@ function M._apply_roster(cmd_data, from_pid)
   end
   return true
 end
-
---------------------------------------------------------------------------------
--- Connection
---------------------------------------------------------------------------------
 
 function M.connect_and_join(host, port, lobby_id, player_id)
   log.error("Relay mode is deprecated - use Steam P2P instead")
@@ -1390,19 +1104,11 @@ function M.disconnect()
   M.connected_players = {}
   M.player_count = 0
   M.reset_peer_watch()
-  pcall(host_authority.snapshot_reset)   -- TASK-248 (security C10)
+  pcall(host_authority.snapshot_reset)
   end_joiner_session("left")
 end
 
---------------------------------------------------------------------------------
--- Packet Handling
---------------------------------------------------------------------------------
-
--- Packet checks (TASK-028). Every packet reaches handle_packet from the
--- transport's receive_all, which sets packet.from_pid to the pid of the
--- session it came in on; nothing in the packet body names the sender.
--- A packet that fails a check is dropped with one rate-limited line.
--- (HOST_PID is defined above init_with_transport.)
+-- packet.from_pid is set by the transport from the session; nothing in the body names the sender.
 local DROP_LOG_FIRST = 5          -- drop lines logged per reason before thinning
 local DROP_LOG_EVERY = 100        -- then one line per this many drops
 local MAX_CMD_TYPE_LEN = 32       -- longest cmd_type accepted (longest real: 16)
@@ -1413,9 +1119,7 @@ local PEER_LOG_BYTES_PER_S = 65536     -- peer log write budget per peer
 local PEER_LOG_BURST_BYTES = 1048576
 local PEER_LOG_LINE_BYTES = 8   -- charged per entry on top of its text ("[Pn] " + newline)
 
--- Relay-server actions. Nothing in mod/ sends them; from a peer they could
--- rewrite our own player id or switch the session off (security N-1).
--- Connects and disconnects come from the transport's callbacks instead.
+-- Legacy relay actions: from a peer they could rewrite our player id, so they are dropped.
 local LEGACY_RELAY_ACTIONS = {
   peer_joined = true, peer_left = true, lobby_ready = true, error = true, pong = true,
 }
@@ -1424,15 +1128,11 @@ M._drop_counts = {}       -- reason -> packets dropped (whole session)
 M._last_test_ping = {}    -- pid -> os.clock() of the last test_ping shown
 M._peer_log_budget = {}   -- pid -> {bytes = n, at = os.clock()}
 
--- Packet values are only ever logged through this, as a %s argument: at
--- most n (default 40) characters, control characters (newlines) and every
--- byte from 128 up (C1 controls, bidi overrides in UTF-8) replaced (S305-3).
+-- Packet values are only logged through this: length-capped, control and high bytes replaced.
 local function short(v, n)
   return (tostring(v):sub(1, n or 40):gsub("[%c\128-\255]", "?"))
 end
 
--- One line for the first DROP_LOG_FIRST drops of a reason, then one per
--- DROP_LOG_EVERY. reason is a fixed string, never packet text.
 local function note_drop(reason, from_pid, detail, detail_len)
   local n = (M._drop_counts[reason] or 0) + 1
   M._drop_counts[reason] = n
@@ -1442,13 +1142,11 @@ local function note_drop(reason, from_pid, detail, detail_len)
   end
 end
 
--- A connected peer other than ourselves (security P-1).
 local function is_peer_pid(pid)
   return type(pid) == "number" and pid >= 1 and pid == math.floor(pid)
     and pid ~= M.local_player_id and M.connected_players[pid] == true
 end
 
--- True on a client for packets from the host.
 local function from_host(from_pid)
   return not M.is_host and from_pid == HOST_PID
 end
@@ -1457,79 +1155,42 @@ local function is_cmd_type(t)
   return type(t) == "string" and #t <= MAX_CMD_TYPE_LEN and t:match("^[%a_][%w_]*$") ~= nil
 end
 
---------------------------------------------------------------------------------
--- Peer watch (TASK-157)
---
--- No transport reports a peer that is gone (no on_peer_disconnected; Steam v1
--- gives a ConnectFail about 18 s later and only while we send). So every side
--- sends an `alive` packet each ALIVE_INTERVAL_S while lobby_ready (update runs
--- every frame, also while paused, on the map and in the lobby), and any packet
--- from a connected peer counts as heard. `alive` carries nothing that is read:
--- the sender is the transport's from_pid, checked by handle_packet. It is not a
--- command and never reaches command_exec, the tick buffers or the hash.
--- After PEER_SILENCE_S without a packet:
---   joiner, host silent: one `[PEER_WATCH] host left` line, the player's own
---     Disconnect (lobby.disconnect: session closed, sends stop, co-op session
---     ended), then the quit_level path to the map if a level is up.
---   host, a joiner silent: one line; the host plays on (the slot stays).
--- The watch is armed when lobby_ready is on and a first packet from that peer
--- came; arming and an own update gap of OWN_STALL_S (this side's own blocking
--- load or window drag) restart every clock, so only the peer's silence counts.
---------------------------------------------------------------------------------
+-- Peer watch: no transport reports a gone peer, so every side sends `alive` and watches for silence.
 
 local ALIVE_ACTION = "alive"
--- Snapshot playback (TASK-248 part 2, TASK-253): host parts, on the
--- unreliable channel only (the client's ack rides its tick_cmds).
 local SNAP_ACTION = "snap"
 local UNRELIABLE_CHANNEL = 1   -- transport.UNRELIABLE_CHANNEL (receive_all's from_channel)
 M.ALIVE_INTERVAL_S = 1.0  -- one small reliable packet a second per peer
 M.PEER_SILENCE_S = 20     -- Steam's own v1 timeout is ~18 s; VM level loads showed <= 3 s gaps
 M.OWN_STALL_S = 5         -- an update gap this long on our own side restarts the clocks
--- TASK-660: the network through a move between games on the world map.
--- mod/coop/world_move.lua calls move_begin(from, to) when a move starts and
--- move_end(result) when it ends; off a move M._move_net is nil and nothing
--- counts. One info line per move, at its end (info lines go to the peer):
---   [NET MOVE] kr1->krf: frames= longest_gap_ms= alive_sent= alive_got=
---     peer_silent_max_ms= stall_restarts= silent_reports= result=
--- frames: update runs (past the frame gate); longest_gap_ms: the longest wall
--- time between two of them (from move_begin, up to move_end); alive_sent /
--- alive_got: alive packets sent / received; peer_silent_max_ms: the longest
--- wall time without a packet from a connected peer, as the watch sees it;
--- stall_restarts / silent_reports: OWN_STALL_S restarts and silent peers.
 M.MOVE_NET_MAX_S = 90     -- a move with no move_end: one line, result=unended, no counts
 M._move_net = nil
 
 M._peer_heard = {}        -- pid -> wall_now() of the last packet from that peer
 M._peer_silent = {}       -- pid -> true once its silence was reported (until heard again)
 M._alive_sent_at = nil    -- wall_now() of our last alive packet
-M._ping_failed = false    -- TASK-300a: a ping step failed this session (one error line)
-M._hop_failed = false     -- TASK-297: a hop status step failed this session (same)
+M._ping_failed = false    -- a ping step failed this session (one error line)
+M._hop_failed = false     -- a hop status step failed this session (same)
 M._watch_armed = false    -- lobby_ready was on at the last watch step
 M._watch_last_at = nil    -- wall_now() of the last watch step
 M._host_left_to_map = false  -- joiner: go to the map once a level is up and settled
 M._host_left_notice = false  -- joiner: show "Host left the game" once a screen has settled
--- TASK-442 (d), host: pid -> its sync-start ready table when it rejoined
--- (false: none armed). vote.lua leaves such a pid out until a level_loaded
--- of a later round is accepted from it; cleared per session.
 M._rejoin_away = {}
 
--- A new session or a disconnect (an M function: init_with_transport and
--- disconnect sit above this section).
 function M.reset_peer_watch()
   M._peer_heard = {}
   M._peer_silent = {}
   M._rejoin_away = {}
-  M._lobby_pick_n = 0   -- TASK-705: this session's pick changes
-  M.host_level_notice = nil   -- TASK-442 (a), joiner
+  M._lobby_pick_n = 0   -- this session's pick changes
+  M.host_level_notice = nil   -- joiner
   M._host_in_level_info = 0
   M._alive_sent_at = nil
   M._watch_armed = false
-  ping.reset()   -- TASK-300a: no value from the last session
-  pcall(function() require("mod.net.give_gold").reset() end)   -- TASK-713: rate buckets
-  hop_status.reset()   -- TASK-297: nobody's Onward check carries over
+  ping.reset()   -- no value from the last session
+  pcall(function() require("mod.net.give_gold").reset() end)   -- rate buckets
+  hop_status.reset()   -- nobody's Onward check carries over
   M._hop_failed = false
   M._ping_failed = false
-  -- TASK-429c: lobby thunder values and the flag latch are this session's
   M._thunder_failed = false
   local ok, err = pcall(function() require("mod.net.thunder_link").reset_session() end)
   if not ok then log.error("[THUNDER] session reset failed: %s", short(err, 120)) end
@@ -1539,15 +1200,14 @@ local function restart_peer_clocks(now)
   for pid in pairs(M._peer_heard) do M._peer_heard[pid] = now end
 end
 
--- Called by handle_packet for every packet from a connected peer.
 local function note_peer_heard(pid)
   if M._peer_silent[pid] then
     M._peer_silent[pid] = nil
     log.info("[PEER_WATCH] P%d heard again", pid)
-    pcall(M._rebal_peer_back, pid)   -- S712A-1: its seat back, wallet 0
+    pcall(M._rebal_peer_back, pid)   -- its seat back, wallet 0
   end
   local now = wall_now()
-  local mv = M._move_net   -- TASK-660: the gap since this peer's last packet
+  local mv = M._move_net   -- the gap since this peer's last packet
   local at = M._peer_heard[pid]   -- (silence before move_begin is not the move's)
   if mv and at and now - math.max(at, mv.t0) > mv.silent then
     mv.silent = now - math.max(at, mv.t0)
@@ -1555,9 +1215,6 @@ local function note_peer_heard(pid)
   M._peer_heard[pid] = now
 end
 
--- TASK-660: the longest silence of a connected peer at now, into mv, counted
--- from move_begin at the earliest. (handle_packet's is_peer_pid already keeps
--- note_peer_heard to connected peers.)
 function M._move_silence(mv, now)
   for pid, at in pairs(M._peer_heard) do
     local d = now - math.max(at, mv.t0)
@@ -1565,16 +1222,12 @@ function M._move_silence(mv, now)
   end
 end
 
--- TASK-660: a new move's counters; a move still open (no move_end) is
--- dropped without a line.
 function M.move_begin(from, to)
   local now = wall_now()
   M._move_net = {route = short(from, 8) .. "->" .. short(to, 8), t0 = now, last = now,
     frames = 0, gap = 0, sent = 0, got = 0, silent = 0, stalls = 0, reports = 0}
 end
 
--- TASK-660: the move's one line; nothing without an open move, and no line
--- for a nil result (a move dropped before anything changed).
 function M.move_end(result)
   local mv = M._move_net
   if not mv then return end
@@ -1589,11 +1242,8 @@ function M.move_end(result)
     short(result or "none", 12))
 end
 
--- TASK-660: one update run (past the frame gate) of an open move.
 function M._move_frame(mv, now)
   if now - mv.t0 > M.MOVE_NET_MAX_S then
-    -- No move_end in time (a missed close): mod/net cannot tell when the move
-    -- stopped, so every count may hold map or level time. Route only.
     M._move_net = nil
     log.info("[NET MOVE] %s: result=unended (no move_end in %d s; no counts)", mv.route,
       M.MOVE_NET_MAX_S)
@@ -1604,9 +1254,7 @@ function M._move_frame(mv, now)
   mv.last = now
 end
 
--- True while every peer heard so far is reported silent: no transport drops a
--- gone peer, so sending on would log one SendP2PPacket failure a second. A
--- peer that comes back sends its own alive, which ends this (review 157a #2).
+-- No transport drops a gone peer, so sending on would log a send failure every second.
 local function all_heard_silent()
   local any = false
   for pid in pairs(M._peer_heard) do
@@ -1628,7 +1276,7 @@ local function send_alive(now)
     transport.send(protocol.encode({action = ALIVE_ACTION, pid = M.local_player_id}))
   end)
   if not ok then log.debug("[PEER_WATCH] alive send failed: %s", short(err, 120)) end
-  local mv = M._move_net   -- TASK-660
+  local mv = M._move_net
   if ok and mv then mv.sent = mv.sent + 1 end
 end
 
@@ -1641,10 +1289,7 @@ local function set_player_message(text)
   rawset(_G, "_mp_last_ping_frame", rawget(_G, "_mp_frame") or 0)
 end
 
--- The overlay draws the player message only in its status box, which
--- tools/inject_mod.py hides during a level, a comic and any screen change,
--- for 180 frames from the stamp. So the joiner's notice is stamped again once
--- no level is up and the director has settled (review 157a #1).
+-- The overlay hides its status box during levels and screen changes, so re-stamp once settled.
 local function show_host_left_notice()
   if not M._host_left_notice then return end
   local gg = get_game_gui()
@@ -1660,10 +1305,6 @@ local function show_host_left_notice()
   log.debug("[PEER_WATCH] host left notice shown on %s", short(ai.item_name, 20))
 end
 
--- The joiner's way off a level after the host left: what the quit_level
--- handler does (command_exec.lua), once the director has a level up and is
--- not already changing screens. Waits (flag kept) while a screen is loading;
--- dropped on any other settled screen (the map, a menu).
 local function host_left_to_map()
   if not M._host_left_to_map then return end
   local d = package.loaded["director"]
@@ -1692,8 +1333,6 @@ local function on_host_left(silent_s)
   log.info("[PEER_WATCH] host left: no packet from P%d for %d s", HOST_PID,
     math.floor(silent_s))
   set_player_message("Host left the game")
-  -- The player's own Disconnect (ui/lobby.lua M.disconnect: transport,
-  -- lockstep.disconnect and the lobby panel back to its menu).
   local ok, err = pcall(function() require("mod.ui.lobby").disconnect() end)
   if not ok then log.error("[PEER_WATCH] lobby disconnect failed: %s", short(err, 120)) end
   if M.enabled or M.lobby_ready then M.disconnect() end
@@ -1705,20 +1344,12 @@ end
 local function on_peer_silent(pid, silent_s)
   if M.is_host then
     log.info("[PEER_WATCH] P%d silent for %d s; the host plays on", pid, math.floor(silent_s))
-    -- TASK-441h: nothing frees it (connected_players, the transport's pid and
-    -- plots stay); the same Steam id gets this pid back on a rejoin.
     log.info("[PEER_WATCH] P%d seat kept", pid)
-    -- TASK-327a: a silent voter is gone for the open vote
     local ok, err = pcall(vote.peer_left)
     if not ok then log.error("VOTE peer_left failed: %s", short(err, 160)) end
-    -- G-1 (TASK-712): its wallet is split among the seats left (once per
-    -- leave; a rejoin in the level re-arms it, S16F-7)
     local l_ok, l_err = pcall(M._rebal_peer_left, pid)
     if not l_ok then log.error("[GOLD_LEAVER] split failed: %s", short(l_err, 160)) end
   elseif pid == HOST_PID then
-    -- w21c-05: the joiner's attempt ends with no award (R=0 line), before
-    -- on_host_left's disconnect ends the session (rebal unlatch, store gone).
-    -- The host plays on, so its own attempt logs nothing here.
     pcall(function()
       local gg = get_game_gui()
       local st = gg and gg.game and gg.game.store
@@ -1728,7 +1359,6 @@ local function on_peer_silent(pid, silent_s)
   end
 end
 
--- Once a frame from update(), after this frame's packets were handled.
 local function watch_peers(now)
   local last = M._watch_last_at
   M._watch_last_at = now
@@ -1743,7 +1373,7 @@ local function watch_peers(now)
   end
   if last and now - last >= M.OWN_STALL_S then
     log.info("[PEER_WATCH] own update gap of %d s; peer clocks restarted", math.floor(now - last))
-    local mv = M._move_net   -- TASK-660
+    local mv = M._move_net
     if mv then mv.stalls = mv.stalls + 1 end
     restart_peer_clocks(now)
     return
@@ -1752,7 +1382,7 @@ local function watch_peers(now)
     if not M._peer_silent[pid] and M.connected_players[pid] == true
         and now - at >= M.PEER_SILENCE_S then
       M._peer_silent[pid] = true
-      local mv = M._move_net   -- TASK-660
+      local mv = M._move_net
       if mv then mv.reports = mv.reports + 1 end
       on_peer_silent(pid, now - at)
       if not M.lobby_ready then return end   -- the joiner just disconnected
@@ -1760,30 +1390,25 @@ local function watch_peers(now)
   end
 end
 
--- One peer-watch step: sends our alive, checks silence, finishes a pending
--- trip to the map. Run by update() after receive_all.
 function M.update_peer_watch()
   local now = wall_now()
   send_alive(now)
-  -- TASK-660: before watch_peers, whose own-stall branch restarts the clocks
+  -- Before watch_peers, whose own-stall branch restarts the clocks.
   if M._move_net then M._move_silence(M._move_net, now) end
   watch_peers(now)
-  if M.lobby_ready then   -- TASK-300a: rtt pings, shared_state.ping_ms
+  if M.lobby_ready then   -- rtt pings, shared_state.ping_ms
     local ok, err = pcall(ping.update, now, M, transport)
     if not ok then
-      -- The first failure of a session at error (WARDEN-142), the rest at debug.
       local out = M._ping_failed and log.debug or log.error
       M._ping_failed = true
       out("[PING] step failed: %s", short(err, 120))
     end
-    -- TASK-297: Onward check reports and relay; first failure at error.
     ok, err = pcall(hop_status.update, now, M, transport)
     if not ok then
       local out = M._hop_failed and log.debug or log.error
       M._hop_failed = true
       out("[HOP] status step failed: %s", short(err, 120))
     end
-    -- TASK-429c: the lobby thunder flag, out of a level only.
     local mh = package.loaded["mod.main_hook"]
     if not (type(mh) == "table" and mh.in_game == true) then
       ok, err = pcall(M._thunder_step, now)
@@ -1809,18 +1434,16 @@ function M.handle_packet(packet)
     return
   end
   local action = packet.action
-  -- TASK-253: the unreliable channel carries snapshot parts and nothing else,
-  -- and a part comes on it only
+  -- The unreliable channel carries snapshot parts and nothing else.
   if (packet.from_channel == UNRELIABLE_CHANNEL) ~= (action == SNAP_ACTION) then
     note_drop("wrong channel", from_pid, action)
     return
   end
-  note_peer_heard(from_pid)   -- TASK-157: any packet from a connected peer
+  note_peer_heard(from_pid)   -- any packet from a connected peer
 
   if action == ALIVE_ACTION then
-    -- Heard is all it says; nothing in it is read.
     log.debug("[PEER_WATCH] alive from P%d", from_pid)
-    local mv = M._move_net   -- TASK-660
+    local mv = M._move_net
     if mv then mv.got = mv.got + 1 end
   elseif action == "tick_cmds" then
     M.handle_tick_cmds(packet)
@@ -1833,9 +1456,9 @@ function M.handle_packet(packet)
   elseif action == SNAP_ACTION then
     M.handle_snap(packet)
   elseif type(action) == "string" and ping.ACTIONS[action] then
-    ping.handle(packet, wall_now(), M, transport)   -- TASK-300a (rtt_ping/pong/all)
+    ping.handle(packet, wall_now(), M, transport)   -- rtt_ping/pong/all
   elseif type(action) == "string" and hop_status.ACTIONS[action] then
-    hop_status.handle(packet, wall_now(), M)   -- TASK-297 (hop_report/hop_relay)
+    hop_status.handle(packet, wall_now(), M)   -- hop_report/hop_relay
   elseif type(action) == "string" and LEGACY_RELAY_ACTIONS[action] then
     note_drop("relay action from a peer", from_pid, action)
   else
@@ -1843,11 +1466,7 @@ function M.handle_packet(packet)
   end
 end
 
--- Snapshot playback (TASK-248 part 2, TASK-253; host_authority does the
--- work). A part is taken from the host's transport pid only, on the
--- unreliable channel (handle_packet), and never relayed (security C1).
--- Nothing is sent back for a lost one: the client's ack in its tick_cmds
--- moves the host's baseline.
+-- Never relayed; a lost part is not re-requested (the tick_cmds ack moves the host baseline).
 function M.handle_snap(packet)
   local from_pid = packet.from_pid
   if not from_host(from_pid) then
@@ -1861,8 +1480,6 @@ function M.handle_snap(packet)
   host_authority.receive_snapshot(packet.b)
 end
 
--- Host: one part to the clients, unreliable (host_authority's capture); the
--- bytes sent, or nil (not sent: not counted).
 function M.send_snap(part)
   if not M.is_host or not M.lobby_ready then return nil end
   local data = protocol.encode({action = SNAP_ACTION, b = part})
@@ -1894,11 +1511,7 @@ function M.send_test_ping()
   return true
 end
 
--- Peer log lines (security M-2): strings only, at most PEER_LOG_MAX_ENTRIES
--- per packet, each cut to PEER_LOG_MAX_ENTRY_LEN with control characters
--- and bytes from 128 up replaced (S305-3), and at most PEER_LOG_BYTES_PER_S
--- per peer on average (burst
--- PEER_LOG_BURST_BYTES). A packet over budget is dropped whole.
+-- Untrusted peer text: capped per packet and per second, sanitized, over-budget packets dropped whole.
 function M.handle_debug_logs(packet)
   local from_pid = packet.from_pid
   local entries = packet.entries
@@ -1934,15 +1547,7 @@ function M.handle_debug_logs(packet)
   require("mod.logger").write_peer_log(clean, from_pid)
 end
 
---------------------------------------------------------------------------------
--- Host-Authority Command Routing
---
--- ALL player actions go through the host:
---   Client sends request (immediate) → Host processes → Host tick-syncs to all
---
--- SIMPLE: host relays command unchanged into tick-sync (no handler processing)
--- COMPLEX: handler does processing (randomness, pathfinding) then queues result
---------------------------------------------------------------------------------
+-- SIMPLE: relayed unchanged into tick sync. COMPLEX: the host's handler runs first, then queues the result.
 
 local HOST_AUTHORITY_SIMPLE = {
   build_tower = true,
@@ -1954,7 +1559,7 @@ local HOST_AUTHORITY_SIMPLE = {
   set_tower_point = true,
   start_battle = true,
   quit_level = true,
-  tap = true,   -- TASK-120: a click on J.T.'s ice or body; rebuilt and capped (tap_admit)
+  tap = true,   -- a click on J.T.'s ice or body; rebuilt and capped (tap_admit)
 }
 
 local HOST_AUTHORITY_COMPLEX = {
@@ -1962,51 +1567,23 @@ local HOST_AUTHORITY_COMPLEX = {
   use_power_2 = true,
   use_power_3 = true,
   move_hero = true,
-  -- TASK-119 (the owner, 2026-12-14): the host checks the camp, gold and door
-  -- and queues the confirmed buy; the client only opens its door.
   buy_soldier = true,
-  -- TASK-713: a gold donation; mod/net/give_gold.lua checks the body with the
-  -- transport's sender first, the handler clamps it to the giver's wallet.
   give_gold = true,
-  -- TASK-716 (SH-R1): a player fires an item from their own bag; the host
-  -- rebuilds the body with mod/net/shop_item.lua (M._shop_clean) first.
   use_shop_item = true,
 }
 
--- Client COMPLEX requests one player may hand to the handler per net-tick
--- boundary (TASK-119, security S119B-1). A COMPLEX request runs its handler
--- on arrival, and a refused one queues nothing, so MAX_QUEUED_CLIENT_CMDS
--- does not bound it (a buy scans store.entities, a move finds the hero).
--- Counted on arrival, refused or not; the excess is dropped before the
--- handler. A boundary is 0.1 s of host time, and requests the network
--- bunches all land in one. Autotest host logs (119 runs, 1810 requests)
--- never show more than 1 of a type from one player in one boundary.
---   buy_soldier 4: one click per camp can count (the gold gate keeps one buy
---     per camp per boundary), and a KR1 level has at most 4 camps (level 5).
---   use_power_1/2/3 2: the click puts the button in cooldown at once
---     (powers.lua), so an honest player sends 1 per cooldown; 1 spare.
---   move_hero 8: a click per move; a double click is 2.
---   give_gold 2 (TASK-713): a click per chip; give_gold.lua's wall-time
---     bucket bounds it across boundaries too.
---   set_rally 4 (S27R-3): a SIMPLE type, capped here too; an honest click
---     sends one, and 4 bounds a re-rally flood on a shared barracks.
--- The counts also start over after COMPLEX_REQ_WINDOW_S of wall time with no
--- boundary: none runs while the host is paused, and a client that trails it
--- plays on until it reaches the pause tick (option B), seconds over Steam.
+-- COMPLEX handlers run on arrival and a refusal queues nothing, so the queue cap doesn't bound them.
+-- No boundary runs while paused, so the counts also reset after COMPLEX_REQ_WINDOW_S of wall time.
 M.COMPLEX_REQ_CAPS = {
   buy_soldier = 4, move_hero = 8, use_power_1 = 2, use_power_2 = 2, use_power_3 = 2,
   give_gold = 2, set_rally = 4,
-  use_shop_item = 2, shop_bag_decl = 2,   -- TASK-716 (SH-R6, SH-R5)
+  use_shop_item = 2, shop_bag_decl = 2,
 }
 local COMPLEX_REQ_WINDOW_S = 0.1   -- one boundary at 60 ticks a second
 M._complex_reqs = {}   -- pid -> {cmd_type = requests since the last boundary}
 M._complex_reqs_at = nil   -- wall time _complex_reqs last started over
 M._req_stats = new_req_stats()
 
--- Host: count a client's COMPLEX request (or a set_rally, S27R-3); false
--- (and a debug line) when it is over its type's cap this boundary. Keys are
--- bounded: pid is a connected peer (handle_packet) and cmd_type a
--- HOST_AUTHORITY_COMPLEX key or set_rally. A type with no cap is not capped.
 local function complex_request_admit(cmd_type, pid)
   local now, at = wall_now(), M._complex_reqs_at
   if type(at) ~= "number" or now < at or now - at >= COMPLEX_REQ_WINDOW_S then
@@ -2039,60 +1616,39 @@ local function is_host_authority(cmd_type)
   return HOST_AUTHORITY_SIMPLE[cmd_type] or HOST_AUTHORITY_COMPLEX[cmd_type]
 end
 
--- game_cmd types only the host sends. A client applies them only from the
--- host; the host never applies them from a peer (security P-3, P-5, G-3,
--- TASK-037 round 2). Any cmd_data with _confirmed set is host-only too.
--- start_battle: the host starts levels (game_hooks sends it to the clients);
--- before TASK-028 a client's start_battle was queued for tick sync on the
--- host and only ever ran if the host was in a level.
+-- Only the host sends these (and any _confirmed cmd_data); a client applies them from the host alone.
 local HOST_ONLY_CMDS = {
   host_state = true, host_corrections = true, host_spawns = true,
   combat_events = true, host_buff = true, host_aura = true, target_sync = true,
   heroes_in = true, session_state = true,
   mp_victory = true, hero_path = true, start_battle = true,
   spend_refused = true, snap = true,
-  vote_state = true, restart_level = true,   -- TASK-327a
-  host_in_level = true,   -- TASK-442
-  roster = true,   -- W34B: the host's seats (roster_sync.CMD)
-  -- TASK-712 G-1 / S712A-10: built by the host from its own transport event
+  vote_state = true, restart_level = true,
+  host_in_level = true,
+  roster = true,   -- the host's seats (roster_sync.CMD)
   rebal_leaver_split = true, rebal_rejoin_wallet = true,
-  -- TASK-716 (SH-R11): gems and the Midas bonus come from the host only
-  -- (shop_midas_pay is shop_item.MIDAS_CMD, the one Midas command)
   shop_gem_award = true, shop_midas_pay = true,
 }
 
--- Immediate types whose per-packet "Sent" / "Received" lines go to debug
--- (security S91-2): host_buff is one packet per enemy modifier, and info lines
--- are also sent to the peer.
--- cursor (about 5 a second from an honest peer) and client_diag: debug too
--- (N318-3, S056-2 / S91-2, TASK-326).
+-- High-rate immediate types log at debug: info lines are also sent to the peer.
 local DEBUG_LOG_CMDS = { host_buff = true, cursor = true, client_diag = true }
 
--- Immediate types command_exec.execute handles in its own branches, before
--- its handler table (TASK-326, N318-3). A type in neither this list nor
--- command_exec._handlers has no handler: handle_game_cmd drops it before it
--- is logged. test_t326_hardening checks this list against command_exec.
+-- Types command_exec.execute handles inline, outside its _handlers table.
 M.EXEC_INLINE_CMDS = {
   cursor = true, hero_select = true, heroes_in = true, mp_ready = true,
   client_diag = true, host_state = true, host_spawns = true, target_sync = true,
   combat_events = true, host_buff = true, host_aura = true, mp_victory = true,
   host_corrections = true, hero_path = true, level_loaded = true, session_state = true,
-  start_refused = true,   -- TASK-426
+  start_refused = true,
 }
 
--- Immediate types a player who is not the host sends (L-6, TASK-326), for
--- the last branch of handle_game_cmd. Vote requests, pause control and the
--- host-authority types have their own branches above it.
 M.CLIENT_IMMEDIATE_CMDS = {
   cursor = true, hero_select = true, mp_ready = true, client_diag = true,
   level_loaded = true, level_info = true, ready_to_start = true,
-  start_refused = true,   -- TASK-426
+  start_refused = true,
 }
 
--- A joiner's refusal of the host's start (TASK-426, fuse.md 4c H6):
--- client to host only, immediate, never relayed or run on the sender.
--- Fields: round_id (the refused start_battle's), level_idx, campaign (a
--- fuse_journey.CAMPAIGN_NAMES key) and why (one of START_REFUSED_WHY).
+-- Joiner to host only, immediate, never relayed or run on the sender.
 M.START_REFUSED = "start_refused"
 M.START_REFUSED_WHY = { level = true, hero = true, journey = true, screen = true }
 M.START_REFUSED_MAX_ROUND = 2147483647   -- command_exec MAX_ROUND_ID
@@ -2101,8 +1657,6 @@ M._start_refused_logged = {}             -- round_id -> true: one info line a ro
 M.START_REFUSED_INFO_MAX = 8             -- such info lines a level (so the memo stays small)
 M._start_refused_info = 0
 
--- A fresh start_refused body with only its four checked fields, or nil and
--- the first bad field's name.
 function M.start_refused_clean(d)
   if type(d) ~= "table" then return nil, "body" end
   local r, idx, c, why = d.round_id, d.level_idx, d.campaign, d.why
@@ -2123,15 +1677,12 @@ function M.start_refused_clean(d)
   return { round_id = r, level_idx = idx, campaign = c, why = why }
 end
 
--- A game_cmd type something on this side will run (TASK-326).
 local function has_cmd_handler(cmd_type)
   if M.EXEC_INLINE_CMDS[cmd_type] then return true end
   local handlers = type(command_exec) == "table" and rawget(command_exec, "_handlers")
   return type(handlers) == "table" and handlers[cmd_type] ~= nil
 end
 
--- "Received game command" info lines per peer per wall second (N318-3); the
--- rest of that second goes to debug, with one info line saying how many.
 local CMD_INFO_PER_S = 20
 M._cmd_log = {}   -- pid -> {at, n, cut}
 
@@ -2152,25 +1703,15 @@ local function cmd_log_admit(pid)
   return false
 end
 
--- Most client requests one relay into local_commands may hold (security
--- N-2). A net tick carries a handful; the tick_cmds packet must stay small.
 local MAX_QUEUED_CLIENT_CMDS = 64
 
--- The same cap in bytes (security L-3): one relayed client request, and all
--- relayed in one net tick, each counted as the tick_cmds entry it becomes
--- ({cmd_type, cmd_data, pid}, plus 1 for the comma). Real entries are under
--- 200 bytes. The tick total is a quarter of the 8,192-byte Steam read
--- buffer, so the host's tick_cmds still fits with its own commands in it
--- (test_t051_hardening: full budget + an 80-waypoint hero_path + 16 taps).
+-- The per-tick relay total is a quarter of the 8 KB Steam read buffer.
 local MAX_RELAY_CMD_BYTES = 512
 local MAX_RELAY_TICK_BYTES = 2048
 M._relay_bytes, M._relay_list = 0, nil  -- bytes taken; the local_commands they went into
--- S27R-4: per sender this net tick (pid -> bytes / commands relayed), so one
--- joiner's flood can't take the whole budget from the others (3P to 6P).
+-- Per sender, so one joiner's flood can't take the whole budget from the others.
 M._relay_bytes_by_pid, M._relay_cmds_by_pid = {}, {}
 
--- S27R-4: one sender's share of a per-tick budget: total over the connected
--- joiners (not this side), at least floor (one full command).
 function M._relay_share(total, floor)
   local n = 0
   for pid, on in pairs(M.connected_players) do
@@ -2179,10 +1720,7 @@ function M._relay_share(total, floor)
   return math.max(floor, math.floor(total / math.max(1, n)))
 end
 
--- S051-2: true when v's JSON is surely over limit, found by a walk that stops
--- once its count passes limit, so a flood never pays a full encode. The count
--- is the encoding's size without escapes (protocol.encode adds only those),
--- except that number keys of a table that is not an array count too.
+-- Stops once the count passes limit, so a flood never pays for a full encode.
 local function encodes_over(v, limit)
   local n = 0
   local function walk(x)
@@ -2212,10 +1750,8 @@ local function encodes_over(v, limit)
   return n > limit
 end
 
--- Host: true when a client's SIMPLE request may be relayed by size; counts it.
 local function relay_bytes_admit(cmd_type, cmd_data, from_pid)
-  -- A new local_commands table means a new net tick (or level): the count
-  -- starts over with it.
+  -- A new local_commands table means a new net tick.
   if M._relay_list ~= M.local_commands then
     M._relay_bytes, M._relay_list = 0, M.local_commands
     M._relay_bytes_by_pid, M._relay_cmds_by_pid = {}, {}
@@ -2249,9 +1785,6 @@ local function relay_bytes_admit(cmd_type, cmd_data, from_pid)
   return true
 end
 
--- Host: a level is running (main_hook.in_game). Client gameplay requests are
--- refused outside a level (security N-2): no boundary runs to send them, and
--- lockstep.init empties local_commands on level entry anyway.
 local function host_level_running()
   local main_hook_ref = package.loaded["mod.main_hook"]
   return type(main_hook_ref) ~= "table" or main_hook_ref.in_game == true
@@ -2261,29 +1794,17 @@ local TICK_SYNCED_COMMANDS = {
   hero_path = true,
 }
 
--- Pause control (TASK-014 option B). Host-authoritative but NOT tick-synced:
--- no net tick boundary happens while the sim is paused, so these travel as
--- immediate packets. The host stamps the pause tick (pause_sync.host_authorize)
--- and broadcasts the confirmed command; every side applies it on arrival.
+-- No net tick boundary runs while paused, so pause control travels as immediate packets.
 local PAUSE_CONTROL = {
   pause = true,
   start_countdown = true,
   resume = true,
 }
 
--- Play lock gate (TASK-037, host side of TASK-032). On the host, a client's
--- gameplay command that arrives before every hero is in is dropped before it
--- is relayed, handled or executed. command_exec.host_drops_before_heroes_in
--- decides (and logs "DROPPED ..."); it drops only its HERO_LOCKED_COMMANDS
--- and only while the host's own lock holds. The host's own input is refused
--- earlier by game_hooks.block_until_heroes_in. Nil-safe: a missing or
--- failing check logs once and the command goes through as before.
+-- Play lock: client gameplay commands before every hero is in are dropped before relay.
 M._heroes_in_gate_logged = false
 
--- Issued only by the host after a passed vote (TASK-327a, design V9): a
--- joiner's own call_wave or quit_level is dropped. The host's own pass that
--- issues them comes with the host's pid. A joiner's quit_level is its forced
--- exit, which vote.note_raw_drop counts as a leave (V10).
+-- Issued only by the host after a passed vote; a joiner's own are dropped.
 local VOTED_CMDS = { call_wave = true, quit_level = true }
 
 local function host_drops_client_cmd(cmd_type, from_pid)
@@ -2292,7 +1813,6 @@ local function host_drops_client_cmd(cmd_type, from_pid)
     vote.note_raw_drop(cmd_type, from_pid)
     return true, "vote"
   end
-  -- TASK-299: a power a boss has sealed is sealed for every player.
   local seal = package.loaded["mod.net.power_seal"]
   if seal and M.store then
     local ok, slot = pcall(seal.refusal, cmd_type, M.store)
@@ -2306,8 +1826,7 @@ local function host_drops_client_cmd(cmd_type, from_pid)
     end
     return false
   end
-  -- from_pid comes from the packet: pass a number so the check's %d log
-  -- line cannot fail and wave the command through.
+  -- A number, so the check's %d log line cannot throw and wave the command through.
   local ok, drop = pcall(fn, cmd_type, tonumber(from_pid) or 0)
   if not ok then
     if not M._heroes_in_gate_logged then
@@ -2319,12 +1838,7 @@ local function host_drops_client_cmd(cmd_type, from_pid)
   return drop == true
 end
 
--- A client's sealed use_power_N (TASK-299) gets the refusal its own side
--- already handles (command_exec: a confirmed use_power_N with refused = true
--- puts the caster's button back, ULT.reset_button for 3, shared_refused for
--- 1/2), so a click sent before the seal arrived does not cost the whole
--- cooldown. One a player per net tick, and none past the request queue cap:
--- a sealed request is dropped before that cap.
+-- A sealed power request is refused back so the caster's button resets instead of losing the cooldown.
 M._seal_reply = {nt = -1, pids = {}}
 local SEAL_REPLY_TYPES = {use_power_1 = true, use_power_2 = true, use_power_3 = true}
 local function seal_refused_reply(cmd_type, from_pid)
@@ -2338,26 +1852,16 @@ local function seal_refused_reply(cmd_type, from_pid)
   M.send_game_command(cmd_type, {from_pid = pid, refused = true, _confirmed = true})
 end
 
--- Legacy numeric commands (mod/coop/commands.lua CMD_*). No current sender
--- produces them, and commands.execute_command runs them with no check (a
--- build sets upgrade_to unchecked, coop/commands.lua:271-286), so since
--- TASK-227 (security S226-1) a client drops them from the host's tick_cmds
--- (is_tick_cmd) and queue_command never queues one. The play-lock map stays
--- for host_filter_locked_cmds.
+-- Legacy numeric commands run unchecked, so they are never queued or taken from tick_cmds.
 local LEGACY_LOCK_TYPES = {
   [1] = "build_tower", [2] = "build_tower", [3] = "sell_tower", [4] = "upgrade_power",
   [5] = "set_rally", [6] = "move_hero", [7] = "call_wave", [8] = "use_power_1",
   [9] = "use_power_2", [10] = "use_power_3",
 }
 
--- tick_cmds checks (security P-2). net_tick: a whole number within
--- NET_TICK_WINDOW of ours, which also bounds pending_ticks (a future key
--- stays until we pass it). state_hash: what compute_state_hash returns, a
--- whole number in [0, HASH_LIMIT). cmds: a list of at most MAX_TICK_CMDS.
--- The host's lead over a client is hundreds of game ticks over Steam (tens
--- of net ticks); combat_events trusts host stamps up to 9000 game ticks.
+-- NET_TICK_WINDOW also bounds pending_ticks: a future key stays until we pass it.
 local NET_TICK_WINDOW = 3000      -- net ticks either side (10 min at 5 per s)
-M.MAX_PARKED_CMD_TICKS = 512      -- future net ticks whose commands may park (S051-1)
+M.MAX_PARKED_CMD_TICKS = 512      -- future net ticks whose commands may park
 local HASH_LIMIT = 2147483648     -- 2^31; sync_check hashes are mod 2^31 - 1
 local MAX_TICK_CMDS = 128         -- host relays at most 64 client requests per tick
 
@@ -2365,16 +1869,7 @@ local function is_whole(v)
   return type(v) == "number" and v == math.floor(v)
 end
 
--- One entry of the host's tick_cmds, checked on a client: a table with a
--- player pid, and a cmd_type with an object (or no) cmd_data. A legacy
--- numeric entry (no cmd_type) is refused (TASK-227, security S226-1).
--- A tap's effect index `r` (TASK-335): whole 1..CRYSTAL_EFFECTS on an arcane
--- crystal tap (the host's roll, tap_admit), absent on every other tap. On M,
--- like the other TASK-335 helpers: this chunk is at LuaJIT's 200 locals.
--- The simon gnome's tap carries the host's sequence `sq` (TASK-337a-2,
--- M._simon_seq_ok), every other tap none.
--- The KRF L13 dragon gold tap carries the host's steal verdict `dg`, 0 or 1
--- (TASK-353a), every other tap none.
+-- On M, like the other tap helpers: the main chunk is at LuaJIT's 200-local cap.
 function M._tap_effect_ok(d)
   if type(d) ~= "table" then return true end
   if d.obj == M.TAP_DRAGON_GOLD then
@@ -2396,9 +1891,6 @@ end
 
 local function is_tick_cmd(cmd)
   if type(cmd) ~= "table" then return false end
-  -- A host tap with a missing, forged or out-of-range effect index (or simon
-  -- sequence, TASK-337a-2, or dragon steal verdict, TASK-353a) never runs
-  -- here: the client would have to roll or judge its own (TASK-335).
   if cmd.cmd_type == M.TAP_CMD and not M._tap_effect_ok(cmd.cmd_data) then
     log.debug("[CRYSTAL] dropped a tap with a bad effect index, sequence or verdict (%s)",
       short(type(cmd.cmd_data) == "table" and cmd.cmd_data.r or nil, 12))
@@ -2413,18 +1905,7 @@ local function is_tick_cmd(cmd)
   return is_cmd_type(cmd.cmd_type) and (cmd.cmd_data == nil or type(cmd.cmd_data) == "table")
 end
 
--- Host only: the entries of cmds that pass the play-lock check (all of them
--- on a client, or when nothing is dropped). An entry is checked by its
--- cmd_type, or by its legacy numeric type. Used where commands are used
--- (tick boundary send, boundary merge), because the lock can start after a
--- command was queued (security G-5). handle_tick_cmds keeps no commands from
--- a client's tick_cmds at all (TASK-028), so the merge filter only matters
--- if that ever changes.
--- keep_own_results: keep the host's own results (hero_path, a confirmed
--- power or hero move queued by the host's handler), which must run on every
--- machine, as command_exec.execute does. Only for the host's local_commands:
--- relayed client requests are SIMPLE types, never results, so they are
--- always checked whatever pid they carry.
+-- Checked where commands are used, because the lock can start after a command was queued.
 local function host_filter_locked_cmds(cmds, from_pid, keep_own_results)
   if not M.is_host or type(cmds) ~= "table" or #cmds == 0 then return cmds end
   local kept = {}
@@ -2440,29 +1921,9 @@ local function host_filter_locked_cmds(cmds, from_pid, keep_own_results)
   return kept
 end
 
--- Routed taps (TASK-120; the receiver is command_exec, TASK-134). A click on
--- J.T.'s ice (mod_jt_tower, kr1/game_scripts.lua:5139-5205) or on his dying
--- body (:4988-5016) sets the game's ui.clicked flag on one machine only, so
--- the click is sent as `tap` and every side runs it at the same boundary.
--- The host queues only a copy rebuilt from the one checked field, never the
--- peer's table (security checklist 2026-12-15 item 2):
---   {holder_id = h}: the tower's holder id, a [%w_] string of at most 16 or
---     a whole number 0..1e6 (the shape of every holder check in the mod);
---   {boss_id = n}: J.T.'s id, a host id, whole 1..99999 (< CLIENT_ID_OFFSET);
---   {obj = template, n = rank} (TASK-269a): a KRF/KRO level object, a name
---     of at most 64 ([%a_][%w_]*) and a whole rank 1..16 (command_exec's
---     MAX_NAME_LEN, is_name and TAP.OBJ_MAX_N; its tap.OBJECTS is the list).
--- Per boundary, both players together, at most TAP_MAX_PER_TARGET taps reach
--- one target, and one player names at most TAP_MAX_KEYS_PER_PID targets
--- (item 3). The ice needs 3 clicks and the body 1 (GT:10235), and the
--- receiver keeps at most required_clicks pending, so a 4th tap on a target in
--- one boundary could never count. Applied to the host's own taps too.
+-- A tap sets ui.clicked on one machine only, so it is sent and run on every side at one boundary.
+-- The host queues only a copy rebuilt from the checked field, never the peer's table.
 M.TAP_CMD = "tap"
--- Vez'nan's traps (mod_veznan_tower, level 12) are tapped the same way: any
--- player's click frees a trap for both (the owner 2026-12-15, TASK-143). The one
--- flag the click side and the receiver both read (command_exec
--- tap.modifier_ok, which game_hooks reaches through tap_takes_click); the
--- host's gate here takes holder ids of any tower and leaves the template to them.
 M.TAP_VEZNAN_TRAPS = true
 M.TAP_MAX_PER_TARGET = 3
 M.TAP_MAX_KEYS_PER_PID = 16
@@ -2471,61 +1932,28 @@ M.TAP_HOLDER_MAX_NUMBER = 1000000
 M.TAP_MAX_BOSS_ID = 99999
 M.TAP_OBJ_MAX_LEN = 64      -- command_exec MAX_NAME_LEN
 M.TAP_OBJ_MAX_N = 16        -- command_exec TAP.OBJ_MAX_N
--- KRO arcane crystal (TASK-335): each side's script rolled its effect at the
--- click (kr3/game_scripts.lua crystal_arcane.update :14792-14797,
--- U.random_table_idx over attacks.list[1..3].chance, template
--- kr3/game_templates.lua:14940ff: 0.3 lightning, 0.4 freeze, 0.3 buff). The
--- host rolls once in tap_admit and the tap carries it as `r`. command_exec
--- keeps r with the pending tap it belongs to (tap.run, next to _mp_tap_by)
--- and hands it to the crystal with that tap's flag (drain_one:
--- e._mp_crystal_r), so a tap a side drops takes its r with it; target_sync's
--- U.random_table_idx gives it to that crystal's roll (crystal_take). A
--- client drops a host tap whose r is bad (is_tick_cmd).
+-- Each side's script would roll its own crystal effect; the host rolls once and the tap carries it as `r`.
 M.TAP_CRYSTAL = "crystal_arcane"
 M.CRYSTAL_EFFECTS = 3
 M.CRYSTAL_EFFECT_NAMES = { "lightning", "freeze", "buff" }
 M._crystal_unrouted = 0    -- crystal rolls with no tap index, per level
--- KRO L10 simon (TASK-337a-2). simon_controller rolls its sequence with
--- math.random(1, 4) on each side (kr3/game_scripts.lua extend_seq
--- :20685-20697; 4 steps to start, initial_sequence_length, one more after
--- each win, a new one after a miss, kr3/game_templates.lua:21103-21111), and
--- shows it after a click on the gnome's mushroom (:20722-20748). Every
--- change to the sequence is followed by clear_touches before a click is read
--- (:20711-20720, :20793-20795, :20802), so the sequence a side shows and
--- grades is the one it held when the gnome's flag was set. The host puts
--- its controller's sequence on each gnome tap it admits (`sq`), and both
--- sides write it into their controller when the drain sets that tap's flag
--- (command_exec drain_one -> M.simon_take). A client drops a host gnome tap
--- whose sq is bad, and the host refuses an sq from any sender.
+-- Each side rolls its own simon sequence, so the host's rides each gnome tap as `sq`.
 M.TAP_SIMON = "simon_gnome_mushrooom_glow"   -- the game's spelling (GT3:21170)
 M.SIMON_CONTROLLER = "simon_controller"
 M.SIMON_COLOURS = 4
 M.SIMON_MAX_SEQ = 64      -- 4 + one a win; the achievement is at 9 (GT3:21111)
 M.SIMON_LOG_MAX = 30      -- [SIMON] info lines per level, then debug
 M._simon_log_n = 0
--- KRO L03 river objects (TASK-337a-1): host spawns, so a tap names one by
--- the shared host id (n), not by rank. command_exec tap.OBJECTS marks the
--- same templates `by_id`.
+-- Host-spawned objects: a tap names one by its shared host id, not by rank.
 M.TAP_OBJ_BY_ID = {
   decal_river_object_hobbit = true, decal_river_object_barrel = true,
   decal_river_object_chest = true, decal_river_object_wilson = true,
   decal_river_object_submarine = true,
-  -- KR1's sheep (TASK-376): host-spawned enemies, the same host id.
   enemy_sheep_ground = true, enemy_sheep_fly = true,
 }
 M.TAP_OBJ_MAX_ID = 2147483647   -- command_exec MAX_ENTITY_ID
--- KRF L13 dragon gold (TASK-353a). Each side's dragon wakes on its own
--- math.random (kr2/game_scripts.lua decal_black_dragon :5621, :5801), so
--- each side's steal window (dragon.can_steal_gold, :5675-5677 to :5768-5770)
--- opens and closes at its own ticks. The host judges each tap against its
--- own window at tap_admit and the tap carries the verdict `dg`: 1 = this
--- flight's steal, 0 = no steal. command_exec applies only that (353b). No
--- sender sets dg; a client drops a host tap whose dg is bad (is_tick_cmd).
--- One 1 per flight: a stamped 1 stays outstanding for DRAGON_STAMP_HOLD
--- ticks (admit, the boundary that runs it, the drain after it) unless the
--- host's game has taken it (already_stolen, button_steal_dragon_gold.update
--- :5835-5876, docs/research/krf-l13-dragon-taps.md). level13.lua:553-554
--- clears already_stolen at each flight request.
+-- Each side's dragon wakes on its own random, so the host judges the steal window and stamps `dg`.
+-- At most one steal per flight: a stamped 1 stays outstanding for DRAGON_STAMP_HOLD ticks.
 M.TAP_DRAGON_GOLD = "button_steal_dragon_gold"
 M.DRAGON_STAMP_HOLD = 2 * M.NET_TICK_INTERVAL + 2
 M.DRAGON_LOG_MAX = 30   -- [DRAGON] info lines per button (per level), then debug
@@ -2541,15 +1969,11 @@ local function tap_holder_ok(v)
   return is_whole(v) and v >= 0 and v <= M.TAP_HOLDER_MAX_NUMBER
 end
 
--- The tap rebuilt from its one field and its target key, or nil and a
--- fixed reason.
 local function tap_rebuild(cmd_data)
   if type(cmd_data) ~= "table" then return nil, "tap not an object" end
-  -- The effect index is the host's alone (TASK-335): no sender sets one.
+  -- r, sq and dg are the host's alone: no sender sets them.
   if cmd_data.r ~= nil then return nil, "tap carries an effect index" end
-  -- So is the simon sequence (TASK-337a-2).
   if cmd_data.sq ~= nil then return nil, "tap carries a sequence" end
-  -- And the dragon steal verdict (TASK-353a): a client can't claim a steal.
   if cmd_data.dg ~= nil then return nil, "tap carries a steal verdict" end
   local h, b, o = cmd_data.holder_id, cmd_data.boss_id, cmd_data.obj
   local fields = (h ~= nil and 1 or 0) + (b ~= nil and 1 or 0) + (o ~= nil and 1 or 0)
@@ -2558,14 +1982,11 @@ local function tap_rebuild(cmd_data)
     if not tap_holder_ok(h) then return nil, "tap bad holder_id" end
     return { holder_id = h }, "h:" .. tostring(h)
   end
-  -- A KRF/KRO level object (TASK-269a): {obj = template, n = rank}; the
-  -- template list is command_exec's (tap_target_here pre-filters it).
   if o ~= nil then
     local n = cmd_data.n
     if not (type(o) == "string" and #o <= M.TAP_OBJ_MAX_LEN and o:match("^[%a_][%w_]*$")) then
       return nil, "tap bad obj"
     end
-    -- A river object's n is its host id (TASK-337a-1).
     local top = M.TAP_OBJ_BY_ID[o] and M.TAP_OBJ_MAX_ID or M.TAP_OBJ_MAX_N
     if not (is_whole(n) and n >= 1 and n <= top) then return nil, "tap bad n" end
     return { obj = o, n = n }, "o:" .. o .. ":" .. tostring(n)
@@ -2576,14 +1997,7 @@ local function tap_rebuild(cmd_data)
   return { boss_id = b }, "b:" .. tostring(b)
 end
 
--- Host: true only when command_exec.tap_target_here (TASK-134, checklist
--- item 4) says a rebuilt boss_id tap names no dying J.T. here, or a rebuilt
--- obj tap no listed level object that counts a click here. It fails open:
--- a missing predicate, a throw or a non-boolean answer admits the tap
--- (counted as unchecked), because the receivers run the full check anyway
--- and an honest body or object tap must never be lost to it. Holder taps
--- are not pre-filtered: for them it would only save bandwidth, which the caps
--- already bound.
+-- Fails open: the receivers run the full check anyway, and an honest tap must never be lost.
 local function tap_target_absent(clean)
   if clean.boss_id == nil and clean.obj == nil then return false end
   local st = M._tap_stats
@@ -2600,9 +2014,6 @@ local function tap_target_absent(clean)
   return here == false
 end
 
--- Host (TASK-335): the arcane crystal's effect, rolled as its script does
--- (U.random_table_idx over the template's attacks.list chances, the game's
--- own function, not the crystal wrapper), or nil.
 function M._host_crystal_roll()
   local U, E = package.loaded["utils"], package.loaded["entity_db"]
   if type(U) ~= "table" or type(E) ~= "table" or type(E.get_template) ~= "function" then
@@ -2621,8 +2032,6 @@ function M._host_crystal_roll()
   return roll(chances)
 end
 
--- The level's dragon gold button in store (one per level, KRF level13.lua
--- :256-268), or nil. The last one found is kept while it is still in store.
 function M._dragon_button(store)
   if type(store) ~= "table" or type(store.entities) ~= "table" then return nil end
   local b = M._dragon_btn
@@ -2637,10 +2046,7 @@ function M._dragon_button(store)
   return nil
 end
 
--- Host (TASK-353a): the steal verdict for a dragon gold tap admitted now,
--- 1 or 0. 1 only while the host's window is open, its game has not stolen
--- this flight, and no 1 is outstanding. Writes nothing: the hold starts
--- only once the tap is queued (M._dragon_queued, S353a-1).
+-- Writes nothing: the hold starts only once the tap is queued (M._dragon_queued).
 function M._host_dragon_verdict(store)
   local b = M._dragon_button(store)
   local d = b and b.dragon
@@ -2654,10 +2060,6 @@ function M._host_dragon_verdict(store)
   return 1
 end
 
--- Host (TASK-353a, S353a-1): a tap just put in local_commands. A dragon tap
--- stamped 1 starts the hold on the host's button (_mp_dg_tick) and is
--- logged. A tap refused after tap_admit (the relay budget) never gets here,
--- so it holds nothing.
 function M._dragon_queued(cmd_data, pid)
   if type(cmd_data) ~= "table" or cmd_data.obj ~= M.TAP_DRAGON_GOLD
       or cmd_data.dg ~= 1 then
@@ -2673,9 +2075,6 @@ function M._dragon_queued(cmd_data, pid)
   write("[DRAGON] host verdict dg=1 (steal) for P%s's tap at tick %d", tostring(pid), tick)
 end
 
--- Host: the tap to queue for pid (rebuilt), or nil when its shape is bad, a
--- cap is reached or its boss is not dying here; every refusal is counted and
--- logged through note_drop.
 local function tap_admit(cmd_data, pid)
   local st = M._tap_stats
   local clean, key = tap_rebuild(cmd_data)
@@ -2736,23 +2135,16 @@ local function tap_admit(cmd_data, pid)
   return clean
 end
 
--- The per-boundary tap counts start over (each boundary, level reset).
 local function tap_counts_reset()
   M._tap_per_key = {}
   M._tap_keys = {}
   M._tap_key_n = {}
 end
 
---- target_sync's U.random_table_idx, called from crystal e's own script
---- (TASK-335): the r of the tap whose flag the script just read
---- (command_exec drain_one put it on e), taken once, or nil (the game rolls;
---- counted and logged, since then the sides can differ). count is the
---- length of the script's chances list.
 function M.crystal_take(e, count)
   local r = e._mp_crystal_r
   e._mp_crystal_r = nil
   local tick = M.store and M.store.tick
-  -- The rank names the crystal in the line only (ids differ across machines).
   local ok, key = pcall(command_exec.tap_for_click, e)
   local n = ok and type(key) == "table" and key.n or nil
   if is_whole(r) and r >= 1 and r <= M.CRYSTAL_EFFECTS and is_whole(count) and r <= count then
@@ -2768,9 +2160,7 @@ function M.crystal_take(e, count)
   return nil
 end
 
--- A simon sequence (TASK-337a-2): a plain list of 1..SIMON_MAX_SEQ steps,
--- each whole 1..SIMON_COLOURS and never the one before it (extend_seq
--- rolls again on a repeat, kr3/game_scripts.lua:20690-20694).
+-- The game never repeats a step, so a sequence with a repeat is forged.
 function M._simon_seq_ok(sq)
   if type(sq) ~= "table" then return false end
   local n = #sq
@@ -2789,8 +2179,6 @@ function M._simon_seq_ok(sq)
   return true
 end
 
--- The level's simon_controller in store (one per level, KRO level10_data),
--- or nil. The last one found is kept while it is still in store.
 function M._simon_controller(store)
   if type(store) ~= "table" or type(store.entities) ~= "table" then return nil end
   local c = M._simon_ctrl
@@ -2809,8 +2197,6 @@ function M._simon_text(sq)   -- on M: this chunk is at LuaJIT's 200 locals
   return type(sq) == "table" and table.concat(sq, "-", 1, math.min(#sq, M.SIMON_MAX_SEQ)) or "-"
 end
 
--- Host: a copy of its controller's sequence now, or nil (no controller, or
--- no sequence yet: it makes the first at wave group 1, :20707-20713).
 function M._host_simon_seq()
   local c = M._simon_controller(M.store)
   local seq = c and c.seq
@@ -2820,9 +2206,6 @@ function M._host_simon_seq()
   return copy
 end
 
---- command_exec drain_one, both sides, as it sets the gnome's ui.clicked for
---- a gnome tap (TASK-337a-2): that tap's sequence becomes the controller's,
---- so the next show and grade use the host's. True when written.
 function M.simon_take(e, sq, store)
   local tick = type(store) == "table" and store.tick or nil
   local c = M._simon_controller(store)
@@ -2844,29 +2227,7 @@ function M.simon_take(e, sq, store)
   return true
 end
 
--- Plot gate (TASK-139). Plots are split between the players by holder_id
--- (coop/ownership.lua, the owner 2026-12-14), but only the clicker's menu enforced
--- it. The host drops a tower command for a plot the sender does not own
--- before it is queued or handled, its own and a client's alike. Owner is
--- ownership's table entry for the command's holder_id (no entity scan, no
--- raw entity id); pid is the transport's sender id. Passes:
---   - every type not listed: set_tower_point (aim, TASK-138), tap (J.T. and
---     Vez'nan, TASK-120), types naming no plot;
---   - on a shared plot (ownership.is_shared_plot: the towers and camps a
---     level starts with belong to every player, the owner 2026-12-17,
---     TASK-296) every listed type from any player, but sell_tower only where
---     the game's menu offers it (shared_sell_offered; S141-1: a forged sell
---     would replace the sunray for everyone). The rest keep their own checks
---     past this gate: build_tower the plot's menu (command_exec
---     build_tower_check, S223-1), buy_attack and buy_soldier the gold gate's
---     and handler's checks, set_rally a barracks on the plot;
---   - no holder_id, or a plot with no owner that is not shared (no handler
---     finds a tower for a holder_id that is no key of the table: they match
---     it with ==);
---   - ownership off, not computed for this level yet, or split with no
---     plots: level entry clears only ownership_computed (reset_hooks and
---     M.init), and the old level's table stays until ownership.update
---     recomputes it. These passes are counted (S139-1).
+-- Plot gate: only the clicker's menu enforces plot ownership, so the host drops other players' plot commands.
 -- A refused command is dropped with no notice: an honest menu never sends one.
 local PLOT_CMDS = {
   build_tower = true, sell_tower = true, upgrade_power = true, buy_attack = true,
@@ -2874,19 +2235,10 @@ local PLOT_CMDS = {
 }
 M._plot_stats = new_plot_stats()   -- per level attempt, see log_plot_total
 
--- Per store, the shared plots' towers at one game tick: {tick =, map =
--- holder_id -> first tower in pairs order, as find_tower_by_holder picks it}.
--- One entity scan per tick however many sells come (S112-2). Weak keys: an
--- old level's store goes with its level.
+-- Weak keys: an old level's store goes with its level.
 M._shared_towers = setmetatable({}, { __mode = "k" })
 
--- Whether the game would let a player sell the tower on shared plot h now:
--- its menu (tower_menus_data[type][level], as TowerMenu:show reads it,
--- all-desktop/game_gui.lua:6599-6612) has a tw_sell item and the tower's
--- can_be_sold is not false (the menu hides tw_sell then, game_gui.lua:6630).
--- sys tower_upgrade sells whatever tower.sell is set on with no check
--- (all/systems.lua:635), so the gate is the check. False with no store, no
--- tower or no menu data.
+-- sys tower_upgrade sells with no check, so this gate is the check.
 local function shared_sell_offered(h)
   local store = M.store
   local ents = type(store) == "table" and store.entities
@@ -2946,22 +2298,8 @@ local function plot_admit(cmd_type, cmd_data, pid)
   return false
 end
 
--- Gold gate (TASK-068; the cost half of TASK-030). The game checks gold only
--- in the tower menu's button state (all-desktop/game_gui.lua:6757-6815) and
--- charges later, in the tick after the click (sys tower_upgrade,
--- all/systems.lua:722-735). In co-op a spend runs a net tick or a round trip
--- after the click, so two clicks in that window both pass the menu and the
--- shared pool went negative. The host keeps a spending command at its net
--- tick boundary only if the gold left after the earlier kept ones covers it;
--- the rest are never sent or run on any side. Prices come from the game's
--- own data, never from the packet. Refunds (sell) and income in the same
--- tick are not counted, so the kept costs never exceed the gold at the
--- boundary. buy_soldier (TASK-112) costs its mercenary's unit.price, and the
--- price of a buy a camp took but has not charged yet is taken off the gold
--- first (boundary_index). buy_attack (TASK-170b) costs the attack its
--- handler would take, priced by command_exec.buy_attack_check (attack_cost).
--- Since TASK-119 a buy reaches the gate as the host's confirmed result, not
--- the request (spend_buyer names its buyer).
+-- Gold gate: the game checks gold only in the menu and charges a tick later, so the host gates
+-- spends at the boundary. Prices come from the game's own data, never from the packet.
 local GOLD_REFUSAL_LOG_FIRST = 20   -- refusals logged at info before thinning
 local GOLD_REFUSAL_LOG_EVERY = 100  -- then one info line per this many
 M._gold_refusals = 0
@@ -2971,21 +2309,12 @@ local function price_or_zero(v)
   return v
 end
 
--- A live mercenary camp, as command_exec's mercenary_camp picks one.
 local function is_live_camp(e, camp_names)
   return camp_names[e.template_name] ~= nil and not e.pending_removal
     and type(e.barrack) == "table" and type(e.barrack.soldiers) == "table"
 end
 
--- The price of a buy_attack this tower holds and its script has not charged
--- yet (TASK-170 review round 2), by buy_attack_check's `unspent` rule: an
--- ignore_point tower while user_selection.arg is set (KRO dragon), a point
--- tower while new_pos and arg are (KRF camp: it takes new_pos only at its
--- loop check, after a volley ends, kr2/game_scripts.lua:5180-5188). arg is
--- written only by the game's tw_buy_attack button (game_gui.lua:7035/:7040;
--- game_hooks puts that back in co-op) and by the buy_attack handler after
--- its menu check, so an arg with an attacks.list entry is an offered buy;
--- an aim new_pos without arg (tw_point) costs nothing.
+-- The price of a buy_attack this tower holds that its script has not charged yet.
 local function attack_pending(e)
   local us = e.user_selection
   local list = type(e.attacks) == "table" and e.attacks.list
@@ -2998,13 +2327,8 @@ local function attack_pending(e)
   return price_or_zero(attack.price)
 end
 
--- The per-boundary index, from one entity scan (not one per command;
--- security S71-2, S112-2): map = holder_id -> tower, camps = holder_id ->
--- live mercenary camp, pending = the price of every buy a camp took but has
--- not charged yet. The camp's script charges unit.price only when the
--- soldier leaves the door (all/scripts.lua:2008-2019), often after the next
--- boundary, so that gold is already promised (TASK-112 S112-1); likewise
--- every buy_attack a tower holds (attack_pending).
+-- One entity scan per boundary. A camp charges only when the soldier leaves the door,
+-- so buys taken but not charged yet already hold their gold.
 local function boundary_index(store, index)
   if index.map then return index end
   local map, camps, pending = {}, {}, 0
@@ -3027,33 +2351,17 @@ local function boundary_index(store, index)
   return index
 end
 
--- The tower on a plot, from the per-boundary index.
 local function tower_at(store, holder_id, index)
   local map = boundary_index(store, index).map
   if holder_id == nil then return nil end
   return map[holder_id]
 end
 
--- Challenge modes whose locked_towers the host enforces (TASK-320b): heroic
--- and iron (constants.lua GAME_MODE_HEROIC 2, GAME_MODE_IRON 3). In campaign
--- (1) the list is progression the plot menu already applies, and the autotest
--- plans build through it (WARDEN-192).
+-- Heroic and iron; in campaign the list is progression the plot menu already applies.
 local LOCKED_TOWER_MODES = { [2] = true, [3] = true }
 
--- Whether the level locks tower_type (TASK-320b): store.level.locked_towers
--- holds the build menu's action_args, the mod's tower_type (game_gui.lua:6613;
--- heroic and iron lists from level_mode_overrides, level_utils.lua:85-98).
--- Read live at every boundary, as the menu does: a level script may change it
--- mid-level (level05.lua:21-30 does, but in campaign only, which is not
--- gated). Only the host asks, in build_cost, so a client trailing such a
--- change never refuses a build the host ran. One info line per level, the
--- rest go to note_buy_refusal.
--- W15L-15 (heroic-iron spec 4.2, reader 1): a ported tier 4 (_mp_xgame,
--- appended by xgame_loader add_menus) is named in no level's list, so it
--- takes its family's lock by tower_pages.sibling_locks' rule: offered as a
--- ported choice by the menu of plot e's tower (or of the tower e is about to
--- become, as game_profile.plot_offers reads it), and that tower's own name is
--- locked, or the menu has home choices (not _mp_pad) and all are locked.
+-- Read live, as the menu does: a level script may change the list mid-level.
+-- A ported tower is in no level's list, so it takes its family's lock.
 local function tower_locked(store, tower_type, e)
   if type(store) ~= "table" or not LOCKED_TOWER_MODES[store.level_mode] then return false end
   local level = store.level
@@ -3098,18 +2406,7 @@ local function tower_locked(store, tower_type, e)
   return hit
 end
 
--- What the build_tower handler charges for tower_type on the plot at
--- holder_id, in all: command_exec.build_tower_price (TASK-226), which prices
--- every step of a chain and a step on a construction site at its tier, not
--- the 0 sys tower_upgrade takes there (all/systems.lua:722-733, security
--- S223-5). A build the handler refuses (command_exec.build_tower_check: not a
--- menu tower of this game, no plot, or not offered by the plot's own menu,
--- security S223-1), or one with no price, is dropped here, before queueing,
--- with the reason, as attack_cost does for buy_attack. Both are shown only
--- the plot from the boundary index (the same first match the check's own scan
--- would find), so the gate keeps one entity scan per boundary however many
--- builds come (S112-2). Each build is priced on the plot as it stands at the
--- boundary; the check refuses a second step of a chain in the same batch.
+-- A construction site is priced at its tier, not the 0 sys tower_upgrade charges there.
 local function build_cost(store, data, index)
   local e = tower_at(store, data.holder_id, index)
   if tower_locked(store, data.tower_type, e) then return 0, nil, "locked" end
@@ -3127,9 +2424,6 @@ local function build_cost(store, data, index)
   return price_or_zero(price)
 end
 
--- Price of the next level of a tower power, as the upgrade_power handler
--- charges it (command_exec.lua, game_gui.lua:6775-6777): price_base for
--- level 1, price_inc after. bought counts levels kept earlier this boundary.
 local function power_cost(store, data, bought, index)
   local e = tower_at(store, data.holder_id, index)
   local name = data.power_name
@@ -3141,18 +2435,7 @@ local function power_cost(store, data, bought, index)
   return price_or_zero(level == 0 and power.price_base or power.price_inc), key
 end
 
--- A mercenary buy (TASK-112): the price of the one soldier the camp on the
--- plot sells, from the game's template through command_exec's allowlist,
--- never from the packet (elf 100, sasquatch 400: game_templates.lua:2132,
--- :2173). command_exec's own check also refuses what its handler would (no
--- camp, wrong soldier, a buy pending, the camp at max_soldiers), so the host
--- drops it before any side runs it. One buy per camp per boundary: a second
--- would find the camp busy when it runs and must not hold gold. Returns
--- cost, key, and a refusal reason when refused.
--- The check gets the index's camp on the plot, so it does not scan the
--- entities per buy (S112-2). No camp there is passed as false, not nil (nil
--- would make it scan); a non-table camp is "no camp" (command_exec.lua
--- is_live_camp).
+-- No camp is passed as false, not nil: nil would make the check scan the entities.
 local function buy_cost(store, data, bought, index)
   local camp = boundary_index(store, index).camps[data.holder_id] or false
   local buy, why = command_exec.mercenary_buy_check(store, data.holder_id, data.soldier_type,
@@ -3163,15 +2446,6 @@ local function buy_cost(store, data, bought, index)
   return price_or_zero(buy.price), key
 end
 
--- A buy_attack (TASK-170b, security S170-1): command_exec.buy_attack_check
--- is the handler's whole check on this side's live tower, so the gate keeps
--- only buys the handler takes, at the price it takes: attacks.list[arg]
--- .price, never a packet field. Not taken (any kind), a buy the tower holds
--- and its script has not charged yet (`unspent`: the camp's new_pos, the
--- dragon's arg), and a second buy on one plot in one boundary are refused.
--- The tower's script charges the price when it takes the buy (KRF
--- kr2/game_scripts.lua:5188, KRO kr3/game_scripts.lua:21573-21594); the
--- gate never deducts it. Returns cost, key, and a refusal reason.
 local function attack_cost(store, data, bought)
   local check = command_exec.buy_attack_check
   if type(check) ~= "function" then return 0, nil, "no check" end
@@ -3199,7 +2473,6 @@ end
 local SPEND_CMDS = { build_tower = true, upgrade_power = true, buy_soldier = true,
   buy_attack = true }
 
--- Whether any cmd is priced (only then does the gate scan the entities).
 local function has_spend(cmds)
   for _, cmd in ipairs(cmds) do
     if type(cmd) == "table" and SPEND_CMDS[cmd.cmd_type] then return true end
@@ -3207,11 +2480,7 @@ local function has_spend(cmds)
   return false
 end
 
--- The player a spend is for. A buy_soldier reaches the gate as the host's
--- confirmed result (TASK-119, COMPLEX), so its pid is the host's; the buyer
--- is the from_pid the host's request branch wrote (command_exec: the
--- transport pid). That must be whole and this machine's or a connected
--- player's pid; otherwise nil (nobody is told). Every other spend: its pid.
+-- A confirmed buy_soldier carries the host's pid; its buyer is the from_pid the host wrote.
 local function spend_buyer(cmd)
   local data = cmd.cmd_data
   if cmd.cmd_type ~= "buy_soldier" or type(data) ~= "table" or data._confirmed ~= true then
@@ -3233,9 +2502,6 @@ local function note_gold_refusal(cmd, cost, gold_left, what)
     what or "shared gold", tostring(gold_left), tostring(M.store and M.store.tick), n)
 end
 
--- A buy_soldier, buy_attack or build_tower refused for a reason other than gold (`why`
--- is one of command_exec.mercenary_buy_check's or buy_attack_check's
--- literals, or the gate's own).
 local function note_buy_refusal(cmd, why)
   M._gold_refusals = M._gold_refusals + 1
   local n = M._gold_refusals
@@ -3247,12 +2513,6 @@ local function note_buy_refusal(cmd, why)
     tostring(M.store and M.store.tick), n)
 end
 
--- Refusal notices (TASK-088). The buyer of a refused spend is told, on
--- the machine they play: the host player locally, a client by one
--- spend_refused game_cmd from the host (HOST_ONLY_CMDS) to that client only.
--- Both paths go through spend_notice_info and deliver_spend_notice, which
--- call the listener set by set_spend_refused_listener (mod/ui/gold_notice,
--- TASK-089) at most NOTICE_PER_WINDOW times per NOTICE_WINDOW_S.
 local SPEND_REFUSED = "spend_refused"
 local NOTICE_CMDS = { build_tower = true, upgrade_power = true, buy_soldier = true,
   buy_attack = true }
@@ -3268,10 +2528,7 @@ M._notices_dropped = 0       -- notices over the rate (session)
 M._notice_listener_failed = false
 M._gold_price_errors = 0
 
--- Registers fn(info) for refusals of this player's spends; nil removes it.
--- info = {cmd = "build_tower" | "upgrade_power" | "buy_soldier" | "buy_attack", cost = n,
--- gold = n,
--- holder_id = plot id (when known), power_name = (upgrade_power)}.
+-- info = {cmd, cost, gold, holder_id?, power_name?}; nil fn removes the listener.
 function M.set_spend_refused_listener(fn)
   if fn ~= nil and type(fn) ~= "function" then return false end
   M._spend_refused_listener = fn
@@ -3286,7 +2543,6 @@ local function is_short_name(v)
   return type(v) == "string" and #v <= NOTICE_NAME_MAX and v:find("^[%w_]+$") ~= nil
 end
 
--- A fresh info table from notice fields (host or packet), or nil, reason.
 local function spend_notice_info(d)
   if type(d) ~= "table" then return nil, "not an object" end
   if type(d.cmd) ~= "string" or not NOTICE_CMDS[d.cmd] then return nil, "cmd" end
@@ -3303,7 +2559,6 @@ local function spend_notice_info(d)
   return info
 end
 
--- One notice on this machine: rate check, [GOLD_NOTICE] line, listener.
 local function deliver_spend_notice(info)
   local now = wall_now()
   local times = M._notice_times
@@ -3332,7 +2587,6 @@ local function deliver_spend_notice(info)
   return true
 end
 
--- Host: tell the buyer of a refused cmd, once per player per boundary.
 local function tell_buyer(cmd, cost, gold_left, told)
   local pid = spend_buyer(cmd)
   if not is_whole(pid) or told[pid] then return end
@@ -3351,7 +2605,6 @@ local function tell_buyer(cmd, cost, gold_left, told)
   end
 end
 
--- Client: a spend_refused from the host (sender checked in handle_game_cmd).
 local function on_spend_refused(cmd_data, from_pid)
   local info, why = spend_notice_info(cmd_data)
   if not info then
@@ -3361,25 +2614,14 @@ local function on_spend_refused(cmd_data, from_pid)
   deliver_spend_notice(info)
 end
 
--- Host only: cmds without the spends the shared gold cannot pay, in order.
--- A spend whose price fails to compute is dropped (N-320b-1); any other
--- command counts as 0 and runs as before.
+-- A spend whose price fails to compute is dropped (fail closed).
 local function host_filter_unpaid_cmds(cmds, store)
   if not M.is_host or type(cmds) ~= "table" or #cmds == 0 then return cmds end
   local gold_left = store and store.player_gold
   if type(gold_left) ~= "number" or gold_left ~= gold_left then return cmds end
   local kept, bought, index, told, spent_by = {}, {}, {}, {}, {}
-  -- G-2 (S-W15-3): the wallets read the pool less the buys a camp or tower
-  -- holds (booked in player_spent already), as after the charge. Set below.
   local wstore, scan_failed = store, false
-  -- TASK-713: the gold the buyer's own wallet has left for this cmd, after
-  -- the spends of theirs kept earlier this boundary (spent_by), or nil when
-  -- the pool alone decides: gold off, fewer than 2 players, or a buyer with
-  -- no wallet. Here, before the send, so every side runs the same list. (A
-  -- local of this function: the file's main chunk is at its 200 locals.)
-  -- S712A-1: an attempt that began with 2+ seats refuses a buyer with no
-  -- wallet (0 left, never nil: nil would hand them the pool), also once a
-  -- leave took the seats under 2.
+  -- A buyer with no wallet in a multi-seat attempt gets 0, never nil: nil would hand them the pool.
   local function wallet_left(cmd, cost)
     if gold.enabled ~= true or type(gold.players) ~= "table" then return nil end
     local multi = type(gold.had_multi_seats) == "function" and gold.had_multi_seats() == true
@@ -3393,11 +2635,7 @@ local function host_filter_unpaid_cmds(cmds, store)
     if gold.can_afford(pid, cost + spent, wstore) then return nil, pid end
     return (tonumber(gold.get_wallet(pid, wstore)) or 0) - spent, pid
   end
-  -- S-W15-1: a confirmed give_gold moves gold at this boundary, so it is a
-  -- spend of its giver here, in list order with the others: clamped to the
-  -- wallet less spent_by (a clamped one rebuilt fresh), or nil under 1. The
-  -- receiver is not credited until the gift runs. Gold off, one player or
-  -- a giver with no wallet: kept as is (donate refuses those everywhere).
+  -- A confirmed gift is a spend of its giver here, in list order with the others.
   local function gift_kept(cmd)
     local d = cmd.cmd_data
     if gold.enabled ~= true or type(gold.players) ~= "table" or #gold.players < 2
@@ -3405,7 +2643,6 @@ local function host_filter_unpaid_cmds(cmds, store)
       return cmd
     end
     local from = d.from_pid
-    -- G-2: no held-buy total, no gift (the caller's pcall logs and drops it).
     if scan_failed then error("pending buy scan failed") end
     local left = math.floor((tonumber(gold.get_wallet(from, wstore)) or 0)
       - (spent_by[from] or 0))
@@ -3435,8 +2672,6 @@ local function host_filter_unpaid_cmds(cmds, store)
     return { cmd_type = cmd.cmd_type, pid = cmd.pid,
       cmd_data = { from_pid = from, to_pid = d.to_pid, amount = keep, _confirmed = true } }
   end
-  -- Buys the camps took but have not charged yet hold their gold (S112-1).
-  -- A confirmed gift reads a wallet too, so it needs the scan (G-2).
   local need_scan = has_spend(cmds)
   for _, c in ipairs(need_scan and {} or cmds) do
     if type(c) == "table" and c.cmd_type == "give_gold" and type(c.cmd_data) == "table"
@@ -3465,7 +2700,6 @@ local function host_filter_unpaid_cmds(cmds, store)
       if g_ok and g_cmd then
         kept[#kept + 1] = g_cmd
       elseif not g_ok then
-        -- The gift check threw: fail closed, the gift is not kept.
         M._gold_price_errors = M._gold_price_errors + 1
         if M._gold_price_errors <= DROP_LOG_FIRST then
           log.error("[GOLD_GATE] gift check failed: %s", short(g_cmd, 160))
@@ -3481,15 +2715,13 @@ local function host_filter_unpaid_cmds(cmds, store)
         log.error("[GOLD_GATE] price check failed: %s", short(cost, 160))
       end
       cost, key, why = 0, nil, nil
-      -- A spend whose check threw is never kept (S170-1 for buy_attack,
-      -- N-320b-1 for the rest): the gate fails closed.
+      -- A spend whose check threw is never kept: the gate fails closed.
       if type(cmd) == "table" and SPEND_CMDS[cmd.cmd_type] then why = "check failed" end
     end
     local w_ok, w_left, w_pid = true, nil, nil
     if not why and cost > 0 and cost <= gold_left then
       w_ok, w_left, w_pid = pcall(wallet_left, cmd, cost)
       if not w_ok then
-        -- The wallet check threw: fail closed, as for a price check.
         M._gold_price_errors = M._gold_price_errors + 1
         if M._gold_price_errors <= DROP_LOG_FIRST then
           log.error("[GOLD_GATE] wallet check failed: %s", short(w_left, 160))
@@ -3530,7 +2762,6 @@ local function send_pause_packet(cmd_type, cmd_data, pid)
   return ok and sent ~= false
 end
 
--- HOST: authorize a pause-control request, broadcast it, apply it locally.
 function M.host_issue_pause_control(cmd_type, cmd_data, from_pid)
   local ctype, data = pause_sync.host_authorize(cmd_type, cmd_data, from_pid, M.store)
   if not ctype then
@@ -3545,7 +2776,6 @@ function M.host_issue_pause_control(cmd_type, cmd_data, from_pid)
   return true
 end
 
--- Local pause-control input (ESC, resume, F12). Host decides; clients ask.
 function M.send_pause_control(cmd_type, cmd_data)
   if M.is_host then
     return M.host_issue_pause_control(cmd_type, cmd_data or {}, M.local_player_id)
@@ -3555,22 +2785,10 @@ function M.send_pause_control(cmd_type, cmd_data)
   return sent
 end
 
---------------------------------------------------------------------------------
--- Team votes and the synced restart (TASK-327a, docs/design/synced-restart.md
--- V6-V10). vote_start, vote_cast and vote_cancel go to the host as immediate
--- packets, like pause (a quit or restart vote starts while paused, when no
--- boundary runs); the host judges them (mod/net/vote.lua) and broadcasts
--- vote_state. call_wave and quit_level are issued only by the host after a
--- pass. restart_level {epoch, level_idx, level_mode, level_difficulty, round,
--- by} restarts every side through game_hooks.run_restart (TASK-327c).
---------------------------------------------------------------------------------
-
 local RESTART_LEVEL = "restart_level"
 local VOTE_STATE = "vote_state"
 M.MAX_RESTART_EPOCH = 1000000   -- restarts in one level entry; far past any real count
 
--- An immediate game_cmd from us, epoch-stamped on the host. One per vote
--- event, so the line is at debug.
 local function send_immediate(cmd_type, body)
   if not transport then return false end
   local ok, sent = pcall(transport.send, protocol.encode(stamp_epoch({
@@ -3588,8 +2806,7 @@ local function send_immediate(cmd_type, body)
   return sent ~= false
 end
 
--- The card's sender (mod/ui/vote_card.lua looks it up): kind is vote_start,
--- vote_cast or vote_cancel. The host judges its own requests here.
+-- Votes are immediate: a quit or restart vote can start while paused, when no boundary runs.
 function M.send_vote(kind, body)
   if not vote.REQUESTS[kind] then
     log.error("send_vote: not a vote request (%s)",
@@ -3604,8 +2821,6 @@ function M.send_vote(kind, body)
   return send_immediate(kind, body)
 end
 
--- Both sides (V6 3, V7): the card closed, the V8 resets and the game's own
--- restart, all in game_hooks.run_restart.
 local function run_restart(by)
   M._epoch_drops = 0
   local ok, ran = pcall(game_hooks.run_restart, { epoch = M._restart_epoch, by = by })
@@ -3614,8 +2829,7 @@ local function run_restart(by)
   end
 end
 
--- HOST (V6): a passed restart vote. The packet goes out before our own
--- restart, so everything we send after it carries the new epoch.
+-- The packet goes out before our own restart, so everything sent after it carries the new epoch.
 local function host_restart(by)
   local store = M.store
   if type(store) ~= "table" then
@@ -3633,19 +2847,12 @@ local function host_restart(by)
   })
   log.info("RESTART go epoch %d level %s by P%d", M._restart_epoch, short(store.level_idx), by)
   run_restart(by)
-  -- S327a-1, N-327a-4: no restart vote for RESTART_GAP_SECONDS nor before our
-  -- tick moves, the joiner's own rule (on_restart_level).
   local after = M.store
   vote.note_restart(type(after) == "table" and after.tick or nil)
 end
 
--- S327a-1: the joiner applies a restart at most once a RESTART_MIN_GAP_S of
--- wall time, and only once its own tick has moved since the last one (the
--- host waits vote.RESTART_GAP_SECONDS, so an honest one never meets this).
 M.RESTART_MIN_GAP_S = 1
 M._restart_applied = nil    -- {at = wall time, tick = store.tick after it}, this level entry
--- S327a-2: restart_level drops this level entry, by reason. The first of a
--- level at info, the rest at debug; M.init logs the totals once.
 M._restart_drops = {}
 M._restart_drops_n = 0
 
@@ -3658,8 +2865,6 @@ local function note_restart_drop(why, epoch)
     M._restart_drops_n)
 end
 
--- At level entry (M.init): one info line with the last level's drop totals,
--- if any went to debug.
 function M.log_restart_drops()
   if M._restart_drops_n > 1 then
     local parts = {}
@@ -3673,10 +2878,6 @@ function M.log_restart_drops()
   M._restart_applied = nil
 end
 
--- JOINER (V7): the host's restart_level (HOST_ONLY_CMDS: from the host only).
--- Ignored on the map, in another level (index, mode, difficulty and the
--- round id both sides took at level entry), for an epoch not past ours, or
--- too soon after the last one (S327a-1).
 local function on_restart_level(d)
   local store = M.store
   local main_hook_ref = package.loaded["mod.main_hook"]
@@ -3711,15 +2912,11 @@ local function on_restart_level(d)
     tick = type(after) == "table" and after.tick or nil}
 end
 
--- HOST: a passed vote's action (V1). call_wave rides tick_cmds from the host
--- as before; quit_level keeps its immediate send, then the host leaves the
--- way a received quit_level does (command_exec: pause reset, hook reset,
--- go_to_map with _mp_quit_executing set).
 local function run_vote_action(action, args, by)
   if action == "call_wave" then
     M.send_game_command("call_wave", { group = args.group })
   elseif action == "quit" then
-    M.note_quit_gems()   -- W23B-03: before the level is left
+    M.note_quit_gems()   -- before the level is left
     local sent = send_immediate("quit_level", {})
     log.info("QUIT vote by P%d passed: quit_level sent=%s", by, tostring(sent))
     rawset(_G, "_mp_reset_hooks_pending", true)   -- as the go_to_map hook does
@@ -3736,24 +2933,12 @@ M._vote_hooks = {
   level_running = host_level_running,
 }
 
---------------------------------------------------------------------------------
--- A rejoin (TASK-442, security TASK-441h-sec-r1 part B). The transport calls
--- on_peer_rejoined on the host when a seated Steam id comes back as a new
--- process, after the version check and the welcome, at most once a pid per
--- transport.REJOIN_CALLBACK_GAP_S. The host sends that pid alone its
--- session_state again and, while a level runs, host_in_level {level_idx,
--- level_mode}; both are built from the host's own state. The rejoiner keeps
--- the notice for the map's waiting text and never starts a level from it:
--- it enters on the host's next start_battle, like any start.
---------------------------------------------------------------------------------
-
 M.HOST_IN_LEVEL = "host_in_level"
 M.HOST_IN_LEVEL_MAX_MODE = 4      -- GAME_MODE_ENDLESS (command_exec MAX_GAME_MODE)
 M.HOST_IN_LEVEL_INFO_MAX = 3      -- joiner: told lines at info a session, then debug
 M._host_in_level_info = 0         -- joiner: told lines at info this session
 M.host_level_notice = nil         -- joiner: {level_idx, level_mode} while on the map
 
--- HOST: a game_cmd to one pid only, epoch-stamped like every host packet.
 function M._send_to_pid(pid, cmd_type, body)
   if not (transport and transport.send_to) then return false end
   local ok, sent = pcall(transport.send_to, pid, protocol.encode(stamp_epoch({
@@ -3767,39 +2952,28 @@ function M._send_to_pid(pid, cmd_type, body)
   return sent ~= false
 end
 
--- HOST (transport.on_peer_rejoined): pid is the transport's steam_to_pid
--- value; loud when the transport's REJOIN line was at info (S441h-1 cap).
+-- A seated peer back as a new process: resend it our state; it never starts a level from this.
 function M._on_peer_rejoined(pid, loud)
   if not (M.is_host and M.lobby_ready) then return end
   if not is_whole_in(pid, 2, M.MAX_PLAYERS) then return end   -- the host is pid 1
-  -- (d) out of votes until a level_loaded of a later round than the one
-  -- armed now is accepted from it (_rejoin_level_loaded)
   local mh = package.loaded["mod.main_hook"]
   local ready = type(mh) == "table" and mh._sync_start_ready_pids
   M._rejoin_away[pid] = type(ready) == "table" and ready or false
   local ok, err = pcall(vote.peer_left)
   if not ok then log.error("VOTE peer_left failed: %s", short(err, 160)) end
-  pcall(M._rebal_peer_back, pid)   -- S712A-1: a split seat back mid-level, wallet 0
-  -- r2 (review item 1): our hero_select again, to that pid only (S442
-  -- checklist 4). The new process has no host hero, and _hero_sent_to[pid]
-  -- (set at its first join) only gates on_peer_connected, which a rejoin
-  -- never runs. Sent before session_state, in the first join's order.
+  pcall(M._rebal_peer_back, pid)   -- a split seat back mid-level, wallet 0
+  -- A rejoin never runs on_peer_connected, so resend our hero_select here.
   local my_hero = hero.get_player_hero(M.local_player_id)
   local hero_sent = type(my_hero) == "string" and my_hero ~= ""
     and M._send_to_pid(pid, "hero_select", M._hero_select_body(my_hero))
-  -- (b) the session's upgrades, as send_session_state builds them (every
-  -- tree read this session, TASK-613; none read yet: not sent)
   local up_body = M._upgrades_body()
-  -- TASK-705: with the host's lobby pick
   local ss = { upgrades = up_body, host_pid = M.local_player_id }
   local has_pick = M._add_pick_fields(ss)
   if up_body or has_pick then
     M._send_to_pid(pid, "session_state", ss)
   end
-  -- W34B: the seats (the new process has none)
   local seats = require("mod.net.roster_sync").build(M.connected_players)
   if seats and seats.n >= 2 then M._send_to_pid(pid, "roster", seats) end
-  -- (a) only while a level runs here, from our own store
   local store = M.store
   local level = "-"
   if type(mh) == "table" and mh.in_game == true and type(store) == "table"
@@ -3815,8 +2989,6 @@ function M._on_peer_rejoined(pid, loud)
     hero_sent and "sent" or "none")
 end
 
--- JOINER: the host's host_in_level (HOST_ONLY_CMDS: from the host only).
--- Kept only while we sit on the map in a session; never starts a level.
 function M._on_host_in_level(d)
   local mh = package.loaded["mod.main_hook"]
   local why
@@ -3840,9 +3012,6 @@ function M._on_host_in_level(d)
     d.level_mode)
 end
 
--- HOST (d): a level_loaded from a rejoined pid. command_exec checks it as
--- always; the pid counts in votes again once that marks it ready in a ready
--- table armed after its rejoin (main_hook makes a new one each round).
 function M._rejoin_level_loaded(cmd_data, from_pid)
   local away = M._rejoin_away[from_pid]
   command_exec.execute("level_loaded", cmd_data, from_pid)
@@ -3854,12 +3023,7 @@ function M._rejoin_level_loaded(cmd_data, from_pid)
   end
 end
 
--- N-326-1 (TASK-342), every side at a restart: commands queued in the old
--- run must not run in the new one. local_commands (with the tick_cmds carry),
--- the parked host tick_cmds and the held late commands all go; their net
--- ticks keep counting across the restart, so a parked one would run at its
--- tick in the new run. tick_cmds the host sent before the restart and that
--- arrive later carry the old epoch and are dropped on arrival (old_epoch).
+-- Commands queued in the old run must not run in the new one.
 function M._restart_clear_queue()
   local parked = 0   -- not run yet: at or ahead of our net tick
   for net_tick, ticks in pairs(M.pending_ticks) do
@@ -3874,13 +3038,11 @@ function M._restart_clear_queue()
   M.local_commands = {}
   M.pending_ticks = {}
   M._held_late_reset()
-  M._late_carry_reset()   -- TASK-369
+  M._late_carry_reset()
   local write = (n_local + parked + n_held > 0) and log.info or log.debug
   write("RESTART cleared old-run commands: local=%d parked=%d held=%d (epoch %d)",
     n_local, parked, n_held, M._restart_epoch)
-  -- TASK-470: net ticks start over at 0 with the level's ticks, as at level
-  -- entry (M.reset), so the host's net tick N and ours are the same run tick.
-  -- Level totals (catch-up, taps, desyncs) and the connection stay.
+  -- Net ticks restart at 0 with the level's ticks, so host and client net tick N stay aligned.
   local old_nt = M.current_net_tick
   catchup_reset("restart")
   M.current_net_tick = 0
@@ -3890,12 +3052,8 @@ function M._restart_clear_queue()
   log.info("RESTART net tick %s -> 0 (epoch %d)", tostring(old_nt), M._restart_epoch)
 end
 
---------------------------------------------------------------------------------
--- TASK-712 Wave 16B wiring (all on M: the main chunk is at 200 locals).
---------------------------------------------------------------------------------
+-- Kept on M: the main chunk is at LuaJIT's 200-local cap.
 
--- S27R-1, host: command_exec's set_rally terrain admission. Absent (a stub):
--- passes, the execute checks still run; a throw refuses.
 function M._set_rally_admit(cmd_data, pid)
   local admit = type(command_exec) == "table" and rawget(command_exec, "set_rally_admit")
   if type(admit) ~= "function" then return true end
@@ -3903,9 +3061,7 @@ function M._set_rally_admit(cmd_data, pid)
   return ok and pass == true
 end
 
--- R6, host: the rebalance descriptor onto a start_battle it queues. False
--- (the start is refused) when the stamp is missing, throws or returns no
--- descriptor: no level starts without one.
+-- Fails closed: no level starts without a rebalance descriptor.
 function M._rebal_stamp_start(cmd_data)
   local ok, res = pcall(function()
     return require("mod.coop.rebal_wire").stamp_start(cmd_data)
@@ -3916,8 +3072,6 @@ function M._rebal_stamp_start(cmd_data)
   return false
 end
 
--- Host: pids that left this level (split queued, not back yet). Keyed by
--- the store, so a new level starts empty; a restart clears it too.
 M._rebal_left = { store = nil, pids = {} }
 
 function M._rebal_left_pids()
@@ -3926,9 +3080,6 @@ function M._rebal_left_pids()
   return t.pids
 end
 
--- S16F-7: [GOLD_LEAVER] lines (info, or error when is_error) up to
--- REBAL_LEAVER_INFO_MAX a level, then debug: a leave / rejoin cycle can
--- repeat all level and the silence path comes back every 20 s.
 M.REBAL_LEAVER_INFO_MAX = 16
 
 function M._rebal_leaver_log(is_error, fmt, ...)
@@ -3940,24 +3091,17 @@ function M._rebal_leaver_log(is_error, fmt, ...)
   return log.info(fmt, ...)
 end
 
--- Host only: a level is up (main_hook.in_game), not just "no main_hook".
 function M._rebal_in_level()
   local mh = package.loaded["mod.main_hook"]
   return type(mh) == "table" and mh.in_game == true and type(M.store) == "table"
 end
 
--- Host only: queue a host-stamped tick command of ours (runs on every side
--- at the boundary; HOST_ONLY_CMDS drops any peer's copy before the queue).
 function M._rebal_queue(cmd_type, body)
   table.insert(M.local_commands, { cmd_type = cmd_type, cmd_data = body,
     pid = M.local_player_id })
 end
 
--- G-1 (owner 02:15) / S712A-10, host: a joiner left mid-level (transport
--- disconnect or the peer watch's silence). Its wallet is split once per
--- leave: a later _rebal_peer_back clears the mark, so the next leave in the
--- same level splits again (S16F-7). R19: only once gold.rejoin and
--- had_multi_seats exist (S712A-1).
+-- A leaver's wallet is split once per leave; _rebal_peer_back clears the mark.
 function M._rebal_peer_left(pid)
   if not (M.is_host and M.enabled) or not is_whole_in(pid, HOST_PID + 1, M.MAX_PLAYERS) then
     return false
@@ -3977,8 +3121,6 @@ function M._rebal_peer_left(pid)
   return true
 end
 
--- S712A-1, host: a pid whose split was queued this level is back (rejoin
--- or heard again): its seat returns with a wallet of 0.
 function M._rebal_peer_back(pid)
   if not (M.is_host and M.enabled) or not M._rebal_in_level() then return false end
   local pids = M._rebal_left_pids()
@@ -3990,7 +3132,6 @@ function M._rebal_peer_back(pid)
   return true
 end
 
--- V8 resets on every side, run by game_hooks.run_restart before game:restart.
 function M.register_restart_resets()
   if type(game_hooks.add_restart_reset) ~= "function" then
     log.error("RESTART resets not registered: no game_hooks.add_restart_reset")
@@ -3999,18 +3140,12 @@ function M.register_restart_resets()
   game_hooks.add_restart_reset("net_pause", function(store) pause_sync.restart_reset(store) end)
   game_hooks.add_restart_reset("net_queue", function() M._restart_clear_queue() end)
   game_hooks.add_restart_reset("net_vote", function() vote.reset("restart") end)
-  -- TASK-712: a restart re-inits the same game item (no on_enter/on_leave);
-  -- the new attempt seats every connected pid again.
   game_hooks.add_restart_reset("rebal", function(store)
     M._rebal_left = { store = nil, pids = {} }
     local rw = require("mod.coop.rebal_wire")
     rw.level_end()
     rw.level_start(store, "restart")
   end)
-  -- TASK-716 (SH-F2, SH-R4): a restart starts a new item epoch (shop_item
-  -- stamps uses with store.restart_count, which game:restart raises,
-  -- all/game.lua:187; a use confirmed in the old attempt is dropped) and
-  -- never refills the ledger. Any extra per-attempt state: its restart_reset.
   game_hooks.add_restart_reset("shop_item", function(store)
     local si = require("mod.net.shop_item")
     if type(rawget(si, "restart_reset")) == "function" then si.restart_reset(store) end
@@ -4018,13 +3153,10 @@ function M.register_restart_resets()
   return true
 end
 
--- TASK-716: shop item wiring. On M: this chunk is at LuaJIT's 200 locals.
--- mod/net/shop_item.lua owns the checks, ledger and epoch; lockstep only
--- routes. A missing module or a throw refuses (fail closed).
+-- shop_item owns the checks; lockstep only routes. A missing module or a throw refuses.
 M.SHOP_BAG_DECL = "shop_bag_decl"
 M._shop_bag_pending = false   -- our bag still to declare this level entry (M.init)
 
--- Host: the rebuilt use_shop_item body (SH-R1), or nil.
 function M._shop_clean(cmd_data, pid)
   local ok, res = pcall(function()
     return require("mod.net.shop_item").clean(cmd_data, pid, M, wall_now())
@@ -4034,7 +3166,6 @@ function M._shop_clean(cmd_data, pid)
   return nil
 end
 
--- Host: a bag declaration (a joiner's, or our own) into the ledger (SH-R5).
 function M._shop_bag_take(cmd_data, pid)
   local ok, res = pcall(function()
     return require("mod.net.shop_item").handle_bag_decl(cmd_data, pid, M.store)
@@ -4046,11 +3177,7 @@ function M._shop_bag_take(cmd_data, pid)
   return res == true
 end
 
--- Every side, from M.update: our own bag to the host once per level entry.
--- Armed by M.init only, so a restart never sends it again (SH-R4). Waits
--- for the sync start and a real pid (0 until the handshake). Cleared before
--- the send: a throw is not retried every frame. No body (shop off here,
--- Classic, no bag) sends nothing.
+-- Armed by M.init only, so a restart never resends it; cleared before the send so a throw isn't retried.
 function M._shop_bag_update(store)
   if not (M._shop_bag_pending and M.enabled and M.lobby_ready) then return false end
   if type(store) ~= "table" or store ~= M.store then return false end
@@ -4082,9 +3209,6 @@ function M._shop_bag_update(store)
   return true
 end
 
--- Held late commands (TASK-355, N349-1). On M: this chunk is at LuaJIT's
--- 200 locals. The cap is 4 host tick_cmds (MAX_TICK_CMDS = 128 each); an
--- honest pause holds a few.
 M.MAX_HELD_LATE_CMDS = 512
 
 function M._held_late_reset()
@@ -4095,7 +3219,6 @@ function M._held_late_count()
   return M._held_late_last - M._held_late_first + 1
 end
 
--- Appends one held command; at the cap the oldest goes first (O(1)), counted.
 function M._held_late_push(entry)
   local held = M._held_late_cmds
   if M._held_late_count() >= M.MAX_HELD_LATE_CMDS then
@@ -4107,9 +3230,7 @@ function M._held_late_push(entry)
   held[M._held_late_last] = entry
 end
 
--- Client: a late host tick at or below the last host tick whose commands
--- ran here is a replay (an honest host sends each net tick once, in order);
--- true when dropped. Otherwise it becomes the mark. One thinned debug line.
+-- An honest host sends each net tick once, in order, so a late tick at or below the mark is a replay.
 function M._late_replay(net_tick, from_pid)
   if net_tick > M._host_ticks_ran then
     M._host_ticks_ran = net_tick
@@ -4124,12 +3245,7 @@ function M._late_replay(net_tick, from_pid)
   return true
 end
 
--- One per-frame budget for late host commands (TASK-369, S355-2), shared by
--- the unpaused late path and the resume flush. A command runs at once while
--- the frame has budget and nothing waits; otherwise it joins the carry queue
--- ([first, last], FIFO), which drains in order from the next frames, never
--- while MP-paused. The carry cap drops the oldest (O(1), counted in
--- _held_late_over); an honest late burst is one tick, 128 at most.
+-- Late host commands share one per-frame budget; the rest carry over in order, never while MP-paused.
 M.LATE_CMDS_PER_FRAME = 256
 M.MAX_LATE_CARRY_CMDS = 4096
 M._late_used = 0
@@ -4144,7 +3260,6 @@ function M._late_carry_count()
   return M._late_carry_last - M._late_carry_first + 1
 end
 
--- Called once a frame (M.update, after its gate): the budget starts over.
 function M._late_frame_begin()
   M._late_used = 0
 end
@@ -4156,7 +3271,6 @@ function M._late_exec(h)
   end)
 end
 
--- Drains the carry queue while the frame has budget and play runs.
 function M._late_drain()
   while M._late_carry_count() > 0 and M._late_used < M.LATE_CMDS_PER_FRAME
       and not pause_sync.is_mp_paused() do
@@ -4168,7 +3282,6 @@ function M._late_drain()
   end
 end
 
--- Runs one late command now, or queues it behind the ones waiting.
 function M._late_run(h)
   M._late_drain()
   if M._late_carry_count() <= 0 and M._late_used < M.LATE_CMDS_PER_FRAME
@@ -4180,8 +3293,6 @@ function M._late_run(h)
     M._late_carry[M._late_carry_first] = nil
     M._late_carry_first = M._late_carry_first + 1
     M._held_late_over = M._held_late_over + 1
-    -- One info line for the level's first drop, then thinned debug; the
-    -- level clear prints the count and starts it over (WARDEN-252).
     M._late_carry_drops = M._late_carry_drops + 1
     local n = M._late_carry_drops
     if n == 1 then
@@ -4194,8 +3305,6 @@ function M._late_run(h)
   M._late_carry[M._late_carry_last] = h
 end
 
--- Run late tick commands that were held during an MP pause, within the
--- frame budget (the rest carries over), then whatever still carries over.
 function M.flush_held_late_cmds()
   if pause_sync.is_mp_paused() then return end
   if M._held_late_count() > 0 then
@@ -4209,9 +3318,6 @@ function M.flush_held_late_cmds()
   M._late_drain()
 end
 
--- TASK-440 (S-OK-1): command_exec's drop count, summed over its literal
--- what:field keys (every refusal in execute and _exec_hero_select adds one).
--- nil when the table is missing or a count is not a number.
 function M._exec_drop_total()
   local counts = rawget(command_exec, "_bad_counts")
   if type(counts) ~= "table" then return nil end
@@ -4241,23 +3347,17 @@ function M.handle_game_cmd(packet)
     return
   end
 
-  -- TASK-327a (V8): a host packet from before our last restart is dropped
-  -- before anything reads it; restart_level has its own epoch check.
   if from_host(from_pid) and cmd_type ~= RESTART_LEVEL and old_epoch(packet.ep) then
     note_old_epoch(cmd_type, packet.ep)
     return
   end
 
-  -- TASK-705: the host's lobby pick rides its session_state (host-only,
-  -- checked above); the upgrades part goes on to command_exec below.
   if cmd_type == "session_state" then
     local ok, err = pcall(M._apply_lobby_pick, cmd_data, from_pid)
     if not ok then log.error("Lobby pick failed: %s", short(err, 120)) end
   end
 
-  -- Team votes (TASK-327a, V9): immediate; the host judges the requests with
-  -- the transport's sender. A joiner sees other joiners' requests (sends go to
-  -- every peer) and ignores them.
+  -- Sends reach every peer, so a joiner ignores other joiners' vote requests.
   if vote.REQUESTS[cmd_type] then
     if M.is_host then
       vote.handle(cmd_type, cmd_data, from_pid)
@@ -4274,22 +3374,20 @@ function M.handle_game_cmd(packet)
     on_restart_level(cmd_data)
     return
   end
-  if cmd_type == M.HOST_IN_LEVEL then   -- host-only, checked above (TASK-442)
+  if cmd_type == M.HOST_IN_LEVEL then   -- host-only, checked above
     if not M.is_host then M._on_host_in_level(cmd_data) end
     return
   end
-  if cmd_type == "roster" then   -- host-only, checked above (W34B)
+  if cmd_type == "roster" then   -- host-only, checked above
     M._apply_roster(cmd_data, from_pid)
     return
   end
 
-  -- Refusal notice for this player's spend (TASK-088), from the host only.
   if cmd_type == SPEND_REFUSED then
     if not M.is_host then on_spend_refused(cmd_data, from_pid) end
     return
   end
 
-  -- Pause control: immediate, host-confirmed (works while the sim is paused)
   if PAUSE_CONTROL[cmd_type] then
     if cmd_data._confirmed then
       if not M.is_host then
@@ -4301,10 +3399,7 @@ function M.handle_game_cmd(packet)
     return
   end
 
-  -- Host-authority commands from clients: route through host processing
   if is_host_authority(cmd_type) and M.is_host then
-    -- Play lock (TASK-037): dropped before it is relayed or handled, so no
-    -- side ever runs it. A re-sent request is checked again on arrival.
     local dropped, why = host_drops_client_cmd(cmd_type, from_pid)
     if dropped then
       if why == "seal" then seal_refused_reply(cmd_type, from_pid) end
@@ -4314,35 +3409,26 @@ function M.handle_game_cmd(packet)
       note_drop("client request while no level runs", from_pid, cmd_type)
       return
     end
-    -- Every request, SIMPLE or COMPLEX (a COMPLEX one costs a handler run and
-    -- queues its result), so the host's tick_cmds stay under MAX_TICK_CMDS.
     if #M.local_commands >= MAX_QUEUED_CLIENT_CMDS then
       note_drop("client request queue full", from_pid, cmd_type)
       return
     end
-    -- Another player's plot (TASK-139): before the relay and the COMPLEX
-    -- handler (buy_soldier), so nothing runs anywhere.
     if not plot_admit(cmd_type, cmd_data, from_pid) then return end
-    -- S27R-1: the game's own rally terrain test, at admission on the host only
     if cmd_type == "set_rally" and not M._set_rally_admit(cmd_data, from_pid) then return end
     if HOST_AUTHORITY_SIMPLE[cmd_type] then
-      -- A tap is queued rebuilt and within its caps, or not at all (TASK-120).
       if cmd_type == M.TAP_CMD then
         cmd_data = tap_admit(cmd_data, from_pid)
         if not cmd_data then return end
       end
-      -- S27R-3: set_rally per sender per boundary, before the byte budget
       if cmd_type == "set_rally" and not complex_request_admit(cmd_type, from_pid) then
         return
       end
       if not relay_bytes_admit(cmd_type, cmd_data, from_pid) then return end
-      -- TASK-429c (S429b item 6): never a requester's thunder_level
-      -- R6 (TASK-712): the host's rebalance descriptor; no stamp, no start
+      -- Never the requester's thunder_level; no rebalance stamp, no start.
       if cmd_type == "start_battle" then
         M.stamp_start_thunder(cmd_data)
         if not M._rebal_stamp_start(cmd_data) then return end
       end
-      -- Simple: queue in tick-sync with client's pid
       local cmd = {
         cmd_type = cmd_type,
         cmd_data = cmd_data,
@@ -4350,8 +3436,6 @@ function M.handle_game_cmd(packet)
       }
       table.insert(M.local_commands, cmd)
       if cmd_type == M.TAP_CMD then pcall(M._dragon_queued, cmd_data, from_pid) end
-      -- The first of a level at info, the rest (taps come many a second)
-      -- at debug (N-320-2).
       local out = log.debug
       if cmd_type ~= M.TAP_CMD and not M._queued_req_logged then
         M._queued_req_logged = true
@@ -4359,30 +3443,21 @@ function M.handle_game_cmd(packet)
       end
       out("Host queued client request for tick sync: %s from P%d", cmd_type, from_pid)
     else
-      -- Per-player cap per boundary, refused requests included (S119B-1).
       if not complex_request_admit(cmd_type, from_pid) then return end
-      -- TASK-713: only a rebuilt give_gold body, its giver the sender.
       if cmd_type == "give_gold" then
         cmd_data = require("mod.net.give_gold").clean(cmd_data, from_pid, M, wall_now())
         if not cmd_data then return end
       end
-      -- TASK-716 (SH-R1, SH-R7): only a rebuilt use_shop_item body, its user
-      -- the sender; no module or a throw refuses.
       if cmd_type == "use_shop_item" then
         cmd_data = M._shop_clean(cmd_data, from_pid)
         if not cmd_data then return end
       end
-      -- Complex: handler processes (generates random values, computes paths, etc.)
       log.info("Host processing complex request: %s from P%d", cmd_type, from_pid)
       command_exec.execute(cmd_type, cmd_data, from_pid)
     end
     return
   end
 
-  -- TASK-716 (SH-R5): a joiner's bag declaration reaches the host only, in a
-  -- level, capped per sender per boundary; shop_item rebuilds and latches it.
-  -- Never relayed, queued or run. Joiners see each other's (sends go to
-  -- every peer) and ignore them at debug.
   if cmd_type == M.SHOP_BAG_DECL then
     if not M.is_host then
       log.debug("Ignored %s from P%s: not the host", cmd_type, short(from_pid))
@@ -4396,10 +3471,7 @@ function M.handle_game_cmd(packet)
     return
   end
 
-  -- TASK-426: a joiner's start refusal reaches the host only, from a peer
-  -- that is not the host, with its four fields checked; the handler gets the
-  -- rebuilt body. Not input-locked here: the host takes it while it waits in
-  -- its own sync start.
+  -- Not input-locked: the host takes it while it waits in its own sync start.
   if cmd_type == M.START_REFUSED then
     if not M.is_host or from_pid == HOST_PID or from_pid == M.local_player_id then
       note_drop("start_refused not from a joiner to the host", from_pid, cmd_type)
@@ -4411,8 +3483,6 @@ function M.handle_game_cmd(packet)
       return
     end
     cmd_data = clean
-    -- info once a round, at most START_REFUSED_INFO_MAX a level (info lines
-    -- go to the peer); the rest at debug
     local seen = M._start_refused_logged
     local out = log.debug
     if not seen[clean.round_id] and M._start_refused_info < M.START_REFUSED_INFO_MAX then
@@ -4424,44 +3494,32 @@ function M.handle_game_cmd(packet)
       clean.campaign, clean.level_idx, clean.why)
   end
 
-  -- TASK-327a, any number of players: a joiner runs call_wave and quit_level
-  -- from the host only (its passed vote, or its own forced exit), never
-  -- another joiner's.
   if VOTED_CMDS[cmd_type] and not M.is_host and not from_host(from_pid) then
     note_drop("voted command from a non-host", from_pid, cmd_type)
     return
   end
 
-  -- A client takes taps only at a boundary, from the host's tick_cmds
-  -- (TASK-120): an immediate one would run at a tick of the sender's choosing.
+  -- An immediate tap would run at a tick of the sender's choosing.
   if cmd_type == M.TAP_CMD then
     note_drop("tap outside tick_cmds", from_pid, cmd_type)
     return
   end
 
-  -- A type nothing here handles is dropped before it is logged or run
-  -- (TASK-326, N318-3: command_exec would log two more info lines for it).
   if not has_cmd_handler(cmd_type) then
     note_drop("game_cmd type with no handler", from_pid, cmd_type, 40)
     return
   end
-  -- L-6: from anyone but the host, only the types a player sends.
   if not from_host(from_pid) and not M.CLIENT_IMMEDIATE_CMDS[cmd_type] then
     note_drop("immediate type not from a player", from_pid, cmd_type, 40)
     return
   end
 
-  -- Non-authority or not host: execute immediately (cursor, hero_select, etc.)
-  -- No _mp_last_ping write here (TASK-044): that slot is for player messages,
-  -- and the line above already records every received command in the log.
   if DEBUG_LOG_CMDS[cmd_type] or not cmd_log_admit(from_pid) then
     log.debug("Received game command from P%d: %s", from_pid, cmd_type)
   else
     log.info("Received game command from P%d: %s", from_pid, cmd_type)
   end
-  -- TASK-429c: a peer's thunder fields, with the transport's sender pid.
-  -- TASK-440 (S-OK-1): only once command_exec took the hero_select (its
-  -- drop count did not move); a refused one, or no count, notes nothing.
+  -- Only once command_exec took the hero_select (its drop count did not move).
   if cmd_type == "hero_select" then
     local drops = M._exec_drop_total()
     command_exec.execute(cmd_type, cmd_data, from_pid)
@@ -4473,10 +3531,9 @@ function M.handle_game_cmd(packet)
     return
   end
   if cmd_type == "level_loaded" and M.is_host and M._rejoin_away[from_pid] ~= nil then
-    M._rejoin_level_loaded(cmd_data, from_pid)   -- TASK-442 (d)
+    M._rejoin_level_loaded(cmd_data, from_pid)
     return
   end
-  -- W23B-03: the host's quit leaves this client's level just below.
   if cmd_type == "quit_level" and not M.is_host and from_host(from_pid) then
     M.note_quit_gems()
   end
@@ -4485,7 +3542,6 @@ end
 
 function M.handle_disconnect(reason)
   log.info("Disconnected: %s", reason or "unknown")
-  -- w21c-05: an attempt cut by a disconnect logs R=0, before the session ends
   pcall(function()
     local gg = get_game_gui()
     local st = gg and gg.game and gg.game.store
@@ -4495,14 +3551,11 @@ function M.handle_disconnect(reason)
   M.lobby_ready = false
   M.game_paused = false
   ownership.disable()
-  -- TASK-327a: an open vote, or a joiner's open card, ends with the session
   local vote_ok, vote_err = pcall(vote.close, "disconnected")
   if not vote_ok then log.error("VOTE close failed: %s", short(vote_err, 160)) end
   if not M.is_host then end_joiner_session("connection lost") end
 end
 
--- Received tick info lines per peer per wall second (S250-1). Over it, the
--- rest of that second goes to debug, with one info line saying so.
 local RECV_INFO_PER_S = 20
 M._recv_log = {}   -- pid -> {at = window start, n = lines, cut = moved to debug}
 
@@ -4525,15 +3578,12 @@ end
 
 function M.handle_tick_cmds(packet)
   local from_pid = packet.from_pid   -- transport pid, checked in handle_packet
-  -- S470-2 (TASK-487): the host stamps every tick_cmds (send_tick_cmds_packet,
-  -- stamp_epoch), so one with no ep is dropped as an old one: after a restart
-  -- it would run old-run net ticks past the lowered replay mark.
-  if from_host(from_pid) and (packet.ep == nil or old_epoch(packet.ep)) then   -- TASK-327a (V8)
+  -- The host stamps every tick_cmds, so one without ep is treated as old.
+  if from_host(from_pid) and (packet.ep == nil or old_epoch(packet.ep)) then
     note_old_epoch("tick_cmds", packet.ep)
     return
   end
-  -- TASK-470: a client's tick_cmds from another run (sent before it applied
-  -- our restart) counts the old run's net ticks; its hash would meet ours there.
+  -- A client's tick_cmds from another run counts the old run's net ticks.
   if M.is_host and packet.ep ~= M._restart_epoch then
     note_old_epoch("client tick_cmds", packet.ep)
     return
@@ -4555,13 +3605,7 @@ function M.handle_tick_cmds(packet)
     return
   end
 
-  -- Commands are taken only from the host's tick_cmds, on a client. A
-  -- client's own tick_cmds never carry any (its requests go to the host as
-  -- game_cmd and come back in the host's tick_cmds), so on the host a
-  -- client's packet gives its hash only. This replaces the arrival play-lock
-  -- filter and pid stamp of TASK-037 (security G-2, E-1): nothing from a
-  -- client's tick_cmds is stored, held or run. On a client every entry must
-  -- pass is_tick_cmd; cmd.pid is the host's word for who asked.
+  -- Commands come only from the host's tick_cmds; a client's tick_cmds carry its hash only.
   if #cmds > 0 then
     if not from_host(from_pid) then
       note_drop("commands in a non-host tick_cmds", from_pid, #cmds)
@@ -4577,24 +3621,17 @@ function M.handle_tick_cmds(packet)
       cmds = kept
     end
   end
-  -- S051-1 (TASK-326): commands park at most MAX_PARKED_CMD_TICKS ahead of
-  -- ours (the worst honest lead measured is 141), so a host can't hold
-  -- NET_TICK_WINDOW ticks of them in our heap. The tick and its hash are
-  -- still taken below (catch-up reads the lead).
+  -- Bound parked commands so a host can't hold NET_TICK_WINDOW ticks of them in our heap.
   if #cmds > 0 and net_tick - M.current_net_tick > M.MAX_PARKED_CMD_TICKS then
     note_drop("tick_cmds commands too far ahead", from_pid, net_tick - M.current_net_tick)
     cmds = {}
   end
 
-  -- Per packet: info (the rig reads it for the lead) up to RECV_INFO_PER_S
-  -- a peer, about twice the honest 10 per s; a flood goes to debug (S250-1).
   local write = recv_log_admit(from_pid) and log.info or log.debug
   write("Received tick %s from P%s (hash=%s, cmds=%s, ra=%s) waiting_for=%s",
       tostring(net_tick), tostring(from_pid), tostring(state_hash), tostring(#cmds),
       short(packet.ra, 8), tostring(M.waiting_for_tick))
 
-  -- TASK-253: a client's snapshot ack (host only; host_authority checks it
-  -- against its ring and the pid's last ack)
   if M.is_host and packet.sa ~= nil then
     if not is_whole(packet.sa) or not is_whole(packet.st)
         or not host_authority.snapshot_ack(from_pid, packet.sa, packet.st) then
@@ -4603,15 +3640,11 @@ function M.handle_tick_cmds(packet)
     end
   end
 
-  -- Client catch-up (TASK-047) chases the host's net tick only.
   if from_host(from_pid) then
     note_host_net_tick(net_tick)
-    pace_note_arrival(net_tick, packet.ra)   -- TASK-238 client pacing
+    pace_note_arrival(net_tick, packet.ra)   -- client pacing
   end
 
-  -- A late host tick (its boundary already ran here) keeps only its marker
-  -- and hash: its commands run now, go to the capped held list, or are a
-  -- replay, and nothing reads them from pending_ticks again (TASK-365, S355-1).
   local late = net_tick < M.current_net_tick and from_host(from_pid)
   if not M.pending_ticks[net_tick] then M.pending_ticks[net_tick] = {} end
   M.pending_ticks[net_tick][from_pid] = {
@@ -4621,15 +3654,11 @@ function M.handle_tick_cmds(packet)
   if not M.confirmed_players[net_tick] then M.confirmed_players[net_tick] = {} end
   M.confirmed_players[net_tick][from_pid] = true
 
-  -- If we already advanced past this tick, execute the commands immediately
-  -- (no-freeze mode means we may be ahead of the peer). A host tick whose
-  -- commands already ran here is a replay and runs nothing (TASK-355). The
-  -- two lines are debug: one a packet (N349-1).
+  -- Already past this tick: run the commands on arrival (we never freeze for the peer).
   if late and M._late_replay(net_tick, from_pid) then
     late = false
   end
   if late and #cmds > 0 and pause_sync.is_mp_paused() then
-    -- MP pause: gameplay commands wait until play resumes (flush_held_late_cmds)
     for _, cmd in ipairs(cmds) do
       if cmd.cmd_type then
         M._held_late_push({cmd = cmd, from_pid = from_pid})
@@ -4640,7 +3669,7 @@ function M.handle_tick_cmds(packet)
   elseif late and #cmds > 0 then
     log.debug("Late tick %d from P%s (we're at %d) — executing %d commands now",
         net_tick, tostring(from_pid), M.current_net_tick, #cmds)
-    -- Held and carried commands are older: they go first (TASK-369).
+    -- Held and carried commands are older, so they go first.
     M.flush_held_late_cmds()
     for _, cmd in ipairs(cmds) do
       if cmd.cmd_type then
@@ -4649,9 +3678,7 @@ function M.handle_tick_cmds(packet)
     end
   end
 
-  -- Check if this tick (or any tick we're waiting for) can now advance
   if M.game_paused and M.waiting_for_tick then
-    -- Debug: dump confirmation state
     local confirmed = M.confirmed_players[M.waiting_for_tick]
     local conf_str = "none"
     if confirmed then
@@ -4685,7 +3712,6 @@ end
 function M.send_game_command(cmd_type, cmd_data, skip_local)
   if not M.lobby_ready then return false end
 
-  -- Input lock: block game commands during sync start (allow cursor, level_loaded, debug)
   local main_hook_ref = package.loaded["mod.main_hook"]
   if main_hook_ref and main_hook_ref._input_locked then
     local allowed = {cursor = true, level_loaded = true, hero_select = true,
@@ -4699,12 +3725,10 @@ function M.send_game_command(cmd_type, cmd_data, skip_local)
     end
   end
 
-  -- Pause control never goes through tick-sync (see PAUSE_CONTROL)
   if PAUSE_CONTROL[cmd_type] then
     return M.send_pause_control(cmd_type, cmd_data)
   end
 
-  -- Host-confirmed results always go through tick-sync (from complex handler)
   if cmd_data and cmd_data._confirmed then
     local cmd = {
       cmd_type = cmd_type,
@@ -4716,35 +3740,24 @@ function M.send_game_command(cmd_type, cmd_data, skip_local)
     return true
   end
 
-  -- Host-authority commands: route through host
   if is_host_authority(cmd_type) then
     if M.is_host then
-      -- Play lock: the host's own request is refused before it is queued or
-      -- handled, so it is never sent (input that bypasses the UI block, e.g.
-      -- the F11 debug wave call). Results never reach this: _confirmed took
-      -- the branch above, hero_path is not a host-authority type. Types that
-      -- are not locked (start_battle, quit_level, set by command_exec) pass.
+      -- Catches host input that bypasses the UI block (e.g. the debug wave call).
       if host_drops_client_cmd(cmd_type, M.local_player_id) then return false end
-      -- The host's own input takes the plot gate too (TASK-139).
       if not plot_admit(cmd_type, cmd_data, M.local_player_id) then return false end
-      -- S27R-1: the host's own rally takes the same terrain test
       if cmd_type == "set_rally" and not M._set_rally_admit(cmd_data, M.local_player_id) then
         return false
       end
       if HOST_AUTHORITY_SIMPLE[cmd_type] then
-        -- The host's own taps take the same rebuild and caps (TASK-120).
         if cmd_type == M.TAP_CMD then
           cmd_data = tap_admit(cmd_data, M.local_player_id)
           if not cmd_data then return false end
         end
-        -- TASK-429c (S429b item 6): the host's own lobby_level, not the body's
         if cmd_type == "start_battle" then
           cmd_data = cmd_data or {}
           M.stamp_start_thunder(cmd_data)
-          -- R6 (TASK-712): no rebalance descriptor, no start (fail closed)
           if not M._rebal_stamp_start(cmd_data) then return false end
         end
-        -- Simple relay: queue directly in tick-sync (no handler processing needed)
         local cmd = {
           cmd_type = cmd_type,
           cmd_data = cmd_data or {},
@@ -4755,22 +3768,19 @@ function M.send_game_command(cmd_type, cmd_data, skip_local)
         local out = cmd_type == M.TAP_CMD and log.debug or log.info
         out("Host queued simple command for tick sync: %s", cmd_type)
       else
-        -- TASK-713: the host's own give_gold takes the same check.
         if cmd_type == "give_gold" then
           cmd_data = require("mod.net.give_gold").clean(cmd_data, M.local_player_id, M,
             wall_now())
           if not cmd_data then return false end
         end
-        -- TASK-716 (SH-R1): the host's own item use takes the same rebuild.
         if cmd_type == "use_shop_item" then
           cmd_data = M._shop_clean(cmd_data, M.local_player_id)
           if not cmd_data then return false end
         end
-        -- Complex: handler does processing (generates random values, computes paths)
         command_exec.execute(cmd_type, cmd_data or {}, M.local_player_id)
       end
     else
-      -- Client: send request to host (immediate), do NOT execute locally
+      -- Client: request goes to the host; never run locally.
       local packet = {
         action = "game_cmd",
         pid = M.local_player_id,
@@ -4785,17 +3795,13 @@ function M.send_game_command(cmd_type, cmd_data, skip_local)
     return true
   end
 
-  -- Tick-synced results (hero_path, etc.) — queue for next tick boundary
   if TICK_SYNCED_COMMANDS[cmd_type] then
     local cmd = {
       cmd_type = cmd_type,
       cmd_data = cmd_data or {},
       pid = M.local_player_id,
     }
-    -- One hero_path per hero a boundary, the latest (TASK-326): each is up
-    -- to about 2 KB, and 8 move_hero requests a boundary could otherwise push
-    -- tick_cmds past the 8 KB read buffer. Every side runs only the latest,
-    -- at the same boundary, so dropping the earlier one changes nothing.
+    -- One hero_path per hero per boundary (each up to ~2 KB); every side runs only the latest.
     local replaced = false
     if cmd_type == "hero_path" then
       local hero = cmd.cmd_data.hero_template
@@ -4814,8 +3820,6 @@ function M.send_game_command(cmd_type, cmd_data, skip_local)
     return true
   end
 
-  -- A start refusal (TASK-426): a joiner's only, its four checked fields
-  -- only, never run here.
   if cmd_type == M.START_REFUSED then
     local clean, bad = M.start_refused_clean(cmd_data)
     if M.is_host or not clean then
@@ -4826,7 +3830,6 @@ function M.send_game_command(cmd_type, cmd_data, skip_local)
     cmd_data, skip_local = clean, true
   end
 
-  -- Immediate commands (cursor, hero_select, host_state, etc.)
   local packet = stamp_epoch({
     action = "game_cmd",
     pid = M.local_player_id,
@@ -4846,12 +3849,10 @@ function M.send_game_command(cmd_type, cmd_data, skip_local)
   return true
 end
 
--- Delegate to command_exec for received commands
 function M.execute_game_command(cmd_type, cmd_data, from_pid)
   command_exec.execute(cmd_type, cmd_data, from_pid)
 end
 
--- Quick command senders
 function M.send_call_wave() return M.send_game_command("call_wave", {}) end
 function M.send_pause() return M.send_game_command("pause", {}) end
 function M.send_resume() return M.send_game_command("resume", {}) end
@@ -4872,10 +3873,7 @@ function M.send_move_hero(hero_template, wx, wy)
   })
 end
 
--- TASK-488: status (optional, {xp, skills}) is the pick's progress from the
--- page it was picked on (ui/hero_pages.lua: another game's hero room), not
--- KR1's map save. It is kept for that hero, so every resend of the same pick
--- (a rejoin, content up) carries it too; a pick without one drops it.
+-- Kept for that hero, so every resend of the same pick carries its status too.
 M._pick_status = nil  -- {t, xp, skills}
 function M.send_hero_select(hero_template, status)
   if type(status) == "table" and type(hero_template) == "string" then
@@ -4891,16 +3889,11 @@ function M.send_hero_select(hero_template, status)
   return M.send_game_command("hero_select", M._hero_select_body(hero_template), true)
 end
 
--- The hero_select body for our hero (send_hero_select, and a rejoin's
--- resend to one pid, TASK-442 r2).
 function M._hero_select_body(hero_template)
   local hero_xp = 0
   local hero_skills = {}
   local ps = M._pick_status
   if ps and ps.t == hero_template then
-    -- hero_rec (TASK-488 r1 item 2): this status is the hero's own record
-    -- (its game's save), so the receiver replaces the one it keeps for a
-    -- ported hero (command_exec hero_select, the 360b rule).
     return require("mod.net.thunder_link").hero_fields({
       player_id = M.local_player_id,
       hero_template = hero_template,
@@ -4922,7 +3915,6 @@ function M._hero_select_body(hero_template)
     end
   end)
 
-  -- TASK-429c: this side's thunder_lvl, thunder_earned and thunder_id.
   return require("mod.net.thunder_link").hero_fields({
     player_id = M.local_player_id,
     hero_template = hero_template,
@@ -4931,50 +3923,27 @@ function M._hero_select_body(hero_template)
   })
 end
 
--- TASK-429c (mod/net/thunder_link.lua): the Thunderbolt's lobby values.
--- The lobby flag step, out of a level (update_peer_watch).
 function M._thunder_step(now)
   require("mod.net.thunder_link").step(M.is_host, transport, now, M._thunder_resend)
 end
 
--- After this side's content came up: hero_select again with the new id.
 function M._thunder_resend()
   local my_hero = hero.get_player_hero(M.local_player_id)
   if type(my_hero) == "string" and my_hero ~= "" then M.send_hero_select(my_hero) end
 end
 
--- Host: game_hooks' start_level hook, before it sends start_battle (and
--- every start_battle this side queues): thunder_level from the host's own
--- lobby_level(), whatever the body held.
 function M.stamp_start_thunder(cmd_data)
-  if M.is_host then M._send_upgrades_at_start() end   -- TASK-613
-  -- W34B: the seats too, ahead of start_battle on the same reliable channel
+  if M.is_host then M._send_upgrades_at_start() end
+  -- Ahead of start_battle on the same reliable channel.
   if M.is_host then pcall(M.send_roster, "start") end
   return require("mod.net.thunder_link").stamp_start(cmd_data, M.is_host)
 end
 
--- Client: command_exec's start_battle handler, once the start passed its
--- checks and before the level loads.
 function M.apply_start_thunder(cmd_data, from_pid)
   return require("mod.net.thunder_link").apply_start(cmd_data, from_pid, M.is_host)
 end
 
---------------------------------------------------------------------------------
--- Save Data Sync
--- Host sends upgrades to all clients. Each player sends their own hero data.
--- At level start, all clients have identical upgrade state + correct hero stats.
---------------------------------------------------------------------------------
-
--- Read local player's upgrade data from save
--- The upgrade classes of the running game (TASK-225), in the order of the
--- level lines (upgrades_text). Each game's save slot and upgrades.levels
--- have six, every level 1..5 in its upgrades.list: KR1 decompiled
--- kr1/upgrades.lua:23-28; Frontiers the same six (a 2026 kr2/upgrades.lua
--- decompile, levels :16-21, display_order after); Origins rocks and thunder
--- in place of engineers and rain (2026 kr3/upgrades.lua :18-23, and
--- patch_templates sets power_thunder_control from levels.thunder, :533). A
--- fixed table, not the loaded module: a session_state can arrive before the
--- game has loaded upgrades. An unknown game takes none.
+-- A fixed table, not the loaded module: session_state can arrive before the game loads upgrades.
 local KR1_UPGRADE_ORDER = {
   "reinforcements", "archers", "engineers", "rain", "barracks", "mages",
 }
@@ -4989,22 +3958,18 @@ local UPGRADE_SHORT = {
 }
 local NO_UPGRADES = {}
 
--- This game's classes (KR_GAME, unset in KR1), never nil.
 local function upgrade_order()
   local g = rawget(_G, "KR_GAME")
   if g == nil then return KR1_UPGRADE_ORDER end
   return type(g) == "string" and UPGRADE_ORDER[g] or NO_UPGRADES
 end
 
--- TASK-613: this game's key in UPGRADE_ORDER ("kr1" while KR_GAME is
--- unset), or nil for an unknown game.
 function M._upgrade_game()
   local g = rawget(_G, "KR_GAME")
   if g == nil then return "kr1" end
   return type(g) == "string" and rawget(UPGRADE_ORDER, g) and g or nil
 end
 
--- Each game's classes as a set, for the receiver (S613 item 5).
 M._UPGRADE_CLASS_SET = {}
 for game, order in pairs(UPGRADE_ORDER) do
   local set = {}
@@ -5025,7 +3990,6 @@ function M.get_local_upgrades()
   return upgrades
 end
 
--- Read local player's hero status for their selected hero
 function M.get_local_hero_status()
   local status = { xp = 0, skills = {} }
   pcall(function()
@@ -5044,14 +4008,11 @@ function M.get_local_hero_status()
   return status
 end
 
--- Host sends upgrade data to all peers (TASK-613: every tree it has read
--- this session, keyed by game, with a new seq; nothing before it has one).
 function M.send_session_state()
   if not M.is_host then return end
   local body = M._upgrades_body()
   if not body then
     log.debug("Session state not sent: no upgrade tree read yet")
-    -- TASK-705: the lobby's power 1 pick goes out even with no tree
     M.sync_lobby_pick()
     return
   end
@@ -5063,10 +4024,6 @@ function M.send_session_state()
   M.send_game_command("session_state", data, true)  -- skip_local, host doesn't need to apply its own upgrades
 end
 
--- TASK-705 (owner: the host's pick is power 1 for the whole lobby): the
--- host's {thunder_pick, thunder_pick_source} (mod/coop/thunder.lua
--- host_pick_fields) ride the host-only session_state packet. Copies the
--- two fields into data; false when thunder gives none.
 function M._add_pick_fields(data)
   local ok, t = pcall(require, "mod.coop.thunder")
   if not (ok and type(t) == "table" and type(t.host_pick_fields) == "function") then
@@ -5078,10 +4035,6 @@ function M._add_pick_fields(data)
   return data.thunder_pick ~= nil
 end
 
--- Host: send the lobby's pick alone (session_state with no upgrades; the
--- receiver's upgrade branch ignores a body with none). thunder.set_pick
--- calls this when the host flips the Upgrade Tree tick, so a client's
--- lobby_pick follows at once. True when sent.
 function M.sync_lobby_pick()
   if not (M.is_host and M.enabled and M.lobby_ready) then return false end
   if M.get_connected_player_count() < 2 then return false end
@@ -5090,13 +4043,6 @@ function M.sync_lobby_pick()
   return M.send_game_command("session_state", data, true) ~= false
 end
 
--- Client side (handle_game_cmd, session_state): the host's pick. Applied
--- only from the transport's host pid on a client in a live session; the
--- pick must be exactly "rain" or "thunder" (else the last good one stays);
--- the source is a short string that thunder.set_lobby_pick checks against
--- its SOURCES (else "host"). Raw peer text is never logged. Only a changed
--- value counts and logs, at most LOBBY_PICK_MAX a session (info lines go to
--- the peer). True when applied.
 M.LOBBY_PICK_MAX = 32
 M._lobby_pick_n = 0
 M.PICK_SOURCE_LEN_MAX = 16
@@ -5139,27 +4085,17 @@ function M._apply_lobby_pick(cmd_data, from_pid)
   return true
 end
 
--- Security H-2: only the classes each game defines are taken (UPGRADE_ORDER,
--- TASK-225 and TASK-471; KR1 decompiled upgrades.lua:23-28), each a whole
--- level in 0..UPGRADE_LEVEL_MAX (every class's upgrades.list entries run
--- 1..5 in all three games, KR1 upgrades.lua:37-251). Since TASK-147 they
--- are kept in memory only and never written into a storage or map table.
--- TASK-613: one tree per game ({seq = n, kr1 = six, kr2 = six, kr3 = six}),
--- so the class names the games share never mix (design G2/G3), and the
--- whole body is taken or none of it (S613 items 2, 4-8, 11).
--- Bounded work (S613 item 8): both loops stop at the first key outside
--- their allowlist, so a body is read for at most 5 keys and a tree for 7.
+-- One tree per game so shared class names never mix; the whole body is taken or none of it.
+-- Loops stop at the first key outside their allowlist, so a hostile body costs bounded work.
 local UPGRADE_LEVEL_MAX = 5
 M.UPGRADE_SEQ_MAX = 2147483647
-M.UPGRADE_INFO_MAX = 8        -- "kept" info lines per session (S613 item 13)
+M.UPGRADE_INFO_MAX = 8        -- "kept" info lines per session
 M.UPGRADE_GAMES = { "kr1", "kr2", "kr3" }   -- the log order
 
 local function upgrade_level_ok(v)
   return type(v) == "number" and v >= 0 and v <= UPGRADE_LEVEL_MAX and v == math.floor(v)
 end
 
--- One game's tree: exactly that game's classes, each a whole level; a new
--- table, or nil.
 function M._clean_tree(game, tree)
   if type(tree) ~= "table" then return nil end
   local set, clean, n = M._UPGRADE_CLASS_SET[game], {}, 0
@@ -5172,8 +4108,6 @@ function M._clean_tree(game, tree)
   return clean
 end
 
--- The whole body or nothing: trees {game = tree}, seq; or nil, why (a fixed
--- text, never the packet's).
 local function clean_upgrades(body)
   if type(body) ~= "table" then return nil, "not a table" end
   local trees, seq = {}, nil
@@ -5197,7 +4131,6 @@ local function clean_upgrades(body)
   return trees, seq
 end
 
--- True when the two tree sets hold the same games and values.
 local function same_upgrades(a, b)
   if type(a) ~= "table" or type(b) ~= "table" then return false end
   for game, order in pairs(UPGRADE_ORDER) do
@@ -5212,16 +4145,11 @@ local function same_upgrades(a, b)
   return true
 end
 
--- TASK-613, host: its trees, kept per game for the session. The running
--- game's is read again from its own map table (get_local_upgrades) at each
--- send; a tree changes only on its own game's upgrade screen, so one read
--- in an earlier leg is still that game's. Read only when all six are whole
--- levels (no map table during a switch: the screens are dropped).
+-- A tree changes only on its own game's upgrade screen, so an earlier leg's read stays valid.
 M._host_trees = {}
 M._upgrade_seq = 0   -- the host's last seq, per process
 M._host_disk_filled = false
 
--- The running game's tree from its map table (TASK-613's live read).
 function M._read_live_tree()
   local game = M._upgrade_game()
   if game then
@@ -5237,10 +4165,7 @@ end
 
 M.DISK_WHY_MAX = 60   -- characters of a reader's reason in the log line
 
--- S614-1: the reader's fixed reasons (mod/coop/fuse_switch.lua step 1); a
--- file name there is built from a slot_%d format, so it holds [%w_-] and
--- ".lua" only. Any other text (a caught error, which can hold a path) is
--- logged to the peer as "read error" and kept whole in a local debug line.
+-- Any other reason (a caught error can hold a path) goes to the peer only as "read error".
 M.DISK_WHY_OK = {
   "^unknown game$", "^no storage$", "^no home slot file format$",
   "^no co%-op slot index$", "^no rally save for kr[123]$", "^no filesystem$",
@@ -5259,15 +4184,8 @@ function M._disk_why(why)
   return "read error"
 end
 
--- TASK-614 (docs/research/home-upgrade-trees-for-ported-towers.md step 2):
--- once a session, after the live read, each game still without a tree takes
--- the host's home tree from its save on disk (fuse_switch.read_home_upgrades).
--- The file is untrusted, since the values go into a packet every joiner
--- applies: only that game's six classes, each a whole level 0..5, then
--- _clean_tree; else that game stays without a tree (it plays 0, design G3).
--- A disk tree never replaces a live one, and a later live read of its game
--- replaces it. One info line a session; a reason is one of DISK_WHY_OK or
--- "read error", and keeps [%w_.- ] only.
+-- The save file is untrusted: its values go into a packet every joiner applies.
+-- A disk tree never replaces a live one.
 function M._fill_disk_trees()
   if M._host_disk_filled then return end
   M._host_disk_filled = true
@@ -5321,9 +4239,6 @@ function M._read_host_trees()
   return M._host_trees
 end
 
--- TASK-614: one game's host tree, a copy, or nil: the host's own
--- (_host_trees, live or from disk), a joiner's kept one (_kept_upgrades).
--- Reads nothing: the host's trees are read at its sends.
 function M.host_tree(game)
   local trees = M._kept_upgrades
   if M.is_host then trees = M._host_trees end
@@ -5334,7 +4249,6 @@ function M.host_tree(game)
   return out
 end
 
--- The session_state body (copies), or nil when no tree was read.
 function M._upgrades_body()
   local trees = M._read_host_trees()
   if next(trees) == nil or M._upgrade_seq >= M.UPGRADE_SEQ_MAX then return nil end
@@ -5348,7 +4262,6 @@ function M._upgrades_body()
   return body
 end
 
--- " kr1 kr3": the games a tree set holds, in log order.
 function M._upgrade_games_text(trees)
   local out = ""
   for _, game in ipairs(M.UPGRADE_GAMES) do
@@ -5357,8 +4270,6 @@ function M._upgrade_games_text(trees)
   return out
 end
 
--- This side's running game's kept tree (a copy), or nil: the joiner's
--- _session_upgrades (mod/coop/upgrades_view.lua reads it).
 function M._upgrade_view()
   local kept, game = M._kept_upgrades, M._upgrade_game()
   local tree = type(kept) == "table" and game and kept[game]
@@ -5368,8 +4279,6 @@ function M._upgrade_view()
   return copy
 end
 
--- "reinf=N arch=N ..." in order (default upgrade_order; KR1: reinf arch eng
--- rain bar mage).
 local function upgrades_text(u, order)
   local parts = {}
   for _, class in ipairs(order or upgrade_order()) do
@@ -5385,11 +4294,7 @@ local function joiner_session()
   return ok and joined == true
 end
 
--- The level's upgrade levels while this side plays in someone's lobby: a
--- new table of this game's six classes from the host's tree for the game
--- this side runs now (TASK-613: never another game's, never the packet's
--- raw table), and whether the host sent one; or nil. With no tree for this
--- game every class plays 0, not this side's own slot (design G3).
+-- With no host tree for this game every class plays 0, never this side's own slot.
 local function host_upgrade_levels()
   local kept = M._kept_upgrades
   if M.is_host or type(kept) ~= "table" or not joiner_session() then return nil end
@@ -5401,15 +4306,8 @@ local function host_upgrade_levels()
   return levels, tree ~= nil
 end
 
--- The game's upgrades:set_levels (kr1/upgrades.lua:253) takes the host's
--- values instead of the slot's while joined. sys.level:init reads the slot
--- from disk with force and calls it (all/systems.lua:55-57) at every level
--- start and restart (game:restart -> simulation:init, all/game.lua:190);
--- UP.levels is module memory the game never saves. The slot table it was
--- given is never written.
+-- sys.level:init re-reads the slot from disk and calls set_levels at every start and restart.
 function M.install_upgrade_hook()
-  -- TASK-613: after a switch (fuse_switch.commit calls this) the joiner's
-  -- view is the new game's tree.
   M._session_upgrades = M._upgrade_view()
   local UP = package.loaded["upgrades"]
   if type(UP) ~= "table" or type(UP.set_levels) ~= "function" then
@@ -5432,15 +4330,9 @@ function M.install_upgrade_hook()
   return true
 end
 
--- Received session state (client-side, command_exec session_state): kept in
--- memory for the upgrades hook, only while the save block is on and the
--- session is still on (security S147-2: after a mid-level Disconnect
--- save_sync stays "joined" until the level is left; enabled and lobby_ready
--- are already cleared, lockstep disconnect / handle_disconnect).
+-- After a mid-level Disconnect save_sync stays "joined" until the level is left, so check the session too.
 function M.apply_session_upgrades(upgrades)
-  -- S613 item 3: command_exec puts the raw packet table into
-  -- _session_upgrades just before this call; the validated view goes back
-  -- first, so nothing below can leave the raw table there.
+  -- command_exec stored the raw packet table here; put the validated view back first.
   M._session_upgrades = M._upgrade_view()
   local why = nil
   if M.is_host then
@@ -5455,8 +4347,6 @@ function M.apply_session_upgrades(upgrades)
     log.debug("Host upgrades not kept (%s)", why)
     return
   end
-  -- S613 items 2, 7: a bad body changes nothing (one line: info once per
-  -- session, then debug; security S147-1).
   local trees, seq = clean_upgrades(upgrades)
   if not trees then
     local out = M._upgrade_drop_logged and log.debug or log.info
@@ -5464,14 +4354,10 @@ function M.apply_session_upgrades(upgrades)
     out("Dropped a bad session_state from the host (%s); kept upgrades unchanged", seq)
     return
   end
-  -- S613 item 11: an older seq than the last kept one is stale.
   if M._upgrade_seq_seen and seq <= M._upgrade_seq_seen then
     log.debug("Dropped a stale session_state (seq %d, kept %d)", seq, M._upgrade_seq_seen)
     return
   end
-  -- Each tree in the body replaces that game's kept tree; a game it lacks
-  -- keeps the host's last tree for it (the host keeps every tree it read
-  -- this session, so it lacks only games it never read).
   local prev, kept = M._kept_upgrades, {}
   if type(prev) == "table" then
     for game, tree in pairs(prev) do kept[game] = tree end
@@ -5480,7 +4366,6 @@ function M.apply_session_upgrades(upgrades)
   local changed = not same_upgrades(kept, prev)
   M._kept_upgrades, M._upgrade_seq_seen = kept, seq
   M.install_upgrade_hook()   -- sets the view (_session_upgrades)
-  -- "<this game's six> kr3: <its six> ...": the other games' trees after it.
   local game = M._upgrade_game()
   local text = (game and kept[game]) and upgrades_text(kept[game]) or "none for this game"
   for _, g in ipairs(M.UPGRADE_GAMES) do
@@ -5488,22 +4373,14 @@ function M.apply_session_upgrades(upgrades)
       text = string.format("%s %s: %s", text, g, upgrades_text(kept[g], UPGRADE_ORDER[g]))
     end
   end
-  -- Info only when the values change, at most UPGRADE_INFO_MAX a session
-  -- (security S147-1, S613 item 13).
   local info = changed and (M._upgrade_info_lines or 0) < M.UPGRADE_INFO_MAX
   if info then M._upgrade_info_lines = (M._upgrade_info_lines or 0) + 1 end
   local out = info and log.info or log.debug
   out("Host upgrades kept in memory (level use only, seq %d): %s", seq, text)
 end
 
--- Host values the joiner uses: per game in _kept_upgrades, the running
--- game's copy in _session_upgrades; set by apply_session_upgrades only.
 M._session_upgrades = nil
 
--- The host bought an upgrade mid-session (UpgradesView saves the slot at
--- once, all-desktop/screen_map.lua:3532-3534): session_state goes out again,
--- on the same transport as the next start_battle. Only when a tree
--- changed, so the level's seen and victory saves send nothing.
 local function on_slot_saved()
   if not (M.is_host and M.enabled and M.lobby_ready) then return end
   if M.get_connected_player_count() < 2 then return end
@@ -5511,10 +4388,7 @@ local function on_slot_saved()
   M.send_session_state()
 end
 
--- TASK-613 (design G3): the host's trees go out at every level start,
--- before its start_battle on the same reliable channel, so the joiner's
--- level (after any switch, or a rejoin) plays the host's tree for that
--- game. Called from stamp_start_thunder, which every host start runs.
+-- Before start_battle on the same reliable channel, so the joiner's level plays the host's tree.
 function M._send_upgrades_at_start()
   if not (M.is_host and M.enabled and M.lobby_ready) then return end
   if M.get_connected_player_count() < 2 then return end
@@ -5522,7 +4396,7 @@ function M._send_upgrades_at_start()
   if not ok then log.error("Upgrades at start not sent: %s", tostring(err):sub(1, 120)) end
 end
 
--- Once per process (hump.signal handlers are never cleared).
+-- Once per process: hump.signal handlers are never cleared.
 function M.register_upgrade_resend()
   if M._upgrade_resend_registered then return end
   local signal = package.loaded["hump.signal"]
@@ -5535,7 +4409,6 @@ function M.register_upgrade_resend()
 end
 
 function M.send_use_power_1(wx, wy, skip_local)
-  -- Delegate position generation to powers module
   local batches = powers.generate_fireball_batches(wx, wy,
       (os.time() % 100000) * 1000 + math.random(1, 999))
 
@@ -5548,15 +4421,17 @@ function M.send_use_power_2(wx, wy, skip_local)
   return M.send_game_command("use_power_2", { wx = wx, wy = wy }, skip_local)
 end
 
--- KR1's difficulties are 1 to 3 (GS.max_difficulty, kr1/game_settings.lua:8);
--- 4 makes the game throw (all/difficulty.lua:51, docs/research/difficulty.md).
+-- KR1 and Frontiers top out at 3 (4 throws); Origins allows 4.
 local LEVEL_DIFFICULTY_MIN = 1
-local LEVEL_DIFFICULTY_MAX = 3
+local function level_difficulty_max()
+  local ok, n = pcall(function()
+    return require("mod.coop.game_profile").max_difficulty()
+  end)
+  if not ok or type(n) ~= "number" or n ~= math.floor(n) or n < 1 then return 3 end
+  return math.min(n, 4)
+end
 
--- level_info carries `level_difficulty` (TASK-106): the difficulty this
--- side's level really runs on, store.level_difficulty (set by the director
--- from the start args, read by sys.level:init, all/systems.lua:58), not the
--- slot setting. Left out, with an error line, unless a whole number 1 to 3.
+-- store.level_difficulty is what the level really runs on, not the slot setting.
 function M.send_level_info()
   local store = nil
   pcall(function()
@@ -5570,13 +4445,13 @@ function M.send_level_info()
     }
     local diff = store.level_difficulty
     if type(diff) == "number" and diff == math.floor(diff)
-        and diff >= LEVEL_DIFFICULTY_MIN and diff <= LEVEL_DIFFICULTY_MAX then
+        and diff >= LEVEL_DIFFICULTY_MIN and diff <= level_difficulty_max() then
       data.level_difficulty = diff
     else
       log.error("level_info sent without level_difficulty: store has %s %s",
         type(diff), tostring(diff):sub(1, 20))
     end
-    -- skip_local: the handler compares with the peer's level, not our own.
+    -- skip_local: the handler compares against the peer's level, not ours.
     return M.send_game_command("level_info", data, true)
   end
   return false
@@ -5593,11 +4468,7 @@ function M.send_start_battle(level_idx, level_mode)
   })
 end
 
--- EVERY SIDE (W23B-03, TASK-715): a quit leaves the attempt with no award,
--- so its [GEMS] R=0 line (why=quit) is written while the level's store is
--- still live: the host from its passed vote (run_vote_action), a client
--- from the host's quit_level (handle_game_cmd). A quit_level with no level
--- up (the host calling a synced start off) writes nothing. True if logged.
+-- Written while the level's store is still live.
 function M.note_quit_gems()
   local mh = package.loaded["mod.main_hook"]
   if type(mh) == "table" and mh.in_game ~= true then return false end
@@ -5610,11 +4481,10 @@ function M.note_quit_gems()
 end
 
 function M.send_quit_level()
-  M.note_quit_gems()   -- w21c-05
+  M.note_quit_gems()
   return M.send_game_command("quit_level", {})
 end
 
--- Cursor broadcasting
 M._last_cursor_send = 0
 M.CURSOR_SEND_INTERVAL = 0.2
 
@@ -5632,10 +4502,6 @@ function M.maybe_broadcast_cursor()
     M._last_cursor_send = now
   end
 end
-
---------------------------------------------------------------------------------
--- Deterministic Random
---------------------------------------------------------------------------------
 
 M._original_math_random = nil
 M._deterministic_seed = 0
@@ -5678,22 +4544,14 @@ function M.generate_seed(lobby_id)
   return h + 1
 end
 
---------------------------------------------------------------------------------
--- Command Handling (lockstep tick buffer)
---------------------------------------------------------------------------------
-
 function M.queue_command(cmd)
   if not M.enabled then return end
-  -- A legacy numeric command (no cmd_type) is never queued: every client
-  -- drops it from tick_cmds (is_tick_cmd, TASK-227), so the host must not run
-  -- it either.
+  -- Clients drop legacy numeric commands from tick_cmds, so the host must not run them either.
   if type(cmd) ~= "table" or not is_cmd_type(cmd.cmd_type) then
     log.debug("[TICK_CMDS] legacy command not queued (type=%s)",
       short(type(cmd) == "table" and cmd.type or cmd))
     return
   end
-  -- Play lock: the host's own gameplay command is refused before it is
-  -- queued, like send_game_command's requests.
   if host_drops_client_cmd(cmd.cmd_type, M.local_player_id) then return end
   cmd.net_tick = M.current_net_tick
   cmd.pid = M.local_player_id
@@ -5710,8 +4568,6 @@ function M.get_commands_for_tick(net_tick)
   if pending then
     for pid, player_data in pairs(pending) do
       if pid ~= M.local_player_id and player_data.cmds then
-        -- Play lock (G-5): checked again where it is used. On the host,
-        -- peer entries hold no commands since TASK-028 (handle_tick_cmds).
         for _, cmd in ipairs(host_filter_locked_cmds(player_data.cmds, pid)) do
           cmd.pid = cmd.pid or pid
           table.insert(all_cmds, cmd)
@@ -5724,8 +4580,6 @@ end
 
 function M.execute_tick_commands(net_tick)
   local all_cmds = M.get_commands_for_tick(net_tick)
-  -- Client: the host's commands for this tick run now; a later copy of the
-  -- tick is a replay (TASK-355, M._late_replay).
   local pending = M.pending_ticks[net_tick]
   if not M.is_host and pending and pending[HOST_PID] and net_tick > M._host_ticks_ran then
     M._host_ticks_ran = net_tick
@@ -5743,22 +4597,18 @@ function M.execute_tick_commands(net_tick)
   end
 
   for _, cmd in ipairs(all_cmds) do
-    -- New format: cmd_type + cmd_data (from send_game_command tick sync)
     if cmd.cmd_type then
       local from_pid = cmd.pid or 0
-      -- S27R-2: per-sender cap as the "Received" line; the host's uncapped
       local out = (from_pid == HOST_PID or cmd_log_admit(from_pid)) and log.info or log.debug
       out("  Tick-exec: %s from P%d", cmd.cmd_type, from_pid)
       if not M.is_host and M._late_carry_count() > 0 then
-        -- Older late commands still carry over: this one goes behind them,
-        -- within the frame budget (TASK-369, WARDEN-252).
+        -- Older late commands still carry over, so this one goes behind them.
         M._late_run({cmd = cmd, from_pid = from_pid})
       else
         pcall(function()
           command_exec.execute(cmd.cmd_type, cmd.cmd_data, from_pid)
         end)
       end
-    -- Old format: numeric type (legacy, from commands.lua)
     elseif cmd.type then
       pcall(function()
         commands.execute_command(cmd, M.store, M.simulation)
@@ -5767,10 +4617,6 @@ function M.execute_tick_commands(net_tick)
   end
   return #all_cmds
 end
-
---------------------------------------------------------------------------------
--- N-Player Confirmation
---------------------------------------------------------------------------------
 
 function M.check_all_players_confirmed(net_tick)
   local confirmed = M.confirmed_players[net_tick]
@@ -5792,13 +4638,7 @@ function M.get_missing_players(net_tick)
   return missing
 end
 
---------------------------------------------------------------------------------
--- Lockstep Tick Processing
---------------------------------------------------------------------------------
-
--- Host: the result age `ra` for a boundary at game_tick (TASK-250): how many
--- ticks back the tick its previous frame started from is. Results stamped
--- from there on leave in its next frame's flush. nil if out of range.
+-- Results stamped from the previous frame's start tick leave in the next frame's flush.
 local function result_age(game_tick)
   local prev = M._frame_tick_prev
   if not M.is_host or type(prev) ~= "number" or type(game_tick) ~= "number" then
@@ -5809,15 +4649,11 @@ local function result_age(game_tick)
   return age
 end
 
--- Every tick_cmds fits the peer's read buffer (steam_messages
--- READ_BUFFER_SIZE; a bigger packet is read off and lost), TASK-326. What does
--- not fit waits for the next net tick, in order, on every side alike.
+-- A packet over the peer's read buffer is truncated and lost; overflow waits for the next net tick.
 M.TICK_CMDS_MAX_BYTES = 8192
 M._tick_carry_n = 0   -- net ticks this level that carried commands over
 
--- cmds split into the ones that fit a packet of base bytes with no cmds, and
--- the rest (nil when all fit). The packet's array is the cmds' encodings
--- joined by commas, so the sum is exact. The first always goes.
+-- The packet's array is the cmds' encodings joined by commas, so the sum is exact.
 local function split_tick_cmds(base, cmds)
   local total = base
   for i, cmd in ipairs(cmds) do
@@ -5834,15 +4670,12 @@ local function split_tick_cmds(base, cmds)
   return cmds, nil
 end
 
--- Sends cmds' tick_cmds; returns the send result, the cmds sent and the ones
--- carried to the next net tick (nil when none).
 local function send_tick_cmds_packet(net_tick, state_hash, cmds, player_id, game_tick)
   local packet = stamp_epoch(protocol.make_tick_cmds_packet(net_tick, state_hash, cmds,
     player_id))
   packet.ra = result_age(game_tick)
   if not M.is_host then
-    packet.ep = M._restart_epoch   -- TASK-470: the host drops another run's ticks
-    -- TASK-253: the newest complete snapshot capture (seq, host tick)
+    packet.ep = M._restart_epoch   -- the host drops another run's ticks
     local ok, sa, st = pcall(host_authority.snapshot_ack_state)
     if ok and sa ~= nil then packet.sa, packet.st = sa, st end
   end
@@ -5861,36 +4694,21 @@ end
 function M.on_net_tick_boundary(game_tick)
   if not M.enabled or not M.lobby_ready then return true end
 
-  -- W19-02: on every side, the confirmed item uses held to their host tick
-  -- `at` run at the boundary that reaches it, before the hash (same tick on
-  -- host and joiner). Never loads the module.
+  -- Held item uses run before the hash, at the same tick on every side.
   if M.store and type(package.loaded["mod.net.shop_item"]) == "table" then
     pcall(package.loaded["mod.net.shop_item"].run_held, M.store, M)
   end
 
-  -- W17B (TASK-716): the host's Midas bonuses booked since the last boundary
-  -- go out as confirmed shop_midas_pay in this boundary's tick packet. Read
-  -- through package.loaded: no shop module, no Midas (never loaded here).
   if M.is_host and M.store and type(package.loaded["mod.net.shop_item"]) == "table" then
     pcall(package.loaded["mod.net.shop_item"].flush_midas, M.store, M)
   end
 
   local state_hash = sync_check.compute_state_hash(M.store)
 
-  -- Play lock (G-5): a client request relayed into local_commands before the
-  -- lock started would otherwise run here, during the lock. Checked before
-  -- the send so no side runs what the host drops (command_exec.execute
-  -- would drop it on the host only, and the client would run it). Every
-  -- request is checked whatever its pid: the host's own requests are refused
-  -- during the lock too (game_hooks.block_until_heroes_in,
-  -- command_exec.execute). The host's own results pass, as in execute.
+  -- Filter before the send, so no side runs what the host drops.
   M.local_commands = host_filter_locked_cmds(M.local_commands, M.local_player_id, true)
-  -- Gold gate (TASK-068): spends the shared gold cannot pay are dropped here,
-  -- before the send, so no side runs them.
   M.local_commands = host_filter_unpaid_cmds(M.local_commands, M.store)
 
-  -- Send local commands with the tick (new format: cmd_type + cmd_data).
-  -- What did not fit runs at the next net tick on every side (carry).
   local _, sent_cmds, carry = send_tick_cmds_packet(M.current_net_tick, state_hash,
       M.local_commands, M.local_player_id, game_tick)
   if carry then
@@ -5919,14 +4737,12 @@ function M.on_net_tick_boundary(game_tick)
   tap_counts_reset()
   M._complex_reqs, M._complex_reqs_at = {}, wall_now()
 
-  -- No freeze — always advance. Commands sync via tick boundary execution.
-  -- Late-arriving peer commands are executed immediately in handle_tick_cmds.
+  -- Never freeze for the peer: late commands run on arrival in handle_tick_cmds.
   return M.advance_net_tick()
 end
 
 function M.advance_net_tick()
-  -- Runs from love.update with no outer pcall: a detector error must not
-  -- stop the game or skip this tick's commands (security P-2).
+  -- No outer pcall here: a detector error must not stop the game or skip this tick's commands.
   local ok, err = pcall(sync_check.check_desync_n_player, M.current_net_tick, M.pending_ticks,
       M.local_player_id, sync_check.compute_state_hash(M.store))
   if not ok then
@@ -5938,7 +4754,6 @@ function M.advance_net_tick()
   end
   M.execute_tick_commands(M.current_net_tick)
 
-  -- Clean up old tick data
   local oldest_to_keep = M.current_net_tick - 10
   for tick in pairs(M.pending_ticks) do
     if tick < oldest_to_keep then M.pending_ticks[tick] = nil end
@@ -5952,10 +4767,7 @@ function M.advance_net_tick()
 
   M.current_net_tick = M.current_net_tick + 1
 
-  -- NOTE: Do NOT reseed math.random here. Reseeding mid-tick kills game
-  -- coroutines (enemy spawners, hero AI, ability scripts) causing blue screen
-  -- crashes. Determinism is achieved via lockstep tick sync + pre-generated
-  -- values sent in command packets (e.g. fireball positions, soldier type).
+  -- Never reseed math.random here: reseeding mid-tick kills game coroutines.
 
   return true
 end
@@ -5976,13 +4788,11 @@ function M.check_can_advance()
     log.error("Timeout waiting for tick %d (waited %dms) — force-advancing",
         M.waiting_for_tick, math.floor(wait_time))
 
-    -- Force-advance to prevent permanent freeze when peer crashes/disconnects
     M.waiting_for_tick = nil
     M.waiting_for_players = {}
     M.game_paused = false
     if M.on_game_resumed then M.on_game_resumed() end
 
-    -- Show timeout warning to player
     rawset(_G, "_mp_last_ping", "PEER TIMEOUT — game desynced")
     rawset(_G, "_mp_last_ping_frame", rawget(_G, "_mp_frame") or 0)
 
@@ -5991,10 +4801,6 @@ function M.check_can_advance()
 
   return false
 end
-
---------------------------------------------------------------------------------
--- Send Logs to Peer
---------------------------------------------------------------------------------
 
 function M.send_logs()
   if not M.lobby_ready then return end
@@ -6013,13 +4819,7 @@ function M.send_logs()
   end)
 end
 
---------------------------------------------------------------------------------
--- Update Loop (delegates to sub-modules)
---------------------------------------------------------------------------------
-
--- TASK-202: the body runs once a frame, on the frame's first call (before
--- its ticks); the gate is transport.new_frame_gate. A stub transport gives
--- no gate, and then every call runs.
+-- The body runs once a frame, on the frame's first call; a stub transport gives no gate.
 local update_gate = nil
 pcall(function()
   local gate = transport_module and transport_module.new_frame_gate()
@@ -6028,25 +4828,21 @@ end)
 
 function M.update()
   if update_gate and not update_gate() then return end
-  local mv = M._move_net   -- TASK-660: a world map move runs
+  local mv = M._move_net   -- a world map move runs
   if mv then M._move_frame(mv, wall_now()) end
-  M._late_frame_begin()   -- TASK-369: late command budget, once a frame
-  -- Host: the tick this frame's steps start from (result age, TASK-250).
-  -- Runs before main_hook's steps and before this frame's flushes below.
+  M._late_frame_begin()   -- late command budget, once a frame
+  -- Must run before main_hook's steps and this frame's flushes.
   if M.is_host and M.store and type(M.store.tick) == "number" then
     M._frame_tick_prev = M._frame_tick
     M._frame_tick = M.store.tick
   end
-  -- Check delayed start_battle (non-ready player countdown)
   pcall(function() command_exec.check_delayed_start() end)
 
-  -- Check for pending hook reset
   if rawget(_G, "_mp_reset_hooks_pending") then
     rawset(_G, "_mp_reset_hooks_pending", false)
     M.reset_hooks()
   end
 
-  -- Update network layer (transport)
   if transport and transport.update then
     local update_ok, update_err = pcall(transport.update)
     if not update_ok then
@@ -6055,7 +4851,6 @@ function M.update()
 
     local recv_ok, recv_err = pcall(function()
       local messages = transport.receive_all()
-      -- Debug: log message count when paused
       if M.game_paused then
         M._paused_poll_count = (M._paused_poll_count or 0) + 1
         if M._paused_poll_count % 30 == 1 then
@@ -6063,8 +4858,7 @@ function M.update()
             M._paused_poll_count, #messages, tostring(M.waiting_for_tick))
         end
       end
-      -- One pcall per packet: a packet that throws must not drop the rest
-      -- of this frame's packets (security P-4 of the TASK-021 review).
+      -- One pcall per packet: a throwing packet must not drop the rest of this frame's.
       for _, msg in ipairs(messages) do
         local ok, err = pcall(function()
           if msg.packet then
@@ -6085,13 +4879,11 @@ function M.update()
     end
   end
 
-  -- TASK-157: alive packets and the silence watch, after this frame's packets.
   local watch_ok, watch_err = pcall(M.update_peer_watch)
   if not watch_ok then
     log.error("[PEER_WATCH] watch step failed: %s", tostring(watch_err):sub(1, 120))
   end
 
-  -- Delegate to sub-modules (all wrapped in pcall for safety)
   pcall(game_hooks.update)
   pcall(powers.try_hook_power_buttons)
   pcall(powers.update_fireball_spawns)
@@ -6099,12 +4891,9 @@ function M.update()
   pcall(pause_sync.try_hook_notification_view)
   pcall(pause_sync.check_notification_pause)
   pcall(pause_sync.update_countdown)
-  -- While MP-paused no game tick advances; transport above keeps pumping and
-  -- pause control runs on arrival. Held late commands run once play resumes.
   pcall(M.flush_held_late_cmds)
   pcall(host_authority.update)
-  -- Team votes (TASK-327a): the host's timer, disconnects and closes; an
-  -- open vote is still judged after the lobby drops (its voters left).
+  -- An open vote is still judged after the lobby drops (its voters left).
   if M.is_host and (M.lobby_ready or vote.is_open()) then
     local vote_ok, vote_err = pcall(vote.update)
     if not vote_ok then log.error("VOTE update failed: %s", short(vote_err, 160)) end
@@ -6112,7 +4901,6 @@ function M.update()
   pcall(target_sync.update)
   pcall(combat_events.update)
 
-  -- Restore deterministic random if scheduled
   pcall(function()
     local restore_at = rawget(_G, "_mp_restore_random_at")
     if restore_at and (rawget(_G, "_mp_frame") or 0) >= restore_at then
@@ -6121,7 +4909,6 @@ function M.update()
     end
   end)
 
-  -- Update co-op systems
   pcall(function()
     if M.lobby_ready then
       gold.update()
@@ -6131,20 +4918,12 @@ function M.update()
     end
   end)
 
-  -- Send level info once per level entry (TASK-107): armed by M.init and by
-  -- a restart (game:restart keeps the store and sets tick 0, all/game.lua
-  -- :185-190), sent once the level's store has level_idx and main_hook's
-  -- sync start is over (the peer has loaded, and send_game_command refuses
-  -- level_info while input is locked). Only our own entry arms it, never a
-  -- received packet, so two sides cannot ping-pong.
+  -- Only our own level entry arms level_info, never a received packet, so two sides can't ping-pong.
   pcall(function()
     local game_gui = package.loaded["all-desktop.game_gui"]
         or package.loaded["game_gui"]
     local store = game_gui and game_gui.game and game_gui.game.store
-    -- Only the store init was given (S107-1): between the next level's
-    -- game:init (game_gui.game set) and main_hook's lockstep.init, the new
-    -- store's tick 0 is not a restart. game.store is simulation.store
-    -- (all/game.lua:148), the store init gets (main_hook.lua:259, :306).
+    -- game:init sets the new store before lockstep.init, so its tick 0 is not a restart.
     if type(store) ~= "table" or store ~= M.store then return end
     local tick = store.tick
     if type(tick) == "number" then
@@ -6159,13 +4938,12 @@ function M.update()
         and (main_hook._input_locked or main_hook._waiting_for_sync_start) then
       return
     end
-    -- Cleared first: a send that throws is not retried every frame.
+    -- Cleared first so a throwing send isn't retried every frame.
     M._level_info_pending = false
     M.send_level_info()
   end)
-  pcall(M._shop_bag_update, M.store)   -- TASK-716: our bag to the host, once a level entry
+  pcall(M._shop_bag_update, M.store)   -- our bag to the host, once a level entry
 
-  -- Hero spawning
   pcall(function()
     if M.lobby_ready then
       hero_spawn.set_state({
@@ -6180,15 +4958,10 @@ function M.update()
     end
   end)
 
-  -- Check if we can resume from pause
   pcall(function()
     if M.game_paused then M.check_can_advance() end
   end)
 end
-
---------------------------------------------------------------------------------
--- Status
---------------------------------------------------------------------------------
 
 function M.get_status()
   local connected = false

@@ -1,5 +1,4 @@
--- KR1 hero skills, 5-slot grid (TASK-702, design option B:
--- docs/design/kr1-persistent-hero-skill-panel.md R2-R6).
+-- KR1 hero skills, 5-slot grid.
 --
 -- One source of truth for every KR1 hero's 5 skills:
 --   * hr_order 1: signature A, the ability vanilla ranks at levels 2/5/8;
@@ -9,12 +8,11 @@
 -- which is GS.skill_points_for_hero_level[10] (kr1/game_settings.lua:79-90).
 --
 -- Every signature key, rank value and A/B split below was read from
--- decompiled/kr1/kr1/game_templates.lua (xp_level_steps at the lines in
+-- KR1 game_templates.lua (xp_level_steps at the lines in
 -- SIG_LINES) and the level-up scripts in kr1/game_scripts.lua.
 --
--- What this module does NOT do (other lanes): the entity-side rank and trait
--- scaling at insert (R4.2, hero_spawn), saves (R6, hero_save / save_sync),
--- the room panel and frame registration (R5, mod/ui). They read this file.
+-- Insert-side scaling (hero_spawn), saves (hero_save / save_sync) and the
+-- room panel (mod/ui) live elsewhere and read this file.
 --
 -- The hero room builds each icon's frame name from hr_icon
 -- (all-desktop/screen_map.lua:6285-6288: "heroroom_upgradeIcons00" ..
@@ -46,8 +44,8 @@ M.HEROES = {
   "hero_hacksaw", "hero_thor", "hero_10yr",
 }
 
--- The three shared traits (R3). factor[r] is the scale at rank r; the
--- insert-side code applies it (R4.2). icon/disabled are the mod-art names.
+-- The three shared traits. factor[r] is the scale at rank r, applied at
+-- insert. icon/disabled are the mod-art names.
 M.TRAITS = {
   { key = "mp_vitality", hr_order = 3, hr_icon = 927, title = "Vitality",
     icon = "mp_trait_vitality", factor = { 1.05, 1.10, 1.15 },
@@ -72,8 +70,8 @@ M.TRAITS = {
     } },
 }
 
--- Per hero: info.i18n_key (game_templates.lua), atlas ("go_" .. template,
--- lua-mod heroes-and-ownership "Hero Texture Atlas Loading"), the KR1 string
+-- Per hero: info.i18n_key (game_templates.lua), atlas ("go_" .. template;
+-- not loaded by default for a peer's hero), the KR1 string
 -- that names both abilities (title_src, en.lua) and the two signatures.
 -- Each signature: key (the skill's own name in tt.hero.skills), title (KR1's
 -- own English ability name from title_src), hr_icon, frame (fullhd size;
@@ -369,7 +367,7 @@ end
 -- Signature frames the running game lacks. has_frame(atlas, frame) is the
 -- caller's check against the live image db (frames above are from the 2021
 -- decompile). Returns a sorted list of "hero.key:frame"; empty = all there.
--- R5: a hero whose list isn't empty doesn't get its KR1 panel.
+-- A hero whose list isn't empty doesn't get its KR1 panel.
 function M.missing_icons(has_frame)
   local out = {}
   for _, hero in ipairs(M.HEROES) do
@@ -387,7 +385,7 @@ function M.missing_icons(has_frame)
   return out
 end
 
--- Template patch (R4.1) -------------------------------------------------
+-- Template patch ---------------------------------------------------------
 
 local function new_skill(cc)
   if type(cc) == "function" then
@@ -449,7 +447,7 @@ function M.patch_templates(entities, cc)
   return patched, problems
 end
 
--- Strings (R5) ----------------------------------------------------------
+-- Strings ---------------------------------------------------------------
 
 -- The keys the hero room reads (screen_map.lua:6199, 6219):
 -- <i18n>_<KEY>_TITLE and <i18n>_<KEY>_DESCRIPTION_<1..3>, upper case.
@@ -463,8 +461,8 @@ end
 
 -- Adds every title and rank line for the 13 heroes' 5 skills to strings_tbl
 -- (a locale's msgs table), only where the key is nil: a string the game or
--- another lane already has stays. Returns the count added. A game switch
--- swaps the msgs table (TASK-665), so the caller runs this on each new one.
+-- other code already has stays. Returns the count added. A game switch
+-- swaps the msgs table, so the caller runs this on each new one.
 function M.register_strings(strings_tbl)
   if type(strings_tbl) ~= "table" then return 0 end
   local added = 0
@@ -486,11 +484,11 @@ function M.register_strings(strings_tbl)
   return added
 end
 
--- Trait art (R5: original mod art, never a text stand-in) ---------------
+-- Trait art (original mod art, never a text stand-in) -------------------
 
 -- The injector packs only mod/**/*.lua, so the trait PNGs ship as one Lua
 -- module returning { [name] = "<png bytes>" } for the 6 names in
--- trait_icon_names(). Nothing ships until the art lane adds it.
+-- trait_icon_names().
 M.TRAIT_ART_MODULE = "mod.content.kr1_trait_art"
 M.MAX_TRAIT_PNG_BYTES = 256 * 1024
 M.MAX_TRAIT_SIDE = 256
@@ -557,7 +555,7 @@ function M.load_trait_icons(live)
   return out
 end
 
--- Points and validation (R2, R6) ----------------------------------------
+-- Points and validation -------------------------------------------------
 
 local function is_int(v)
   return type(v) == "number" and v == v and v % 1 == 0
@@ -603,7 +601,7 @@ function M.cost_of(hero_name, skills)
   return spent, bad[1]
 end
 
--- R6 check, on load and on receipt. Returns ok, a fresh skills table with
+-- Check on load and on receipt. Returns ok, a fresh skills table with
 -- all 5 keys (the bought ranks when ok, all 0 when not: the refund),
 -- spent, budget and the reason ("unknown hero", "bad key <k>",
 -- "over budget"). xp is clamped as level_of does. The room lists only the

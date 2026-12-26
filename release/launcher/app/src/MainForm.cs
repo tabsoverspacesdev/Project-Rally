@@ -2,7 +2,7 @@
 // Core DLL only) that shows the pages in ui/. The page and the launcher talk only
 // through postMessage. There is no local web server, no host objects, and the view
 // can't leave the launcher's own pages.
-// The window has no Windows title bar (TASK-283): FramelessForm drops the caption and keeps
+// The window has no Windows title bar: FramelessForm drops the caption and keeps
 // the system's left, right and bottom frame, and the page draws its own bar (WindowFrame.cs).
 using System;
 using System.Collections.Generic;
@@ -32,7 +32,7 @@ namespace CoopLauncher
         const int MaxFontBytes = 2 * 1024 * 1024;
         int _pressTick = Environment.TickCount - 100000;   // the last press on the page's title bar
         Point _pressAt;
-        bool _inLoop, _closeAfterLoop;    // the system move or size loop is running (S283-2)
+        bool _inLoop, _closeAfterLoop;    // the system move or size loop is running
         bool? _sentMax;                   // the maximized state the page last heard
 
         public MainForm(bool dev, Launcher launcher, string page, string shot, Size? size)
@@ -41,8 +41,8 @@ namespace CoopLauncher
             _launcher = launcher;
             // After an update is handed to the staged launcher, this window closes.
             _launcher.OnRestart = () => BeginInvoke((Action)Close);
-            // TASK-648: when the world map build ends, Home gets the new world state (no restart).
-            // TASK-683: the worker may end before or after the window closes (UiPost: nothing then).
+            // When the world map build ends, Home gets the new world state (no restart).
+            // The worker may end before or after the window closes (UiPost: nothing then).
             _launcher.OnWorld = w => UiPost.Try(this, () => SendWorld(w));
             _page = page;
             _shot = shot;
@@ -53,7 +53,7 @@ namespace CoopLauncher
             StartPosition = FormStartPosition.CenterScreen;
             // The minimum is set before the handle exists: once it does, Form.MinimumSize moves the
             // window by SetWindowPos with no SWP_NOACTIVATE, which activates the hidden form and hands
-            // this process the foreground (every hidden shot run stopped there, rel-w11). The screen's
+            // this process the foreground (every hidden shot run stopped there). The screen's
             // DPI is the window's: GetDeviceCaps gives the system DPI on every DC.
             float s;
             using (var screen = Graphics.FromHwnd(IntPtr.Zero)) s = screen.DpiX / 96f;
@@ -73,11 +73,11 @@ namespace CoopLauncher
             Move += (o, e) => { if (_controller != null) _controller.NotifyParentWindowPositionChanged(); };
         }
 
-        // A --shot run never takes the keyboard from whatever the owner is typing in: the window
+        // A --shot run never takes the keyboard from whatever the user is typing in: the window
         // shows without activation, and ShotWindow raises it above the rest without activating.
         protected override bool ShowWithoutActivation { get { return _shot != null; } }
 #if RIG_SHOTS
-        // TASK-671 (f), the test exe's shot run only (tests/RigShots.cs; never in a player exe):
+        // The test exe's shot run only (tests/RigShots.cs; never in a player exe):
         // the window is never shown, so Load never runs and the page starts here; a start failure
         // is kept here instead of a message box; only the commands RigAllow passes reach the
         // launcher (the reads Home makes at load), every other one is refused.
@@ -85,7 +85,7 @@ namespace CoopLauncher
         internal string RigStartError;
         internal CoreWebView2Controller RigController { get { return _controller; } }
         // WebView2 makes the controller with a hidden parent not visible: the page is then
-        // "hidden", never draws and gives no picture (exit 6, rel-w11). Only the browser's own
+        // "hidden", never draws and gives no picture (exit 6). Only the browser's own
         // child window is marked visible; the form stays hidden (RigShown checks before every picture).
         internal async Task RigStart()
         {
@@ -103,7 +103,7 @@ namespace CoopLauncher
         void WindowAction(WindowFrame.Op op)
         {
             // The system loop below still runs posted messages, this one included: start no
-            // second loop inside it, and close only once it has returned (S283-2).
+            // second loop inside it, and close only once it has returned.
             if (_inLoop)
             {
                 if (op == WindowFrame.Op.Close) _closeAfterLoop = true;
@@ -130,7 +130,7 @@ namespace CoopLauncher
             }
             else if (WindowState != FormWindowState.Normal) return;
             // The press may be over by now; a loop started without the left button would follow
-            // the mouse (S283-1).
+            // the mouse.
             if ((MouseButtons & MouseButtons.Left) == 0) return;
             _inLoop = true;
             try
@@ -168,7 +168,7 @@ namespace CoopLauncher
         {
             try
             {
-                // The exe's folder is off the DLL search path (Program.Main, S197-8): name it
+                // The exe's folder is off the DLL search path (Program.Main): name it
                 // for the loader, before anything loads it.
 #if RIG_SHOTS
                 if (AppInfo.RigShotsAppDir != null) CoreWebView2Environment.SetLoaderDllFolderPath(AppInfo.RigShotsAppDir); else
@@ -276,7 +276,7 @@ namespace CoopLauncher
             var args = argsObj as IDictionary<string, object>;
             if (cmd == null) return;
 #if RIG_SHOTS
-            if (RigAllow != null && !RigAllow(cmd)) return;   // no reply: a refusal text would show in the page's co-op note (TASK-648 item 6)
+            if (RigAllow != null && !RigAllow(cmd)) return;   // no reply: a refusal text would show in the page's co-op note
 #endif
             // The page's script runs: a launcher started by an update confirms it here.
             _launcher.PageReady();
@@ -301,7 +301,7 @@ namespace CoopLauncher
             }
             if (cmd == "addons_import")
             {
-                // TASK-314 CM2.1: the path comes only from the native dialog, opened after this
+                // The path comes only from the native dialog, opened after this
                 // handler returns (as for locate). The page sends the mode, never a path.
                 object modeObj = null;
                 if (args != null) args.TryGetValue("mode", out modeObj);
@@ -319,7 +319,7 @@ namespace CoopLauncher
             }
             if (cmd == "launcher_uninstall")
             {
-                // TASK-315 c: the yes is a native dialog, so the page alone can't uninstall.
+                // The yes is a native dialog, so the page alone can't uninstall.
                 BeginInvoke((Action)(() => ConfirmUninstall(idObj)));
                 return;
             }
@@ -334,9 +334,9 @@ namespace CoopLauncher
 
         // Set when the player said yes; Program runs the uninstall once the window is gone.
         public bool UninstallAsked { get; private set; }
-        bool _confirmingUninstall;   // S315U-4: one confirm at a time
-        int _busyWork;               // S315U-6: update or co-op requests still running (UI thread only)
-        int _uninstallDeclines;      // S315U-9
+        bool _confirmingUninstall;   // one confirm at a time
+        int _busyWork;               // update or co-op requests still running (UI thread only)
+        int _uninstallDeclines;
         DateTime _lastUninstallNo;
         static readonly HashSet<string> BusyCommands = new HashSet<string> { "update_apply", "coop_reapply", "mod_install", "mod_update", "mod_remove" };
 
@@ -369,7 +369,7 @@ namespace CoopLauncher
                     : "Your games and their saves are not touched.");
             var answer = MessageBox.Show(this, text, AppInfo.DisplayName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) { _uninstallDeclines++; _lastUninstallNo = DateTime.UtcNow; Reply(id, true, new Dictionary<string, object> { { "uninstalling", false } }, null); return; }
-            // WARDEN-195: the box pumps page messages, so work may have started while it was open.
+            // The box pumps page messages, so work may have started while it was open.
             // Checked again after the yes; not counted as a No.
             string busyNow = Uninstall.YesProblem(_busyWork > 0);
             if (busyNow != null)
@@ -446,9 +446,9 @@ namespace CoopLauncher
             Close();
         }
 
-        // The window as it shows on screen, so its corners and edges can be checked (TASK-283).
+        // The window as it shows on screen, so its corners and edges can be checked.
         // The page picture above has no window around it. A plain grey backdrop goes behind the
-        // window first, so no other window or desktop shows in the margin (S283-4).
+        // window first, so no other window or desktop shows in the margin.
         async Task ShotWindow(string path)
         {
             var r = Rectangle.Inflate(Bounds, 16, 16);

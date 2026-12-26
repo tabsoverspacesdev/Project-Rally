@@ -1,4 +1,4 @@
-// The Addons list (TASK-259 step 3): src/Addons.cs against the mod's rules in
+// The Addons list: src/Addons.cs against the mod's rules in
 // mod/coop/addons.lua. Fake save folders under the test temp folder only; no link is made
 // (a stand-in predicate plays one).
 using System;
@@ -175,7 +175,7 @@ namespace CoopLauncher
             Check(Addons.Classify(new[] { "addon.json", "addon.lua" }, out w) == "rules", "classify: addon.lua alone is Rules");
             Check(Addons.Classify(new[] { "Addon.json" }, out w) == "refused", "classify: top-level names are exact");
             Check(Addons.Classify(new[] { "MOD/x.png" }, out w) == "refused" && w == "it changes the co-op mod", "classify: MOD/ refused");
-            // T3's order and words: SEC8 names, then case-only twins, then SEC10 types.
+            // Order and words: bad names, then case-only twins, then disallowed types.
             foreach (var bad in new[] { "kr1/CON.lua", "kr1/nul.txt", "kr1/com1", "img/.x.png", "a b/x.png", "kr1/\u00e9.lua", "kr1/" + new string('a', 252) + ".lua" })
                 Check(Addons.Classify(new[] { "addon.json", bad }, out w) == "refused" && w == "a file or folder name add-ons can't use", "classify: SEC8 refuses " + (bad.Length > 30 ? "a 260-byte name" : bad));
             Check(Addons.Classify(new[] { "addon.json", "img/A.png", "img/a.png" }, out w) == "refused" && w == "two files differ only in letter case", "classify: case-only twins refused");
@@ -186,10 +186,10 @@ namespace CoopLauncher
             Check(Addons.Classify(new[] { "addon.json", "kr1/CON.lua", "lib/x.dll" }, out w) == "refused" && w == "a file or folder name add-ons can't use", "classify: per file, names before types");
         }
 
-        // F2 parity with the game (TASK-565). The first nine names and the bad UTF-8 row are
-        // tests/lua/coop/test_t259_addons.lua section S (TASK-563 part B), same verdicts; keep the
-        // two lists in step. The rest cover every other range TASK-563 B newly refuses (review
-        // note 1) and the edges of each refuse class.
+        // F2 parity with the game. The first nine names and the bad UTF-8 row are
+        // tests/lua/coop/test_t259_addons.lua section S, same verdicts; keep the
+        // two lists in step. The rest cover every other refused range
+        // and the edges of each refuse class.
         static void AddonNameParityTests(string tmp)
         {
             string save = Path.Combine(tmp, "addons-names", "save"), root = Path.Combine(save, Addons.RootName);
@@ -220,7 +220,7 @@ namespace CoopLauncher
                 Tuple.Create("U+FE10 just past the selectors", "A\uFE10B", true),
                 Tuple.Create("marks broken by a letter", "e\u0301\u0301a\u0301\u0301", true),
                 Tuple.Create("[unknown] with more after it", "[unknown]x", true),
-                // TASK-595 (name_filter after TASK-594): the 7 new drop ranges, ends and neighbours.
+                // name_filter: the 7 drop ranges, ends and neighbours.
                 Tuple.Create("U+1680 Ogham space mark", "A\u1680B", false),
                 Tuple.Create("U+1680 alone", "\u1680", false),
                 Tuple.Create("U+167F and U+1681 kept", "A\u167F\u1681", true),
@@ -260,7 +260,7 @@ namespace CoopLauncher
                 Tuple.Create("space and marks", " \u0301\u20D0", false),
                 Tuple.Create("NBSP U+3000 and a mark", "\u00A0\u3000\u1DC0", false),
                 Tuple.Create("one mark on a letter", "a\uFE20", true),
-                // TASK-594's honest names that must not change.
+                // Honest names that must not change.
                 Tuple.Create("one char", "a", true),
                 Tuple.Create("Arabic", "\u0645\u0631\u062D\u0628\u0627", true),
                 Tuple.Create("Hebrew", "\u05E9\u05DC\u05D5\u05DD", true),
@@ -284,7 +284,7 @@ namespace CoopLauncher
             Directory.CreateDirectory(Path.Combine(textDir, "img"));
             File.WriteAllBytes(Path.Combine(textDir, "addon.json"), Encoding.GetEncoding(28591).GetBytes("{\"id\": \"t-text\", \"name\": \"T\", \"version\": \"1.0.0\", \"author\": \"x\xff\"}"));
             File.WriteAllText(Path.Combine(textDir, "img", "x.png"), "x");
-            // S563B-1: Y is turned on, and a second folder with Y's id has a name the game refuses.
+            // Y is turned on, and a second folder with Y's id has a name the game refuses.
             // addons.lua's scan skips a folder look_at returns nil for before counting twins, so
             // the game runs Y; the launcher must show Y on and not "two folders share id".
             string yDir = Path.Combine(root, "y-ok"), zDir = Path.Combine(root, "z-badname");
@@ -358,7 +358,7 @@ namespace CoopLauncher
             // rally-addons' own write time moves when a file appears in it; everything else is identical.
             Func<List<string>, IEnumerable<string>> rest = t => t.Where(x => !x.StartsWith(en + "|") && !x.StartsWith(root + "|"));
             Check(after.Count == before.Count + 1 && after.Any(x => x.StartsWith(en + "|")) && rest(after).SequenceEqual(rest(before)), "switch: only enabled.json is added; nothing else changes");
-            // SEC3: a Rules addon needs the pin of its files as they are now.
+            // A Rules addon requires the current pin of its files.
             Throws<InvalidOperationException>(() => Addons.SetEnabled(save, "rules-b", true), "SEC3: no consent pin, a Rules addon stays off");
             Throws<InvalidOperationException>(() => Addons.SetEnabled(save, "rules-b", true, null, null, new string('0', 64)), "SEC3: a pin that isn't the files' stays off");
             Check(bytes() == file(new[] { eA }), "SEC3: ... and nothing was written");
@@ -380,7 +380,7 @@ namespace CoopLauncher
             Addons.SetEnabled(save, "mod-d", false);
             Check(bytes() == file(new[] { eGone, eB }), "switch: other entries kept as they are, in order; a refused one can go off");
 
-            // SEC4: Look to Rules. A Look addon that gains a .lua is refused until asked again.
+            // Look to Rules: a Look addon that gains a .lua is refused until re-approved.
             Addons.SetEnabled(save, "look-a", true);
             File.WriteAllText(Path.Combine(root, "f-look-a", "img", "y.lua"), "x");
             var fa = Addons.Scan(save).List.First(a => a.Id == "look-a");
@@ -455,7 +455,7 @@ namespace CoopLauncher
             try
             {
                 // The test tool stands in for the consent screen: it sends the pin the list shows,
-                // as the page does after the player says yes (SEC3).
+                // as the page does after player approval.
                 if (args[1] == "set" && args.Length == 5)
                 {
                     var shown = Addons.Scan(save).List.FirstOrDefault(a => a.Id == args[3]);
@@ -524,15 +524,15 @@ namespace CoopLauncher
                 "T1: 65,536 bytes read, one more is unreadable");
         }
 
-        // TASK-314: PIN1, the SEC8 path rules, SEC10 and MZ, the Tested list.
-        // PIN1 test vector, shared with the game's stub test (T3). Files, in byte order:
+        // PIN1, the path rules, allowed types and MZ, the Tested list.
+        // PIN1 test vector, shared with the game's stub test. Files, in byte order:
         //   addon.json          {"id": "pin-vector", "name": "PIN1 vector", "version": "1.0.0"}\n
         //   addon.lua           return {}\n
         //   img/a.png           89 50 4E 47 00 0A
         //   kr1/data/Tower.lua  (empty)
         const string PinVectorRules = "10db26b17316954d759fa55ba171c502a0636a8e5c03822d392d89020927fed4";
         const string PinVectorLook = "a2803454ecf51b64464a0d1702c1afe0061d7531b4a1d4379411af12d6306a40";
-        // The same files plus img/B.png = 42 (WARDEN-178; T3 checks the same values).
+        // The same files plus img/B.png = 42.
         const string PinVectorOrderRules = "f7742248dd301a5b49f0c36bd1d9f999f34ae8d1c71bad88d4d720469a95b253";
         const string PinVectorOrderLook = "174e070b5a33f69578a551512d01359dae6fc6f5df8c9b3a702c4587eac8a466";
 
@@ -552,7 +552,7 @@ namespace CoopLauncher
             Func<FileSystemInfo, bool> noLink = f => (f.Attributes & FileAttributes.ReparsePoint) != 0;
             Check(AddonPin.FromBytes(PinVectorFiles(), false) == PinVectorRules, "PIN1: the shared test vector (Rules)");
             Check(AddonPin.FromBytes(PinVectorFiles(), true) == PinVectorLook, "PIN1: the shared test vector (Look, names and sizes)");
-            // WARDEN-178 item 2: with img/B.png (one byte 42) the byte order (B before a) differs
+            // With img/B.png (one byte 42) the byte order (B before a) differs
             // from a case-folded order, so a sort that folds case fails here.
             var ordered = PinVectorFiles();
             ordered.Add(new KeyValuePair<string, byte[]>("img/B.png", new byte[] { 0x42 }));
@@ -594,7 +594,7 @@ namespace CoopLauncher
             }
             finally { AddonPin.TestedOverride = null; }
 
-            // SEC10 and MZ: Rally won't turn such an addon on, Look or Rules.
+            // Disallowed types and MZ: Rally won't turn such an addon on, Look or Rules.
             string dll = Path.Combine(save, Addons.RootName, "dll");
             Directory.CreateDirectory(Path.Combine(dll, "lib"));
             File.WriteAllText(Path.Combine(dll, "addon.json"), "{\"id\": \"has-dll\", \"name\": \"D\", \"version\": \"1.0.0\"}");
@@ -611,7 +611,7 @@ namespace CoopLauncher
             Throws<InvalidOperationException>(() => Addons.SetEnabled(save, "has-dll", true, null, null, hd.Pin), "SEC10: it can't be turned on");
             Throws<InvalidOperationException>(() => Addons.SetEnabled(save, "has-mz", true), "MZ: a Look addon with a program file can't be turned on");
 
-            // SEC8 path rules.
+            // Path rules.
             int d = lim.MaxDepth;
             foreach (var bad in new[] { "../x.lua", "a/../x.lua", "./x.lua", "a//x.lua", "a:b.lua", "kr1/CON.lua", "kr1/con", "kr1/Lpt9.png", "x~1.png", ".hidden/x.lua",
                 "a./x.lua", "a b/x.lua", "kr1/\u00e9.lua", "kr1/\uFF41.lua", new string('a', 256) + ".lua", string.Join("/", Enumerable.Range(0, 17).Select(i => "d")) + "/x.png" })
@@ -622,7 +622,7 @@ namespace CoopLauncher
             Check(AddonPin.SetProblem(new[] { "addon.json", "kr1/a.LUA", "img/b.Png" }, d) == null, "SEC10: extensions in any case");
             Check(AddonPin.SetProblem(new[] { "addon.json", "kr1/a" }, d) != null && AddonPin.SetProblem(new[] { "addon.json", "kr1/a.json" }, d) != null, "SEC10: no extension, or .json, refused");
 
-            // Optional: the hash time for the owner's cap question (KR_PIN_TIMING=1).
+            // Optional: the hash time (KR_PIN_TIMING=1).
             if (Environment.GetEnvironmentVariable("KR_PIN_TIMING") == "1")
                 foreach (int mb in new[] { 64, 200 })
                 {
@@ -639,7 +639,7 @@ namespace CoopLauncher
                 }
         }
 
-        // A zip written by hand, so the tests can make every lie SEC7 refuses.
+        // Hand-crafted zip builder for testing malformed archive rejections.
         sealed class ZEnt
         {
             public string Name; public byte[] Data; public int Method = 8; public int Flags;
@@ -801,7 +801,7 @@ namespace CoopLauncher
             Throws<InvalidOperationException>(() => AddonImport.DeleteOwn(save, Path.Combine(save, "import-0123456789ab.tmp"), new List<string> { "x" }, new List<string>()), "cleanup: refuses a root that isn't rally-addons");
             Check(File.Exists(Path.Combine(root, "my-mod-v1", "addon.json")), "cleanup: ... and deleted nothing");
 
-            // Script imports (S3, SEC9).
+            // Script imports.
             string sf = Path.Combine(tmp, "addons-import", "scripts");
             Directory.CreateDirectory(sf);
             File.WriteAllText(Path.Combine(sf, "gold_mod.lua"), "return { init = function(self) end }\n");
@@ -826,25 +826,25 @@ namespace CoopLauncher
             refused("SEC9: a script in the game folder", () => AddonImport.FromScripts(new[] { Path.Combine(sf, "gold_mod.lua") }, save, sf));
             refused("SEC9: a script in rally-addons", () => AddonImport.FromScripts(new[] { Path.Combine(sd, "addon.lua") }, save, null));
 
-            // SEC9: the exact line only, with a backup.
+            // Remove only the exact custom_script line, keeping a backup.
             File.WriteAllText(settings, settingsText);
             string backup = AddonImport.ClearCustomScript(save);
             Check(File.ReadAllText(settings) == "return {\r\n  volume = 1,\r\n  other = 2\r\n}\r\n", "SEC9: only that line removed, line ends kept");
             Check(File.ReadAllText(Path.Combine(save, backup)) == settingsText && backup.StartsWith("settings.lua.rally-backup-"), "SEC9: the backup is the old file");
             Check(Directory.GetFiles(save, "*.tmp").Length == 0, "SEC9: no temp left");
-            // S562-1: over the 1 MiB cap is refused with the usual message and the file is left as it was.
+            // Over the 1 MiB cap is refused with the usual message and the file is left as it was.
             var bigClear = new byte[CoopProgress.MaxBytes + 4096];
             for (int i = 0; i < bigClear.Length; i++) bigClear[i] = (byte)'\n';
             var bigClearLine = Encoding.ASCII.GetBytes("custom_script = \"big\"\n");
             Buffer.BlockCopy(bigClearLine, 0, bigClear, 0, bigClearLine.Length);
-            // Each S562-1 row has its own new save folder, so no clear meets an earlier backup name
+            // Each cap row has its own new save folder, so no clear meets an earlier backup name
             // and the "left as it was" rows see only the read under test.
             string bigSave = Path.Combine(tmp, "addons-import", "s562-big"), bigSettings562 = Path.Combine(bigSave, "settings.lua");
             Directory.CreateDirectory(bigSave);
             File.WriteAllBytes(bigSettings562, bigClear);
             ThrowsMsg(() => AddonImport.ClearCustomScript(bigSave), "exactly one plain custom_script line", "S562-1: settings.lua over the cap is refused");
             Check(File.ReadAllBytes(bigSettings562).SequenceEqual(bigClear), "S562-1: ... and left byte for byte");
-            // S562-1: no write sharing, so a file another handle holds open for write is not cleared.
+            // No write sharing, so a file another handle holds open for write is not cleared.
             // The holder shares Delete too, so only Clear's own share mode can refuse it.
             string heldSave = Path.Combine(tmp, "addons-import", "s562-held"), heldSettings = Path.Combine(heldSave, "settings.lua");
             Directory.CreateDirectory(heldSave);
@@ -862,7 +862,7 @@ namespace CoopLauncher
             string v;
             File.WriteAllText(settings, "  custom_script\t=\t\"my.mod-1_x\" ,\t\n");
             Check(AddonImport.FindCustomScript(save, out v) != null && v == "my.mod-1_x", "SEC9: spaces, tabs and the comma as the rule allows");
-            // S554-7: held open for write by another handle the way the game holds it, still read.
+            // Held open for write by another handle the way the game holds it, still read.
             using (var w = new FileStream(settings, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
                 Check(AddonImport.FindCustomScript(save, out v) != null && v == "my.mod-1_x", "S554-7: settings.lua read while another handle has it open for write");
             using (var w = new FileStream(settings, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -878,7 +878,7 @@ namespace CoopLauncher
 
             // The id rule.
             Check(AddonImport.IdFrom("ReBBBorn v2.1 (Final)!") == "rebbborn-v2-1-final" && AddonImport.IdFrom("\u00e9\u00e9") == "mod" && AddonImport.IdFrom(new string('a', 40)).Length == 32, "CM2.3: ids are [a-z0-9-]{1,32}");
-            // S314T2-1: never a Windows device name.
+            // Never a Windows device name.
             foreach (var dev in new[] { "con", "NUL", "aux", "prn", "com1", "LPT9" })
                 Check(AddonImport.IdFrom(dev) == dev.ToLowerInvariant() + "-mod", "S314T2-1: " + dev + " gets -mod");
             Check(AddonImport.IdFrom("console") == "console" && AddonImport.IdFrom("com10") == "com10", "S314T2-1: names that only start like a device are kept");
@@ -888,7 +888,7 @@ namespace CoopLauncher
             Check(rc.Id == "con-mod" && Directory.Exists(Path.Combine(root, "con-mod")), "S314T2-1: con.zip imports as con-mod");
             before = folders();
 
-            // S314T2-2: folders compare by identity, so a junction above the picked folder can't
+            // Folders compare by identity, so a junction above the picked folder can't
             // hide the save folder or rally-addons.
             string jl = Path.Combine(tmp, "addons-import", "jlink");
             if (Junction(jl, Path.GetDirectoryName(save)))
@@ -950,7 +950,7 @@ namespace CoopLauncher
             int mp = mi < 0 ? -1 : mf.IndexOf("LocateFlow.Start(", mi, O);
             int mg = mi < 0 ? -1 : mf.IndexOf("string soon = Launcher.AddonsSoonRefusal(cmd, args);\n                if (soon != null) { Reply(idObj, false, null, soon); return; }", mi, O);
             Check(mi >= 0 && mg > mi && mg < mp, "addons soon source: MainForm refuses the import before the file picker");
-            // W25A-10 S2: Remove is in Settings, Rally; there is no Games page.
+            // Remove is in Settings, Rally; there is no Games page.
             Check(mf.IndexOf("Games page", O) < 0 && mf.IndexOf("then Remove in Settings, Rally first.", O) > 0, "uninstall dialog: Remove points to Settings, Rally");
         }
 
@@ -975,7 +975,7 @@ namespace CoopLauncher
                 { "MAX_FOLDERS", d.MaxFolders }, { "MAX_RULES", d.MaxRules }, { "MAX_FILES", d.MaxFiles }, { "MAX_ENTRIES", d.MaxEntries },
                 { "MAX_DEPTH", d.MaxDepth }, { "MAX_FOLDER_NAME", d.MaxFolderName }, { "MAX_HASH_BYTES", d.MaxHashBytes }, { "MAX_SESSION_HASH_BYTES", d.MaxSessionHashBytes }, { "CRC_HEX", d.HashHex } };
             foreach (var kv in pairs) Check(num(lua, kv.Key) == kv.Value, "addons: " + kv.Key + " is the mod's (" + num(lua, kv.Key) + ")");
-            // TASK-314 (owner): the per-addon cap fits ReBBBorn's changed files (about 180 MB),
+            // The per-addon cap fits ReBBBorn's changed files (about 180 MB),
             // and an import may copy as much as the game will hash.
             Check(d.MaxHashBytes == 192L << 20 && new AddonImport.Limits().MaxBytes == d.MaxHashBytes && d.MaxSessionHashBytes >= d.MaxHashBytes,
                 "addons: the per-addon cap is 192 MB, and the importer copies up to it");

@@ -1,51 +1,12 @@
 -- ui/tower_pages.lua: the tower wheel shows at most 5 tower choices, with an
--- arrow tag to the next page; the last page wraps to the first (TASK-479,
--- owner request 2026-12-18: "a max of 5 and then have a little arrow ... just
--- in case people add mods in the future to this that adds more towers").
+-- arrow tag to the next page; the last page wraps to the first.
 --
--- The wheel is the game's TowerMenu (all-desktop/game_gui.lua:6566-6697). It
--- draws tower_menus[type][level] (data.tower_menus_data, the table this
--- module swaps for one call), each item at data.tower_menu_button_places
--- [item.place]: 9 fixed places, the same in KR1, KRF and KRO (KR1
--- kr1-desktop/data/game_gui_data.lua:1266-1276).
---
--- A choice is a tw_upgrade item (a tower to build or upgrade to, locked or
--- not). Every other item (sell, rally, powers, soldiers) keeps its place.
 -- Choice slots are places 1, 2, 5, 3, 4 in that order, less any taken by a
 -- kept item or overlapped by one (6 sits on 1, 7 on 2, rally 8 on 4).
---   * 5 or fewer choices, each on its own free place: the wheel is the
---     game's own; this module changes nothing.
---   * 5 or fewer, some with no place (nil, unknown or shared, as a loader
---     that appends entries leaves them): the placed ones stay, the others
---     take free slots in order.
---   * more than 5, or not enough slots: pages of min(5, free slots), in list
---     order, and the arrow tag right of the ring. A click shows the next page
---     with the menu's own pop-in; the page resets when the menu hides or
---     another tower or level opens it.
--- Each page item is a shallow copy of the menu's item with its slot as
--- place, so the game draws it with its own button, price tag, lock icon
--- (locked_towers, :6613) and disabled look (TowerMenu:update, :6747-6822),
--- and the click runs the game's own button_callback with the item's own
--- action_arg: in co-op that is game_hooks' build intercept, the same
--- build command as page 1. The real menu table is back in place before the
--- show returns, so every other reader (command checks, autotest) sees the
--- full list.
---
--- Arrow tag: the game's price_tag plaque (gui_common) with the right arrow
--- options_difArrows_0002 (view_options); both atlases are game_gui
--- required_textures (game_gui.lua:63-71) in all three games. No drawing of
--- its own: KUI views, children of the TowerMenu.
---
--- Test switch, autotest runs only: `--mp-wheel-pad <n>` (autotest/config.lua,
--- cfg.wheel_pad) adds n copies of the menu's own choices (cycled, same
--- action_arg) to every wheel that has a choice, so the arrow and page 2 can
--- be tested before more towers are ported. A copy builds the real tower it
--- copies. Read from the runner in package.loaded, never required: a
--- player's game has no runner, so the flag alone does nothing there.
---
--- Log (info, one line per show, so at click rate): `<type>/<level> page p/n
--- pad=<n>` for every paged show (open and each arrow click), and once per
--- type/level on each level's wheel for a one-page wheel this module reshaped.
+-- Each page item is a shallow copy of the menu's item with its slot as place,
+-- so the game draws and clicks it with its own button and action_arg. The
+-- real menu table is back in place before show returns, so every other
+-- reader sees the full list.
 local M = {}
 
 local log = require("mod.logger").get("WHEEL")
@@ -213,8 +174,7 @@ local function game_gui()
   return type(gg) == "table" and gg or nil
 end
 
--- TASK-710 G6: true only when fuse says Classic Co-op (the game's own
--- wheel, unwrapped). Fails closed: no fuse is okr.
+-- True only when fuse says Classic Co-op (the game's own wheel, unwrapped).
 local function classic()
   local fuse = package.loaded["mod.coop.fuse"]
   if type(fuse) ~= "table" or type(fuse.is_classic) ~= "function" then return false end
@@ -223,15 +183,10 @@ local function classic()
 end
 M.classic = classic
 
--- W15L sibling lock (docs/design/heroic-iron-master-spec.md 4.2), the wheel's
--- reader only. The game greys a choice whose action_arg is in
--- store.level.locked_towers (game_gui.lua:6613), a list that names only the
--- level's own game's towers, so a ported tier 4 (_mp_xgame, appended to the
--- home tier 3's menu by xgame_loader add_menus) was never locked. In heroic
--- and iron (level_mode 2/3) a ported choice in menu tm inherits its family's
--- lock: locked when the tower it hangs on (e.template_name) is locked, or
--- when the menu has home choices and every one of them is locked. Campaign
--- and any other mode: nothing. Returns the list of names to add (maybe empty).
+-- store.level.locked_towers names only the level's own game's towers, so in
+-- heroic and iron a ported choice inherits its family's lock: locked when the
+-- tower it hangs on is locked, or when every home choice in the menu is.
+-- Returns the list of names to add (maybe empty).
 M.LOCK_MODES = { [2] = true, [3] = true }
 
 local function ported(it)

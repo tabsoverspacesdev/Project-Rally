@@ -1,39 +1,18 @@
--- One Kingdom journey (TASK-387, docs/research/task-387-krf-level-from-map.md
--- sections 6-7): the thin glue between a campaign name and the switch.
---   M.request(campaign, go): "krf" (or "kr2", "kro"/"kr3", "kr1") to the
---     mounted game, KR1 achievements gated, then mod/coop/fuse_proof.lua's
---     request (switch on the director's next "map" load; go() makes the
---     director load it, M.go_map by default).
---   M.poll(): fuse_proof.map_shown() (true / false / nil, reason); the
---     caller polls it each frame after a request.
--- The rest of the journey is the game's own: the slot file follows the game
--- (fuse_switch commit, rally_krf.lua), level 1's flag, panel and start, the
--- win, and continue -> go_to_map, whose map init writes levels[1].stars
--- (screen_map.lua:244-282). Back to kr1 is a request("kr1") from that map;
--- a slots screen while switched switches back first (fuse_proof).
--- Achievements (fuse_switch header: they stay KR1's): KR1's handlers go by
--- level index and count stars over the slot in use
--- (kr1/achievements_handlers.lua:158-225), so while KR_GAME is not kr1,
--- every achievements method that awards or writes a counter does nothing
--- (M.GATED, all/achievements.lua:88-106, :112-136, :154-174, :215-244,
--- :262-280): no award, no star counter raised by a rally save, and no
--- lifetime counter (kills, heals...) raised by Frontiers play. inc_check
--- awards only when a goal is crossed (:176-186), so a goal crossed while
--- switched would be lost for good. The *_check methods go through these.
--- The One Kingdom set itself is fuse.configure's (mod/coop/fuse.lua); this
--- module never changes it.
--- TASK-706: an id of the switched game's own achievements data that KR1's
--- data lacks (a Frontiers / Origins scenery click: ONEFROGGYEVENING,
--- FOLLOW_RABBIT...) goes to M.LEDGER instead: the achievements methods'
--- rules (all/achievements.lua) on the switched game's rally save (the slot
--- storage hands out; a joiner's refused save lands in its record,
--- save_sync note_achievements). No "got-achievement" signal, so nothing
--- reaches KR1's Steam app or its banner. KR1's ids stay gated as above.
+-- One Kingdom journey: the glue between a campaign name and the switch.
+--   M.request(campaign, go): "krf"/"kro"/"kr1" to the mounted game, KR1
+--     achievements gated, then fuse_proof.request (go() loads the map).
+--   M.poll(): fuse_proof.map_shown(); the caller polls it each frame.
+-- Achievements stay KR1's: its handlers go by level index and count stars over
+-- the slot in use, so while switched every method that awards or writes a
+-- counter does nothing. inc_check awards only when a goal is crossed, so a goal
+-- crossed while switched would be lost for good.
+-- Ids only the switched game has (e.g. its scenery clicks) go to M.LEDGER
+-- instead: same rules, kept in that game's rally save, no Steam signal.
 local log = require("mod.logger").get("FUSE")
 
 local M = {}
 
--- Design names (fuse.md, fuse_edge) to fuse_switch.MOUNTS keys.
+-- Campaign names to fuse_switch.MOUNTS keys.
 M.GAMES = { kr1 = "kr1", krf = "kr2", kr2 = "kr2", kro = "kr3", kr3 = "kr3" }
 -- Log names of the games, for "krf:1" style level ids.
 M.CAMPAIGN_NAMES = { kr1 = "kr1", kr2 = "krf", kr3 = "kro" }
@@ -54,7 +33,7 @@ local function switched()
 end
 
 --------------------------------------------------------------------------------
--- TASK-706: the switched game's own achievements, into its own save
+-- The switched game's own achievements, into its own save
 --------------------------------------------------------------------------------
 
 M.ACH_DATA = "data.achievements_data"   -- fuse_switch leaves KR1's loaded

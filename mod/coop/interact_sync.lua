@@ -1,35 +1,17 @@
--- coop/interact_sync.lua — TASK-706: the clickable level props of KR1,
--- Frontiers and Origins that command_exec's tap.OBJECTS does not list, as
--- tap object rows (same shape: ready, cap, place). command_exec tap.obj_spec
--- falls through to M.spec, so a click on one of these goes to the host as a
--- `tap` {obj = template, n = rank} and every side sets the prop's
--- ui.clicked at the same net tick (drain_taps). Each side's own script then
--- plays the click and makes its own achievement calls against its own save
--- and Steam account (docs/research/t706-*-interactables.md; the audit's
--- both-sides rule), so no new packet and no achievement credit message.
+-- Clickable level props of KR1, Frontiers and Origins that command_exec's
+-- tap.OBJECTS does not list, as tap object rows (ready, cap, place). A click goes
+-- to the host as a `tap` and every side sets the prop's ui.clicked at the same
+-- net tick; each side's own script then plays the click and makes its own
+-- achievement calls, so no extra packet is needed.
 --
--- Rows: ready(e) is true exactly while the prop's script reads a click (a
--- flag set at another time is wiped or never read); cap = pending taps the
--- script can count (its clicks to the end, never more); place(e), when the
--- position moves, gives the rank key instead (command_exec tap.obj_place).
--- Every prop here is a level decal both sides insert from the level data in
--- the same order (host_authority is_synced_entity keeps decal_* local), so
--- position, and the id order within one template, are the same on both sides.
+-- ready(e) is true exactly while the prop's script reads a click; cap = pending
+-- taps the script can count; place(e), for a moving prop, gives the rank key.
+-- Every prop is a level decal both sides insert in the same order, so position
+-- and id order within one template match on both sides.
 --
--- Sources: KR1 decompiled/kr1 (all/scripts.lua delayed_play :128-263,
--- click_play :267-314, click_run_tween :318-329, click_pause :333-356;
--- kr1/game_scripts.lua). Frontiers / Origins: the 2026 bytecode decompile the
--- research notes cite as GSC2 / GSC3 (line numbers there).
---
--- Not synced by this (per-side random rolls the click does not decide; the
--- host would have to stamp the roll, as lockstep does for the arcane crystal):
--- the open windows of fish, frog, mermaid, Nessie, rabbit, peekaboo and lemur.
--- W26B-08: the click counts bambi, crane, George and the roadrunner bush roll
--- are pinned instead (M.pin_budget, both sides at each drain).
--- W23B-08: a bambi runs on its own side's math.random (GSC3:18904-18924), so
--- a tap can wait on one side and one bambi can burst there first; the other's
--- rank (insert_order among the live ones) then shifts on that side only for
--- the taps in flight. A key that survives it needs lockstep TAP_OBJ_BY_ID.
+-- Not synced: per-side random rolls the click does not decide (the open windows
+-- of fish, frog, mermaid, Nessie, rabbit, peekaboo and lemur). Rolled click
+-- counts are pinned instead (M.pin_budget).
 
 local M = {}
 
@@ -38,10 +20,6 @@ local log = require("mod.logger").get("PROPS")
 M.LOG_MAX = 60   -- [INTERACT] info lines per level, then debug
 M._log_store, M._log_n = nil, 0
 M._pin_said = false   -- a not-pinned info line said this level (M.note)
-
---------------------------------------------------------------------------------
--- Ready tests
---------------------------------------------------------------------------------
 
 local function sprite(e, i)
   local sprites = type(e.render) == "table" and e.render.sprites
@@ -56,15 +34,9 @@ local function playing(s, name)
     and (s.loop == true or s.runs == 0)
 end
 
--- W23B-08: s's one-shot animation name ended on the last tick. sys.render
--- runs after main_script (all/game.lua:43-59) and sets runs and sync_flag =
--- last_runs ~= runs (all/systems.lua:2002-2033; no sync_idx). A flag set
--- before the next tick (drain_taps) is wiped by the script still in its
--- y_animation_play: it returns and clears ui.clicked (frog GSC2:4761, George's
--- timed click GSC3:19242, crane's play :19025, peekaboo :19892, witch :19953,
--- delayed_play AS:203/:254, click_play :288). So it waits a tick. A click's
--- own animation (bambi touch, crane click) keeps its flag set to the wipe, and
--- command_exec drain_one sets none while one is unread.
+-- s's one-shot animation ended on the last tick. sys.render runs after
+-- main_script, so a flag set before the next tick is wiped by the script still
+-- in its y_animation_play; it waits a tick.
 local function ending(s, name)
   return s ~= nil and s.name == name and s.sync_idx == nil
     and s.sync_flag == true and type(s.runs) == "number" and s.runs > 0
@@ -230,16 +202,12 @@ local function insert_order(e)
   return type(e.id) == "number" and e.id or 0, 0
 end
 
---------------------------------------------------------------------------------
--- Rows (46): KR1 13, Frontiers 12, Origins 21
---------------------------------------------------------------------------------
-
 local function row(ready, cap, place)
   return { ready = ready, cap = cap or 1, place = place, interact = true }
 end
 
--- W26B-08: a row whose script rolls its click count into local `name` from
--- its own side's math.random; M.pin_budget sets that local to `value`.
+-- A row whose script rolls its click count into local `name` from its own
+-- side's math.random; M.pin_budget sets that local to `value`.
 local function rolled(ready, cap, place, name, value)
   local r = row(ready, cap, place)
   r.budget_local, r.budget = name, value
@@ -261,9 +229,9 @@ M.CRANE_CLICKS = 6     -- final_clicks {3, 6}, GT3:19700 (GSC3:18994)
 M.GEORGE_CLICKS = 5    -- final_clicks {3, 5}, GT3:19952 (GSC3:19179)
 M.ROADRUNNER_CLICKS = 5  -- required_clicks {3, 5}, GT3:22862 (GSC3:22625)
 M.BUSH_CLICKS = 3      -- three bush frames a cycle (bush_indexes, GSC3:19428-19432)
--- Pinned rolls (W26B-08), each its range's top: bambi bursts at clicks >
--- max_clicks, so 6 ends it at click 7; George, crane and the roadrunner bush
--- end at clicks >= the roll, so at their caps.
+-- Pinned rolls, each its range's top: bambi bursts at clicks > max_clicks, so
+-- 6 ends it at click 7; George, crane and the roadrunner bush end at clicks >=
+-- the roll, so at their caps.
 M.BAMBI_ROLL = M.BAMBI_CLICKS - 1   -- math.random(3, 6), GSC3:18864
 
 M.SPEC = {
@@ -330,14 +298,9 @@ function M.spec(game, name)
   return type(name) == "string" and g and g[name] or nil
 end
 
---------------------------------------------------------------------------------
--- Click budgets (W26B-08). Run 8 (TASK-706/20261224-042658, KRO L4): George
--- fell at click 3 on the host and 4 on the client, and a bambi burst at 7 / 4,
--- so the [INTERACT] lines split. The rolled count is a local of the prop's
--- script (the 2026 bytecode keeps local names), set here in its suspended
--- coroutine to the row's budget; both sides then end the prop at one click.
---------------------------------------------------------------------------------
-
+-- Click budgets. A rolled click count is a local of the prop's script (the 2026
+-- bytecode keeps local names); it is set in the suspended coroutine to the row's
+-- budget so both sides end the prop at the same click.
 M.FRAMES_MAX = 16   -- frames searched for the script's update (it waits in U.y_*)
 M.LOCALS_MAX = 64   -- locals read in that frame
 

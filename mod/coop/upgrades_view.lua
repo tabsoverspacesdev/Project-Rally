@@ -1,33 +1,15 @@
--- coop/upgrades_view.lua — the joiner's map upgrades screen shows the host's
--- upgrades while joined (TASK-151; design docs/design/coop-save.md, "What
--- players see")
+-- While joined, the map upgrades screen shows the host's upgrades. Every draw
+-- swaps the host's look into the view's fields (bar scale.y, button hidden
+-- flags) and puts them back after, even when the draw throws. The host's values
+-- are never written into bought_list, screen_map.user_data or storage, so a buy
+-- button still acts on this side's own levels.
 --
--- API:
---   M.install()   wraps UpgradesView.draw; save_sync's install_map_hooks calls
---                 it (at its install and after every "map" screen queue)
---
--- The screen (all-desktop/screen_map.lua:3218) is built once per map init from
--- screen_map.user_data.upgrades (:694-702, :3312); what it draws is view
--- state: each bar's scale.y = 0.2 * level (:3517) and each button's hidden
--- flags (set_bought :3745, grey_me :3700). KView:draw (lib/klove/kui.lua:725)
--- draws it. While joined, every draw swaps the host's look into those fields
--- and puts them back after, even when the draw throws. The host's values come
--- from lockstep._session_upgrades (TASK-147) and are never written into
--- bought_list, screen_map.user_data or any storage table: a buy button still
--- acts on this side's own levels, as before.
---
--- TASK-429b, the Thunderbolt's own seventh column (design cross-game-heroes
--- T4.2, map docs/research/thunderbolt-column.md section 1): on KR1's or
--- Frontiers' (TASK-435) co-op slot of a player who earned it, right of rain,
--- reinforcements one place right. The six arches are painted into
--- Upgrades_BG_notxt and no seventh exists, so the board is rebuilt from
--- crops of that same frame (the rain column's slice copied in) with the
--- inside of Origins' own thunder emblem (its Upgrades_BG_notxt, 429a's
--- tagged frame) over the copied fire emblem.
--- The column's level lives in mod/coop/thunder.lua's store, never in the
--- slot: its buttons are kept out of upgrade_buttons and its bar out of
--- upgrade_bars, so the game's own set_bought_levels / reset never see it;
--- the wrappers below add its stars to spent_stars and the map badge.
+-- The Thunderbolt's seventh column (KR1 or Frontiers co-op slot of a player who
+-- earned it): the six arches are painted into Upgrades_BG_notxt, so the board
+-- is rebuilt from crops of that frame with Origins' thunder emblem over the
+-- copied fire emblem. Its level lives in mod/coop/thunder.lua's store, never in
+-- the slot; its buttons and bar stay out of upgrade_buttons / upgrade_bars so
+-- the game's own set_bought_levels / reset never see it.
 
 local M = {}
 
@@ -42,9 +24,8 @@ M._shown = nil                 -- text of the host's levels last drawn, or nil
 M._error_logged = false
 
 -- The host's six levels while this side plays in someone's lobby, each a
--- whole 0..5 (else 0), in a new table; or nil. The classes are this game's
--- save-slot six (game_profile.upgrade_order, the list lockstep keeps the
--- host's levels by, TASK-225: Origins rocks and thunder).
+-- whole 0..5 (else 0), in a new table; or nil. Classes follow
+-- game_profile.upgrade_order.
 local function host_levels()
   local ls = package.loaded["mod.net.lockstep"]
   if type(ls) ~= "table" or ls.is_host then return nil end
@@ -160,14 +141,12 @@ local function draw_with_host_levels(cls, view, ...)
   if not drawn then error(err, 0) end
 end
 
---------------------------------------------------------------------------------
--- The thunder column (TASK-429b)
---------------------------------------------------------------------------------
+-- The thunder column
 
 -- KR1's Upgrades_BG_notxt is 920x764 (kr1-desktop fullhd screen_map.lua:964);
 -- x in its frame pixels, measured on screen_map-3.png: rain's arch 590-682,
 -- reinforcements' 710-800, header plate tip ends near 610. Frontiers' fullhd
--- frame is the same picture pixel for pixel (TASK-435), and both games' ipad
+-- frame is the same picture pixel for pixel, and both games' ipad
 -- frame (654x543) is it at 768/1080, drawn at ref_scale 1080/768: so every
 -- number here is a board unit (a fullhd pixel), and a crop takes frame
 -- pixels, unit / ref_scale rounded (to_px).
@@ -190,7 +169,7 @@ local COL = {
   -- A board drawn at another size is not this layout: the column stays out.
   BOARD_W = 920, BOARD_H = 764, BOARD_SLACK = 2,
 }
-M.KRO_TAG = "kro__"   -- 429a's tag on Origins' colliding screen_map frames
+M.KRO_TAG = "kro__"   -- the tag on Origins' colliding screen_map frames
 local CROP = {
   left = "mp_thunder_bg_left", top = "mp_thunder_bg_top", slice = "mp_thunder_bg_slice",
   right = "mp_thunder_bg_right", emblem = "mp_thunder_emblem",
@@ -388,7 +367,7 @@ local function build_column(view)
       icon = thunder.ICONS[i] }
     local name = icon_name(i)
     -- UpgradeButtons asks for "Disabled_" .. sprite (:3633): that name is
-    -- made an alias of 429a's tagged disabled frame.
+    -- made an alias of the tagged disabled frame.
     local dis = "Disabled_" .. name
     if not I.db_atlas[dis] then
       I.db_atlas[dis] = I.db_atlas[M.KRO_TAG .. "Disabled_" .. name:sub(#M.KRO_TAG + 1)]
@@ -407,7 +386,7 @@ local function build_column(view)
   return true
 end
 
--- Origins (and a One Kingdom's Origins leg): the earned marker (T1) from the
+-- Origins (and a One Kingdom's Origins leg): the earned marker from the
 -- map's own slot, at each map init.
 local function note_origins()
   local sm = require("mod.util").find_screen_map()

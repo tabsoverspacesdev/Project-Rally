@@ -1,12 +1,7 @@
--- ui/hero_pages.lua: the hero room's pages, one per game (TASK-488 step 1;
--- docs/research/hero-room-pages.md route (c)). The owner: "when you click the
--- hero room button on the bottom it should have pages that you can go to
--- which will show you the same hero menu for that game".
+-- ui/hero_pages.lua: the hero room's pages, one per game.
 --
--- Page 1 is KR1's own room (HeroRoomViewKR1), as the HERO ROOM button opens
--- it. When the session holds another game whose room the content side can
--- give (xgame_heroes.room_games / room_kit), the room gets the options
--- screen's arrow at its right edge; it leads to that game's own room:
+-- The room opens on the running game's own room; arrows at its edges cycle
+-- through the session's other games in M.RING order. Each other game's room:
 --   code   KR1's own all-desktop/screen_map.lua (the same bytes in all three
 --          2026 exes) run again in a private environment with KR_GAME set to
 --          that game, so its `else` branch defines HeroRoomView, HeroSkills
@@ -21,56 +16,32 @@
 --          page's own code runs (its build and every handler on its views),
 --          image_db:s tries the tagged name first (scoped, never while KR1's
 --          views run, so the lobby's KR1 faces stay KR1's).
---   pick   Select works as that game's own room does (manager decision,
---          2026-12-19): it sets that game's selected hero in its save, and
---          that is also the session pick (lockstep.send_hero_select with the
---          page's own status, then hero_picks.on_local_pick). A pick another
---          player holds, or one the peer can't load, is refused before the
---          room changes anything.
--- Each page has the arrow back at its left edge (and on to the next page at
--- its right). Esc, Done and the close button close the page as they close
--- the room. Any error inside the page's code is caught at its edge (one line,
--- the page closes); KR1's room is never changed beyond the arrow child.
+--   pick   Select sets that game's selected hero in its save, and that is
+--          also the session pick. A pick another player holds, or one the
+--          peer can't load, is refused before the room changes anything.
+-- Any error inside a page's code is caught at its edge (one line, the page
+-- closes).
 --
--- TASK-665: inside Frontiers or Origins the running game's own room is page
--- 1 and KR1's room (HeroRoomViewKR1, the chunk's IS_KR1 branch) is a page
--- after it. Its template is the content side's kit.template (a private
--- kui_db stub hands it out; the live kui_db is never touched), its frames
--- kr1__ only (names tagged in a copy of the template, the rest through the
--- scoped lookup with no fallback; a missing frame refuses the page), and
--- its three own classes are lent to _G only while it is built (R5).
---
--- TASK-703: one ring for all three games, KR1 -> Frontiers -> Origins ->
--- KR1 (M.RING), of the running game and its page games. The room opens on
--- the running game's own room; its left arrow goes to the previous game in
--- the ring, its right arrow to the next (with 2 games both go to the other
--- one, with 1 there are none). Left/Right keys do the same, Esc closes; all
--- three wait while the wood fades (back.alpha < 1). A switch never sends a
--- pick. The arrow gap clamps so arrows stay on screen at 4:3 (arrow_gap); a
--- crest above the wood names the game shown, with the achievements page
--- dots as position pips when the atlas has them. A foreign page is refused
--- while the low 2 GB is short (TASK-659's guard).
---
--- No drawing of its own: game views only (KImageButton, GGLabel and the
--- room's own classes), drawn by the map window. Reads other modules from
--- package.loaded only. Never throws out of update().
+-- KR1's room as a page in Frontiers or Origins uses a private kui_db stub
+-- (the live kui_db is never touched) and kr1__ frames only; its three own
+-- classes are lent to _G only while it is built. A foreign page is refused
+-- while free memory below 2 GB is short. Never throws out of update().
 local M = {}
 
 local log = require("mod.logger").get("HERO_PAGES")
 
 M.HOME_GAME = "kr1"
 M.GAMES = { "kr2", "kr3" }                 -- pages after KR1's room, in order
--- Pages after the running game's own room, by running game (TASK-665;
--- TASK-703: both other games everywhere).
+-- Pages after the running game's own room, by running game.
 M.PAGES_BY_RUNNING = { kr1 = M.GAMES, kr2 = { "kr1", "kr3" }, kr3 = { "kr1", "kr2" } }
--- The switcher's fixed ring order (TASK-703): KR1 -> Frontiers -> Origins.
+-- The switcher's fixed ring order: KR1 -> Frontiers -> Origins.
 M.RING = { "kr1", "kr2", "kr3" }
 -- Arrow captions (the target game) and the crest (the game shown), always
 -- spelled out, so colour is never the only signal.
 M.PAGE_NAMES = { kr1 = "Kingdom Rush", kr2 = "Frontiers", kr3 = "Origins" }
 M.CREST_NAMES = { kr1 = "Kingdom Rush", kr2 = "Kingdom Rush Frontiers",
   kr3 = "Kingdom Rush Origins" }
--- KR1's room as a page (TASK-665): its class, its template's kui_db name,
+-- KR1's room as a page: its class, its template's kui_db name,
 -- the classes kui must find in _G while it is built (kui.lua:386; only in
 -- the page's env: screen_map.lua:4689, :4780, :4829), and the template keys
 -- that name a frame (an animation's frames are prefix_%04i, kui.lua:905).
@@ -99,14 +70,13 @@ M.ARROW_DOWN = 0.95                         -- pressed (the game's on_down_scale
 -- The fade lock's cap: PopUpView's FADE_IN_TIME 0.5 (gg_views_custom.lua:16)
 -- and a margin.
 M.FADE_LOCK_MAX = 1.0
--- 4:3 clamp (TASK-703): the gap shrinks to fit the visible width, never
--- under ARROW_GAP_MIN. ARROW_HALF_W: half the arrow at 1.6 (30 * 1.6 / 2).
--- SKILLS_MOVEL: the KRF/KRO skill strip's reach (screen_map.lua:5750),
--- counted on top of their wood as the spec asks (it is inside the wood).
+-- 4:3 clamp: the gap shrinks to fit the visible width, never under
+-- ARROW_GAP_MIN. ARROW_HALF_W: half the arrow at 1.6 (30 * 1.6 / 2).
+-- SKILLS_MOVEL: the KRF/KRO skill strip's reach (screen_map.lua:5750).
 M.ARROW_GAP_MIN = 12
 M.ARROW_HALF_W = 24
 M.SKILLS_MOVEL = 245
--- The crest strip (TASK-703): the game's name over the position pips,
+-- The crest strip: the game's name over the position pips,
 -- centred above the wood, CREST_CLEAR units clear of its top edge (KR1's
 -- big portraits reach 40 units above it, hero_room_view.lua:61), less when
 -- the visible height has no room for it (crest_clear), never under
@@ -118,7 +88,7 @@ M.CREST_CLEAR, M.CREST_MIN_CLEAR, M.CREST_MARGIN = 40, 4, 8
 M.PIP_ON, M.PIP_OFF = "Achievements_page_0003", "Achievements_page_0001"
 M.PIP_SCALE, M.PIP_SIZE, M.PIP_STEP, M.PIP_GAP = 0.4, 20, 26, 2
 M.CREST_H = M.CREST_LABEL_H + M.PIP_GAP + M.PIP_SIZE
--- TASK-659's low 2 GB guard (world_cache.LOW_FREE_MB / LOW_LARGEST_MB): a
+-- The low 2 GB guard (world_cache.LOW_FREE_MB / LOW_LARGEST_MB): a
 -- foreign page is built only with this much free below 2 GB.
 M.LOW_FREE_MB, M.LOW_LARGEST_MB = 37, 4.5
 M.CAPTION_W, M.CAPTION_H = 150, 26
@@ -126,7 +96,7 @@ M.CAPTION_DY = 34
 M.CAPTION_FONT = "button"
 M.CAPTION_SIZE = 18
 M.CAPTION_COLOR = { 233, 222, 178, 255 }   -- screen_map.lua:5315-5320
--- W23B (TASK-703): GGPanelHeader:initialize styles by the live KR_GAME
+-- GGPanelHeader:initialize styles by the live KR_GAME
 -- (gg_views_custom.lua:394-470), so a KR1 or Frontiers page built on the
 -- Origins map got Origins' olive h_popup header with its drop shadow. Such a
 -- page's headers get the KR1/Frontiers branch back: cream "h" 24 with bands
@@ -152,7 +122,7 @@ M.LOCKED_OTHER = "NOT AVAILABLE"
 M.HANDLERS = { "on_click", "on_down", "on_up", "on_enter", "on_exit", "on_focus",
   "on_defocus", "on_keypressed" }
 -- A sent status keeps to the receiver's hero_status_ok (command_exec.lua:
--- HOST_VALUE_MAX, MAX_NAME_LEN, MAX_SKILL_LEVEL); 16 keys is S488-1's cap
+-- HOST_VALUE_MAX, MAX_NAME_LEN, MAX_SKILL_LEVEL); 16 keys caps it
 -- (a hero has 5 skills).
 M.STATUS_XP_MAX = 10000000
 M.STATUS_NAME_MAX = 64
@@ -192,8 +162,8 @@ local function note(why)
   if why then log.info("%s", why) end
 end
 
--- TASK-710 G5: true only when fuse says Classic Co-op (each game's own hero
--- room, no pages, no arrow, no key wrap). Fails closed: no fuse is okr.
+-- True only when fuse says Classic Co-op (each game's own hero room, no
+-- pages, no arrow, no key wrap).
 local function classic()
   local fuse = loaded("mod.coop.fuse")
   if not (fuse and type(fuse.is_classic) == "function") then return false end
@@ -248,7 +218,7 @@ end
 -- The games after the running game's own room with a page: the game is in
 -- the session (hero_picks.in_set) and the content side can give its room
 -- (xgame_heroes.room_games). On KR1 in M.GAMES order; on Frontiers or
--- Origins KR1 (TASK-665). Empty when none.
+-- Origins KR1. Empty when none.
 function M.page_games()
   local hp, xh = loaded("mod.coop.hero_picks"), loaded("mod.content.xgame_heroes")
   if not (hp and type(hp.running) == "function" and type(hp.in_set) == "function") then
@@ -268,7 +238,7 @@ function M.page_games()
   return out
 end
 
--- The switcher's ring (TASK-703): the running game and its page games
+-- The switcher's ring: the running game and its page games
 -- (games, page_games() when nil) in M.RING order. Empty off a known game.
 function M.ring(games)
   local run = running_game()
@@ -314,7 +284,7 @@ function M.crest_clear(wood_h, visible_h)
 end
 
 -- nil when a foreign page may be built, else why (free and largest MB):
--- TASK-659's guard on world_cache.low2g. An unreadable walk does not
+-- The low-memory guard on world_cache.low2g. An unreadable walk does not
 -- refuse (as world_cache's own guard).
 function M.low_memory()
   local wc = loaded("mod.coop.world_cache")
@@ -331,7 +301,7 @@ end
 
 -- Wraps image_db:s once (original kept on image_db): while M._scope holds a
 -- tag, a name whose tagged frame is loaded resolves to it. A strict tag
--- (M._strict, KR1's room in Frontiers or Origins: R8) never falls back to
+-- (M._strict, KR1's room in Frontiers or Origins) never falls back to
 -- the running game's frame of the same name: a name already tagged goes as
 -- it is, any other one as tag .. name, a miss when that isn't loaded. Out of
 -- scope it is the original call, untouched.
@@ -481,9 +451,9 @@ local function peer_lacking(set)
   return nil
 end
 
--- w22b-03 (w22a-03 leg 4): t is game's own hero on game's page, game being
--- another game of the session than the running one: hero_picks' own rule for
--- a claim of game (room_row, TASK-667: home_game(t) == game and t in the
+-- t is game's own hero on game's page, game being another game of the
+-- session than the running one: hero_picks' own rule for a claim of game
+-- (room_row: home_game(t) == game and t in the
 -- list this side loaded), with hero_picks.in_set judging the session. Such a
 -- pick is that game's (on_local_pick(t, game)) and fields when the session
 -- plays it, so the running game's port gate (ported_ok) is not asked.
@@ -531,7 +501,7 @@ local function whole_in(v, lo, hi)
   return type(v) == "number" and v == v and v == math.floor(v) and v >= lo and v <= hi
 end
 
--- The page's status of t: {xp, skills} (a copy), or nil. S488-1: only what
+-- The page's status of t: {xp, skills} (a copy), or nil. Only what
 -- the receiver's hero_status_ok takes (command_exec.lua), so a corrupt save
 -- never makes every peer drop the pick: xp whole in [0, STATUS_XP_MAX], else
 -- 0; skills with name keys and whole ranks 0..STATUS_RANK_MAX, the bad ones
@@ -569,7 +539,7 @@ local function send_pick(game, t, status)
   end
   local hp = loaded("mod.coop.hero_picks")
   if hp and type(hp.on_local_pick) == "function" then
-    -- The page's game rides along (TASK-667's on_local_pick(name, game)).
+    -- The page's game rides along (on_local_pick(name, game)).
     local pok, perr = pcall(hp.on_local_pick, t, game)
     if not pok then log.error("hero page pick not noted: %s", short(perr)) end
   end
@@ -596,7 +566,7 @@ end
 -- current map window's (find_screen_map at call time). With no map timer a
 -- call does nothing (the page is closing with its map). Any member is
 -- called: hump's tween is a callable table (hump/timer.lua:140), not a
--- function (TASK-488: a dropped tween left the portrait under white).
+-- function (a dropped tween leaves the portrait under white).
 M.live_timer = setmetatable({}, { __index = function(_, key)
   return function(_, ...)
     local sm = find_screen_map()
@@ -655,9 +625,9 @@ local function heroes_mark(data)
   return table.concat(parts, " ")
 end
 
--- Saves a page's save: save_sync.page_save applies the TASK-477 rules (that
+-- Saves a page's save: save_sync.page_save applies the page-save rules (that
 -- game's rally save; while joined, K lines in that game's session record).
--- Only a real change is written (S488-2: never on open, never for the help
+-- Only a real change is written (never on open, never for the help
 -- overlay alone), and never over a save the page made from the template.
 -- While joined the page keeps the save for the session (load_save), so a
 -- reopened page shows the buys the record holds. False when nothing was
@@ -715,7 +685,7 @@ local function settings_proxy(kit)
     skill_points_for_hero_level = kit.skill_points }, { __index = GS })
 end
 
--- kui_db as KR1's page chunk sees it (R4): get_table gives a copy of the
+-- kui_db as KR1's page chunk sees it: get_table gives a copy of the
 -- kit's template for the room's name and nil for any other; nothing else.
 -- The live kui_db is never read or written.
 local function kui_db_stub(holder)
@@ -727,7 +697,7 @@ local function kui_db_stub(holder)
   }
 end
 
--- Hero stats a page's room shows (TASK-703, R18a). The room's
+-- Hero stats a page's room shows. The room's
 -- get_hero_stats (screen_map.lua:86-166) makes the hero from the kit's db
 -- and calls h.info.fn(h), but that fn is the running game's
 -- scripts.hero_basic.get_info_ranged (scripts.lua:1460-1476), whose E is
@@ -898,7 +868,7 @@ end
 -- page's save kept this session; else its rally file (hero_picks.save_name),
 -- or a copy of its slot template when the player has none yet (never
 -- written: save_page). A rally file that is there but doesn't load gives
--- nil and why (S488-2: no page, so nothing can replace it).
+-- nil and why (no page, so nothing can replace it).
 local function load_save(game, kit)
   if joined() and M._session[game] then return M._session[game], false end
   local hp, storage = loaded("mod.coop.hero_picks"), loaded("storage")
@@ -1177,7 +1147,7 @@ local function hook_select(view, game, holder)
 end
 
 --------------------------------------------------------------------------------
--- KR1's room as a page (TASK-665)
+-- KR1's room as a page
 --------------------------------------------------------------------------------
 
 -- nil when t may be this player's KR1 pick from KR1's page, else the reason.
@@ -1223,7 +1193,7 @@ local function kr1_lock(view, holder)
   ll.text = M.locked_text(why)
 end
 
--- TASK-702 on KR1's page: ui/kr1_hero_skills' 5-slot panel for the hero
+-- On KR1's page: ui/kr1_hero_skills' 5-slot panel for the hero
 -- shown (view._mp_kr1_skills), from the page's KR1 save. Buys and Reset go
 -- through save_page (the page's mark, the joiner's session save, the pick
 -- sent again); read-only on a save made from the template (never written).
@@ -1330,7 +1300,7 @@ local function tag_template(t, tag)
   return names
 end
 
--- The first of names that isn't a loaded frame, or nil (R8: a miss refuses
+-- The first of names that isn't a loaded frame, or nil (a miss refuses
 -- the page, never a frame of the running game in its place).
 local function first_missing(names)
   local I = loaded("klove.image_db")
@@ -1342,7 +1312,7 @@ local function first_missing(names)
   return nil
 end
 
--- R5: kui finds a template child's class in the real _G (kui.lua:386), and
+-- kui finds a template child's class in the real _G (kui.lua:386), and
 -- KR1's HPAni / HeroStatDots / HeroNameLabel live only in the page's env.
 -- Lends exactly those names to _G for fn(...) and puts back what was there
 -- (nil too) whether fn returns or throws. fn must not yield. Returns fn's
@@ -1391,10 +1361,9 @@ local function kit_ok(game, kit)
   return type(kit.xp_thresholds) == "table" and type(kit.skill_points) == "table"
 end
 
--- w22b-03 (BUG-22-4): a page's room is a fresh view of another game's save,
--- so its first-visit help (hero_help, screen_map.lua:5441-5531: the tinted
--- sheet with the "Select and train abilities" and "Click to select"
--- balloons) sat on the skill bar and outside the wood. Hidden on the page
+-- A page's room is a fresh view of another game's save, so its first-visit
+-- help (hero_help, screen_map.lua:5441-5531) would sit on the skill bar and
+-- outside the wood. Hidden on the page
 -- only: its seen flag is never written, and the game's own room keeps it.
 local function hide_room_help(view, game)
   local help = view.hero_help
@@ -1403,10 +1372,9 @@ local function hide_room_help(view, game)
   log.debug("HERO PAGE %s: first-visit help hidden", tostring(game))
 end
 
--- W31A-01 (QA w30a-03, TASK-665): KR1's template adds the "HERO ROOM"
--- header to the wood before hero_portraits (kr1-desktop kui_templates
--- hero_room_view.lua:16-30), and the portraits hang 40 units above the wood,
--- so Gerald's sword drew over the title ("HERO ROO"). The header moves to
+-- KR1's template adds the "HERO ROOM" header to the wood before
+-- hero_portraits (kr1-desktop kui_templates hero_room_view.lua:16-30), and
+-- the portraits hang 40 units above the wood, over the title. The header moves to
 -- just above the portraits (KObject:add_child(c, idx), kui.lua:450). Returns
 -- whether it moved.
 M.ROOM_TITLE_KEY, M.PORTRAITS_ID = "HERO ROOM", "hero_portraits"
@@ -1461,7 +1429,7 @@ local function restore_balloons()
   M._balloons = setmetatable({}, { __mode = "k" })
 end
 
--- w22b-03 (BUG-22-4, client heropage7_1 / 7_3): the map's first-visit
+-- The map's first-visit
 -- DIFFICULTY LEVEL prompt (sm.difficulty_view, a PopUpView shown while
 -- user_data.difficulty is nil, screen_map.lua:787-788) and a hero room or
 -- page are never up together: while one is up the prompt is hidden (its fade
@@ -1516,7 +1484,7 @@ local function build_page(game, sm, ring)
   -- The map widgets the room sets (:5163, :5385-5391, :5411; KR1's room
   -- :4994-4996, :5065, :5092) are the running map's button face and skill
   -- star: the page keeps them to itself. A KR1 pick never sets a
-  -- mapButtons_portrait_hero frame on a Frontiers or Origins map (R8).
+  -- mapButtons_portrait_hero frame on a Frontiers or Origins map.
   psm.hero_icon_portrait = { hidden = true, set_image = function() end }
   psm.skill_label = { text = "" }
   psm.skill_star = { hidden = true }
@@ -1557,7 +1525,7 @@ end
 open_page = function(game)
   local sm = find_screen_map()
   if not (sm and sm.window == M._window) then return false end
-  -- Before room_kit can load anything (TASK-659's guard): the page shown
+  -- Before room_kit can load anything (low-memory guard): the page shown
   -- stays.
   local low = M.low_memory()
   if low then
@@ -1660,8 +1628,8 @@ end
 
 -- Takes every page off its window, so none is left there untracked. If a
 -- page stood in for the running room (open_page hid it), that room is shown
--- again while it is still the map's room (W15 fix-now 2: a Classic adopt
--- with a page open left the player with no room at all).
+-- again while it is still the map's room (a Classic adopt with a page
+-- open would leave the player with no room at all).
 local function put_away_pages()
   local up = M._shown and M._pages[M._shown]
   local stood_in = up and type(up.view) == "table" and not up.view.hidden

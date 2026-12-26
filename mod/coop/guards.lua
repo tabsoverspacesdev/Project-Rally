@@ -1,58 +1,19 @@
--- mod/coop/guards.lua - co-op's crash guards must survive a mod (TASK-314 T3;
--- design docs/design/addons-and-versions.md CM8, security review R16-R17,
--- N314-5, S314T3-1..3).
+-- mod/coop/guards.lua - co-op's crash guards must survive a mod.
 --
 -- A guard is a function a co-op hook built and installed in a game table,
 -- kept here as {holder, key, fn}. The installer registers the exact function
--- it built, at install and again at every reinstall:
--- register(name, holder, key, fn). Nothing is ever adopted from the slot or
--- from a mark field (S314T3-1). Guards in mod/net do the same (T4) and name
--- the ones a level can't run without with need(name). APPLIES lists the
--- guards outside mod/net and when they apply.
---   check(source, mp)  in a co-op session only: after each addon callback
---                    (source = its id) and twice per frame (custom_script or
---                    unknown), any guard no longer in its place is put back
---                    at once, before the next game tick, and logged "ADDON
---                    guard rewrapped: <guard> by <source>" once per guard
---                    and source. True when one was. A solo game is left as
---                    the player's own scripts make it: no restore, no ping.
---   missing()        guards that apply but aren't in place, and
+-- it built at every (re)install; nothing is ever adopted from the slot.
+--   check(source, mp)  co-op only: puts back any guard no longer in place,
+--                    before the next game tick. Solo games are left alone.
+--   missing()        guards that apply but aren't in place, plus
 --                    "frame_check" once the per-frame check has stopped.
---   level_frame()    once per frame: for a co-op level whose store was
---                    first seen in a co-op session, a guard still missing
---                    LEVEL_GRACE_FRAMES frames after the level appeared
---                    refuses it. Each missing guard is logged "ADDON guard
---                    missing: <guard>", the overlay names the Rules addon
---                    ids, and this side leaves through game_hooks.quit_now
---                    (no vote), which sends quit_level to the peers. The
---                    host's refusal takes every side to the map; a joiner's
---                    takes only the joiner (the host drops a joiner's
---                    quit_level, TASK-327 V9), and the host treats its
---                    exit as a leave (V10). The
---                    leave is tried LEAVE_TRIES times, one per frame. A
---                    level that was already running when co-op started is
---                    never refused (S314T3-3): never a kick, never mid-match.
---                    The level runs up to LEVEL_GRACE_FRAMES frames before
---                    the refusal, while its hooks install (S314T3-3a).
---   frame_tick()     addons.lua's love.update wrapper, once per frame.
---   watchdog()       game_hooks.update (every connected lockstep update):
---                    true once the level's store.tick has gone STALL_TICKS
---                    past where it was at the last frame_tick. Game ticks
---                    are the measure because they count play run without
---                    the wrapper's check; lockstep updates run several
---                    times per frame and also while the level is held
---                    paused, so their count says nothing about that. Then
---                    "ADDON guard check not running" is logged once, the
---                    caller runs the frame check itself, and missing()
---                    reports frame_check for the rest of the session
---                    (S314T3-2): the refusal comes about 2 s into the level
---                    (STALL_TICKS, then LEVEL_GRACE_FRAMES), not at its
---                    start, and the ping asks for a game restart (S314T3-4,
---                    -5).
---   level_store()    the running level's store, as the autotest runner
---                    finds it, or nil.
--- Matching is never trust: nothing here relaxes a check on peer packets.
--- Info lines carry fixed guard names and addon ids only.
+--   level_frame()    a co-op level still missing a guard after
+--                    LEVEL_GRACE_FRAMES is refused (this side leaves). A level
+--                    already running when co-op started is never refused.
+--   watchdog()       true once store.tick runs STALL_TICKS past the last
+--                    frame_tick. Game ticks are the measure because lockstep
+--                    updates also run while the level is held paused.
+-- Nothing here relaxes a check on peer packets.
 
 local M = {}
 
@@ -64,10 +25,8 @@ M.STALL_TICKS = 60          -- game ticks run with no frame_tick
 M.FRAME_CHECK = "frame_check"
 M.PING_SOURCE = { custom_script = "A mod (custom_script)", unknown = "A mod" }
 
--- Guards outside mod/net. dodge_walk: mod/hooks/game_hooks.lua
--- try_hook_dodge_walk registers it (the harasser hang guard, TASK-231/232).
--- It applies while the loaded script_utils has the function: a module
--- without it can't run the hanging walk either.
+-- Guards outside mod/net. dodge_walk (the harasser hang guard) applies while
+-- script_utils has the function: without it the hanging walk can't run.
 M.APPLIES = {
   { name = "dodge_walk", module = "script_utils", key = "y_enemy_walk_until_blocked" },
 }
@@ -186,8 +145,7 @@ function M.watchdog()
   return true
 end
 
--- The game's go_to_map (all-desktop/game_gui.lua:1504). A refusal is a
--- forced exit, not a quit vote (TASK-327c): game_hooks.quit_now sends
+-- A refusal is a forced exit, not a quit vote: game_hooks.quit_now sends
 -- quit_level to the peer and leaves. True when it ran.
 local function leave_level()
   local gg = package.loaded["game_gui"] or package.loaded["all-desktop.game_gui"]

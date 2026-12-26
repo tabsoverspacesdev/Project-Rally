@@ -1,36 +1,17 @@
 -- coop/rebal_guardrails.lua - cross-game stack guardrails for One Kingdom
--- Rebalanced (docs/design/multiplayer-2p-to-6p-rebalance-plan.md section 3.8).
+-- Rebalanced.
 --
--- Pure, deterministic helpers: no game state, no randomness, no globals; the
--- only state is the per-enemy stun table the caller owns. Inputs are sorted
--- before they are combined, so the result never depends on list order.
+-- Pure, deterministic helpers: inputs are sorted before they are combined,
+-- so the result never depends on list order. A single source is never weaker
+-- than its rebalanced value; caps bite only when two or more sources stack.
+-- Classic Co-op and solo bypass all of it (optional last arg `classic`).
 --
--- One rule for every cap: a single source is never weaker than its ReBBB
--- value. The caps bite only when two or more sources stack, and a stack is
--- never weaker than its strongest source alone.
---
--- Classic Co-op bypasses all of it (section 3.5: no Rebalanced code path
--- changes a number). Every function takes an optional last arg `classic`;
--- nil asks the latched ruleset (M.bypassed; solo and Classic = off). Off:
---   combine_*        -> nil, "classic"  (caller keeps the game's own stacking)
---   apply_stun_window -> dur, state untouched
---   dedup_auras       -> a copy of every aura, in input order
---
--- Runtime (Wave 16B, narrowed in 16D): M.install(store) wraps one game
--- system on the host of a Rebalanced level. Ruleset and host role are
--- latched at install; enforce never asks the ruleset again per tick.
---   sys.health:on_update  first caps the armor-shred mods on every live
---                         enemy. Armor is pure damage math and only host
---                         combat reads it, so no client position can drift.
--- M.uninstall() puts every capped shred back to its own value and unwraps.
--- Clients and Classic never install, so nothing runs there.
---
--- Slows, stuns and auras stay pure helpers (combine_slow, apply_stun_window,
--- apply_stun_ticks, dedup_auras) and are NOT installed. Clients walk enemies
--- themselves with the slow / stun copies sent at queue time, so a host-only
--- max_speed rewrite, stun refusal or aura removal drifts positions for good
--- (corrections are HP and death only). They wait for a symmetric,
--- host-stamped path (review 2026-12-23 item 1).
+-- Runtime: M.install(store) wraps sys.health:on_update on the host of a
+-- Rebalanced level to cap armor-shred mods. Armor is pure damage math that
+-- only host combat reads, so no client position can drift.
+-- Slows, stuns and auras are NOT installed: clients walk enemies themselves,
+-- so a host-only speed, stun or aura change would drift positions for good
+-- (corrections are HP and death only).
 local M = {}
 
 M.SECOND_SHRED = 0.5       -- armor shred: strongest + 50 % of the second
@@ -54,10 +35,7 @@ local function clamp01(v)
 end
 
 -- true when the guardrails are off for this call (Classic Co-op or solo).
--- R9 / S712A-2: the latched ruleset decides, never a live mid-level flip.
--- 1. facade loaded: off unless rebal.is_active() (level latch; solo = off)
--- 2. else rebal_sync loaded: off unless the round latched okr (nil = off)
--- 3. neither loaded (stub tests only): classic_rules.active() live
+-- The latched ruleset decides, never a live mid-level flip.
 function M.bypassed(classic)
   if classic ~= nil then return classic == true end
   local rebal = package.loaded["mod.coop.rebal"]
@@ -188,7 +166,7 @@ function M.apply_stun_window(state, now, dur, is_boss, classic)
     M.STUN_LIMIT, M.STUN_WINDOW, M.STUN_IMMUNE)
 end
 
-M.DEFAULT_TICK_LENGTH = 1 / 30  -- store.tick_length (all/main_utils.lua:300) at 30 fps
+M.DEFAULT_TICK_LENGTH = 1 / 30  -- store.tick_length at 30 fps
 
 -- Whole game ticks in `sec` seconds at `tick_length`.
 local function ticks_of(sec, tick_length)
@@ -240,7 +218,7 @@ function M.dedup_auras(auras, classic)
 end
 
 ------------------------------------------------------------------------------
--- Runtime install (Wave 16B, 16D: shred cap only). Host of a Rebalanced level.
+-- Runtime install (shred cap only). Host of a Rebalanced level.
 ------------------------------------------------------------------------------
 
 local FACTOR_EPS = 1e-6    -- below this a shred counts as unchanged
@@ -279,7 +257,7 @@ local function live_enemy(t)
 end
 
 -- True when m runs the game's own `name` modifier script (its remove undoes
--- exactly what we rescale), e.g. scripts.mod_armor_buff (all/scripts.lua:5148).
+-- exactly what we rescale), e.g. scripts.mod_armor_buff.
 local function runs_script(m, name)
   local scr = package.loaded["scripts"]
   local ref = type(scr) == "table" and scr[name] or nil
@@ -297,7 +275,7 @@ local function is_shred(m)
 end
 
 -- Rescale one shred mod to remove `v` armor: mod_armor_buff.remove calls
--- armor_dec(_total_factor) (all/scripts.lua:5148), so both stay in step.
+-- armor_dec(_total_factor), so both stay in step.
 local function set_shred(t, m, v)
   local buff = m.armor_buff
   local cur = -buff._total_factor
@@ -311,7 +289,7 @@ local function set_shred(t, m, v)
   return 1
 end
 
--- Strongest first; equal strength: lower entity id first (D8).
+-- Strongest first; equal strength: lower entity id first.
 local function by_strength(a, b)
   if a.v ~= b.v then return a.v > b.v end
   return a.id < b.id
@@ -339,10 +317,9 @@ local function cap_shreds(t, list)
 end
 
 -- One pass over the level: returns how many shred mods it rescaled.
--- Perf (16D): the pairs() pass only collects, it changes nothing. Enemies
--- are then capped in sorted id order and each enemy's shreds in strength /
--- id order (by_strength), so pairs order never reaches game state and the
--- host no longer sorts every entity id each tick.
+-- The pairs() pass only collects; enemies are then capped in sorted id order
+-- and shreds in strength / id order, so pairs order never reaches game state
+-- and the host need not sort every entity id each tick.
 function M.enforce(store)
   if not rt.active or type(store) ~= "table" or type(store.entities) ~= "table"
       or not finite(store.tick) then
@@ -409,7 +386,7 @@ end
 
 -- Wrap the game's health system for this level. True when the shred cap
 -- runs: host of a Rebalanced level only. Twice is safe (no second wrap).
--- Never wraps mod_lifecycle: no stun or aura insert is refused (16D).
+-- Never wraps mod_lifecycle: no stun or aura insert is refused.
 function M.install(store, classic)
   if rt.active then
     if type(store) == "table" then rt.store = store end

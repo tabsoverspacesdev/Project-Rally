@@ -1,21 +1,18 @@
--- mod/coop/addons.lua - players' own addons (TASK-259 step 2; design
--- docs/design/addons-and-versions.md R4 and R5; TASK-314 T3: CM4, CM5, CM8,
--- SEC4, SEC6, SEC8, SEC10).
+-- Players' own addons.
 --
 -- An addon is a folder <save folder>/rally-addons/<folder>/ with addon.json
 -- ({"id", "name", "version"}). The launcher's switches live in
--- rally-addons/enabled.json, a list of the consents it gave (SEC4):
+-- rally-addons/enabled.json, a list of the consents it gave:
 --   [{"id": "<id>", "kind": "look"|"rules", "pin": "<64 hex>", "tested": "1"|"0"}]
--- (grammar E2, TASK-314 Log): exactly these four string members, pin in
--- lower case. An entry that breaks this, or two entries with one id, make
--- the whole file unreadable (every addon off). A folder with no entry stays
--- off. The game reads this file, never writes it.
--- The launcher reads the same folder by the same rules (TASK-259 Log,
--- S259L-1 rule set T, F, E, O, D): both files are UTF-8 with no "\", no BOM,
--- strings only and nothing after the value; two folders with
--- one id are both refused; every sort is byte order; a folder name is plain
--- ASCII (A-Z a-z 0-9 . _ -, 1-64); past 64 folders or 8192 entries in
--- rally-addons every addon is off (rules O4, C1).
+-- exactly these four string members, pin in lower case. An entry that breaks
+-- this, or two entries with one id, make the whole file unreadable (every addon
+-- off). A folder with no entry stays off. The game reads this file, never
+-- writes it.
+-- The launcher reads the same folder by the same rules: both files are UTF-8
+-- with no "\", no BOM, strings only and nothing after the value; two folders
+-- with one id are both refused; every sort is byte order; a folder name is
+-- plain ASCII (A-Z a-z 0-9 . _ -, 1-64); past 64 folders or 8192 entries in
+-- rally-addons every addon is off.
 -- The files decide the kind:
 --   Look     every file is addon.json or a png/jpg/ogg/ttf/otf (the asset
 --            types the game itself loads). Never compared.
@@ -29,18 +26,17 @@
 --            case, as Windows ignores case), a top-level file other
 --            than addon.json / addon.lua (main.lua, conf.lua, or a file that
 --            would shadow the player's own save files), a path component
---            outside SEC8 (A-Z a-z 0-9 . _ -, no leading or trailing ".", no
+--            outside A-Z a-z 0-9 . _ - (no leading or trailing ".", no
 --            Windows device name, 255 bytes at most), two paths equal but for
 --            letter case, a file type the game's own exe doesn't hold
---            (SEC10, ALLOWED_EXT) or a file that starts with "MZ". Never
---            mounted.
--- The consent pin (CM4 PIN1, SEC4): SHA-256 over "PIN1\n" and, for each file
--- in byte order of its path, path, 0x00, size in decimal, 0x00, bytes, 0x0A;
--- a Look pin leaves the bytes out. An enabled addon whose kind or pin differs
--- from its entry is refused, so a Look addon that gains a .lua stays off
--- until the launcher asks again. All of it runs in mount_all before the
--- mount (SEC6: the game hashes exactly the set it mounts). The pin is not a
--- security boundary (SEC5): files are read again after hashing.
+--            (ALLOWED_EXT) or a file that starts with "MZ". Never mounted.
+-- The consent pin (PIN1): SHA-256 over "PIN1\n" and, for each file in byte
+-- order of its path, path, 0x00, size in decimal, 0x00, bytes, 0x0A; a Look
+-- pin leaves the bytes out. An enabled addon whose kind or pin differs from its
+-- entry is refused, so a Look addon that gains a .lua stays off until the
+-- launcher asks again. All of it runs in mount_all before the mount (the game
+-- hashes exactly the set it mounts). The pin is not a security boundary: files
+-- are read again after hashing.
 -- Load order: the game's love.load sets the save folder (setIdentity) and
 -- mounts its own asset archives, appended. Right after the last of those
 -- (KR_PATH_GAME_TARGET .. ".dat") every enabled addon is mounted at the root
@@ -52,15 +48,15 @@
 -- stays in the a field: a describes what is installed, not what ran (its
 -- game Lua may already be loaded). The a field is capped at version_check's
 -- MAX_A_LEN, lowest ids kept, so it always passes the handshake's shape check.
--- Callbacks (CM5): addon.lua may return a table t of update, keypressed,
+-- Callbacks: addon.lua may return a table t of update, keypressed,
 -- mousepressed and game_init, called as the game calls a custom_script
 -- (t:update(dt), t:keypressed(key, isrepeat), t:mousepressed(x, y, button,
 -- istouch), t:game_init()), in id order inside pcall (update after the game's
 -- love.update, the others before, game_init once per new level). An error
--- or a guard it re-wraps (mod/coop/guards.lua, CM8) turns that addon's
--- callbacks off for the session. In a co-op session the guards are compared
--- after each callback and twice per frame; game_hooks' watchdog takes over
--- when this love.update wrapper stops running (S314T3-2).
+-- or a guard it re-wraps (mod/coop/guards.lua) turns that addon's callbacks
+-- off for the session. In a co-op session the guards are compared after each
+-- callback and twice per frame; game_hooks' watchdog takes over when this
+-- love.update wrapper stops running.
 -- An autotest run uses addons only with --mp-addons-root (a per-side folder
 -- next to rally-addons), so a player's own addons never change a test.
 -- Info lines go to the peer, so folder names (the player picks them) are
@@ -88,23 +84,22 @@ M.MAX_FOLDERS = 64          -- folders in the root; more turns every addon off
 M.MAX_RULES = 32            -- Rules addons in the a field
 M.MAX_FILES = 4096          -- files per addon
 M.MAX_ENTRIES = 8192        -- entries per addon; in the root, more turns all off
-M.FOLDER_NAME_PATTERN = "^[A-Za-z0-9%._%-]+$"   -- rule O4, and SEC8 per component
+M.FOLDER_NAME_PATTERN = "^[A-Za-z0-9%._%-]+$"   -- folder names, and each path component
 M.MAX_FOLDER_NAME = 64
-M.MAX_COMPONENT = 255       -- SEC8, bytes per path component
+M.MAX_COMPONENT = 255       -- bytes per path component
 M.MAX_DEPTH = 16            -- folder depth per addon
 M.MAX_HASH_BYTES = 192 * 1024 * 1024   -- per Rules addon (Rally's cap, the same)
 M.MAX_SESSION_HASH_BYTES = 256 * 1024 * 1024   -- all Rules addons together
 M.LOOK_EXT = { png = true, jpg = true, ogg = true, ttf = true, otf = true }
--- SEC10: the extensions in the vanilla 6.4.46 exe's own entries (lua png ogg
--- ttf otf csv c fbin vbin txt md, read 2026-12-17), plus jpg, which the
--- design names. addon.json is allowed by name.
+-- The extensions in the vanilla 6.4.46 exe's own entries (lua png ogg ttf
+-- otf csv c fbin vbin txt md), plus jpg. addon.json is allowed by name.
 M.ALLOWED_EXT = { lua = true, png = true, jpg = true, ogg = true, ttf = true, otf = true,
   csv = true, c = true, fbin = true, vbin = true, txt = true, md = true }
-M.PROGRAM_MAGIC = "MZ"      -- SEC10: a Windows program's first bytes
+M.PROGRAM_MAGIC = "MZ"      -- a Windows program's first bytes
 M.DEVICE_NAMES = { CON = true, PRN = true, AUX = true, NUL = true }   -- + COM1-9 LPT1-9
 M.TOP_FILES_OK = { ["addon.json"] = true, ["addon.lua"] = true }
--- S438a-1: top-level folder names refused, lowercased; a folder named
--- main.lua would answer getRealDirectory("main.lua") ahead of the exe.
+-- Top-level folder names refused, lowercased; a folder named main.lua would
+-- answer getRealDirectory("main.lua") ahead of the exe.
 M.TOP_FOLDERS_REFUSED = { ["main.lua"] = true, ["conf.lua"] = true }
 M.KINDS = { look = true, rules = true }
 M.ENTRY_KEYS = { "id", "kind", "pin", "tested" }
@@ -123,10 +118,6 @@ M.mounted = false           -- the mount step ran
 M.ran = false               -- the addon.lua step ran
 M._installed = false
 M._level_store = nil        -- the level store game_init last ran for
-
---------------------------------------------------------------------------------
--- Helpers
---------------------------------------------------------------------------------
 
 local function filesystem()
   local fs = love and love.filesystem
@@ -158,7 +149,7 @@ end
 local JSON_WS = "^[ \t\r\n]*()"
 local BOM = "\239\187\191"
 
--- Rule T5 string at pos: its bytes and the position after it, or nil.
+-- A JSON string at pos: its bytes and the position after it, or nil.
 local function strict_string(text, pos)
   if text:sub(pos, pos) ~= '"' then return nil end
   local close = text:find('"', pos + 1, true)
@@ -168,8 +159,8 @@ local function strict_string(text, pos)
   return s, close + 1
 end
 
--- Rules T1-T6 object at pos: a table of string keys to strings and the
--- position after it, or nil.
+-- A JSON object at pos: a table of string keys to strings and the position
+-- after it, or nil.
 local function strict_object(text, pos)
   if text:sub(pos, pos) ~= "{" then return nil end
   pos = text:match(JSON_WS, pos + 1)
@@ -193,8 +184,8 @@ local function strict_object(text, pos)
   end
 end
 
--- Rules T1-T6: text -> a table of string keys to strings (want "object") or
--- a list of such tables (want "entries"), or nil when it is unreadable.
+-- text -> a table of string keys to strings (want "object") or a list of
+-- such tables (want "entries"), or nil when it is unreadable.
 local function strict_json(text, want)
   if type(text) ~= "string" or #text > M.MAX_JSON_BYTES then return nil end
   if text:find("\\", 1, true) or text:sub(1, #BOM) == BOM
@@ -252,10 +243,10 @@ local function valid_id(id)
     and id:match("^[a-z0-9%-]+$") ~= nil
 end
 
--- addon.json -> {id, name, version}, or nil. Rule F2 (TASK-563): the name
--- must come back unchanged from the shared name filter, so C0, DEL, C1,
--- bidi, invisible, variation-selector and tag code points, a run of three
--- combining marks, "[unknown]" or nothing but spaces refuse it (not strip).
+-- addon.json -> {id, name, version}, or nil. The name must come back
+-- unchanged from the shared name filter, so C0, DEL, C1, bidi, invisible,
+-- variation-selector and tag code points, a run of three combining marks,
+-- "[unknown]" or nothing but spaces refuse it (not strip).
 local function manifest(t)
   if type(t) ~= "table" then return nil end
   local id, name, version = t.id, t.name, t.version
@@ -268,7 +259,7 @@ local function manifest(t)
   return { id = id, name = name, version = version }
 end
 
--- One enabled.json entry (SEC4, grammar E2): exactly id, kind, pin, tested.
+-- One enabled.json entry: exactly id, kind, pin, tested.
 local function valid_entry(e)
   local n = 0
   for _ in pairs(e) do n = n + 1 end
@@ -330,11 +321,11 @@ local function list_files(fs, save, dir)
       end
     end
   end
-  table.sort(files)   -- byte order (rule O3)
+  table.sort(files)   -- byte order
   return files, nil, tops
 end
 
--- SEC8: true when a path component is one an addon can't use.
+-- true when a path component is one an addon can't use.
 local function bad_component(c)
   if #c > M.MAX_COMPONENT or not c:match(M.FOLDER_NAME_PATTERN) then return true end
   if c:sub(1, 1) == "." or c:sub(-1) == "." then return true end
@@ -407,11 +398,9 @@ function M.crc32(s)
   return bit.tohex(bit.bnot(crc_update(bit.bnot(0), s)), M.CRC_HEX)
 end
 
---------------------------------------------------------------------------------
 -- SHA-256 (FIPS 180-4), for the PIN1 pin. LuaJIT bit ops are 32-bit signed;
 -- tobit keeps each sum mod 2^32. Bytes are read through an FFI pointer into
 -- the Lua string, which stays referenced while it is read.
---------------------------------------------------------------------------------
 
 local band, bor, bxor, bnot = bit.band, bit.bor, bit.bxor, bit.bnot
 local rshift, lshift, ror, tobit = bit.rshift, bit.lshift, bit.ror, bit.tobit
@@ -513,13 +502,12 @@ function M.sha256(s)
   return sha_final(st)
 end
 
--- One pass over the files in path order (rule O3): the PIN1 SHA-256 (CM4;
--- a Look pin has names and sizes only, SEC4) and, for a Rules addon, hash8:
--- CRC32 over path, "\n", size, "\n", bytes. Each Rules size is checked
--- against the addon's cap and the session's budget (shared by every addon in
--- one scan: budget.left) before the file is read. A file that starts with
--- "MZ" refuses the addon (SEC10). Returns pin, hash8 (nil for Look) and the
--- bytes the files hold, or nil and why.
+-- One pass over the files in path order: the PIN1 SHA-256 (a Look pin has
+-- names and sizes only) and, for a Rules addon, hash8: CRC32 over path, "\n",
+-- size, "\n", bytes. Each Rules size is checked against the addon's cap and
+-- the session's budget (shared by every addon in one scan: budget.left) before
+-- the file is read. A file that starts with "MZ" refuses the addon. Returns
+-- pin, hash8 (nil for Look) and the bytes the files hold, or nil and why.
 local function hash_files(fs, dir, files, rules, budget)
   if type(fs.getSize) ~= "function" then return nil, "unreadable file" end
   local crc = bit.bnot(0)
@@ -560,12 +548,10 @@ local function hash_files(fs, dir, files, rules, budget)
   return sha_final(sha), rules and bit.tohex(bit.bnot(crc), M.CRC_HEX) or nil, total
 end
 
---------------------------------------------------------------------------------
 -- Scan
---------------------------------------------------------------------------------
 
 -- One addon folder -> record, or nil (not an addon). Every check that can
--- refuse it runs here, before mount_all mounts anything (SEC6).
+-- refuse it runs here, before mount_all mounts anything.
 local function look_at(fs, save, root, folder, enabled, budget)
   local dir = root .. "/" .. folder
   local mpath = dir .. "/" .. M.MANIFEST
@@ -611,13 +597,13 @@ end
 
 -- Every addon folder under the root, sorted by id, the number of folders
 -- and the number refused for their names. Past MAX_ENTRIES items or
--- MAX_FOLDERS folders no addon is looked at (rule C1: a truncated window
--- could hold a different twin on each side). A folder whose name isn't
--- plain ASCII is refused unread (rule O4: PhysFS 2.0 hands the game CESU-8
--- names, the launcher sees UTF-8). When two or more folders read as the
--- same id, the one record kept for it is refused, whatever enabled.json
--- says (rule D), and dups counts its folders. Sorts are plain byte order
--- (rule O1: LuaJIT compares strings bytewise, never by locale).
+-- MAX_FOLDERS folders no addon is looked at (a truncated window could hold a
+-- different twin on each side). A folder whose name isn't plain ASCII is
+-- refused unread (PhysFS 2.0 hands the game CESU-8 names, the launcher sees
+-- UTF-8). When two or more folders read as the same id, the one record kept
+-- for it is refused, whatever enabled.json says, and dups counts its folders.
+-- Sorts are plain byte order (LuaJIT compares strings bytewise, never by
+-- locale).
 function M.scan(fs, root)
   local list = {}
   local save = fs.getSaveDirectory()
@@ -670,9 +656,7 @@ function M.scan(fs, root)
   return list, #folders, bad_names
 end
 
---------------------------------------------------------------------------------
 -- Mount and run
---------------------------------------------------------------------------------
 
 -- One Rules addon's part of the a field.
 local function rules_entry(a)
@@ -689,7 +673,7 @@ local function max_a_len()
 end
 
 -- Mount every enabled, not refused addon, highest id first: each mount goes
--- ahead of the last, so the lowest id is searched first (R5.5).
+-- ahead of the last, so the lowest id is searched first.
 function M.mount_all()
   if M.mounted or M.off then return end
   M.mounted = true
@@ -747,7 +731,7 @@ function M.mount_all()
     refused, math.max(0, found - loaded - refused))
 end
 
--- The CM5 callbacks in what addon.lua returned, or nil.
+-- The callbacks in what addon.lua returned, or nil.
 local function callbacks_of(t)
   if type(t) ~= "table" then return nil end
   local out, any = {}, false
@@ -810,7 +794,7 @@ function M.rules_string()
   return table.concat(parts, ",")
 end
 
--- The ids in the a field, joined by ", " (the CM8 refusal names them).
+-- The ids in the a field, joined by ", " (the guard refusal names them).
 function M.rules_ids()
   local ids = {}
   for _, a in ipairs(M.list) do
@@ -819,9 +803,7 @@ function M.rules_ids()
   return table.concat(ids, ", ")
 end
 
---------------------------------------------------------------------------------
--- Callbacks (CM5) and the guard check (CM8)
---------------------------------------------------------------------------------
+-- Callbacks and the guard check
 
 local function get_guards()
   local ok, guards = pcall(require, "mod.coop.guards")
@@ -922,9 +904,7 @@ local function install_frame_hooks()
   end
 end
 
---------------------------------------------------------------------------------
 -- Install (mod/init.lua, before love.load)
---------------------------------------------------------------------------------
 
 -- opts.autotest: an autotest run; opts.root: its --mp-addons-root, or nil.
 function M.install(opts)

@@ -1,47 +1,19 @@
 -- ui/kro_ult_hud.lua: Origins' hero spell (power 3) button in a KR1 or
--- Frontiers level, for a player whose fielded hero is an Origins hero
--- (TASK-704, owner 2026-12-22 02:30: "dedicated Hero Spell (Ult) HUD button").
+-- Frontiers level, for a player whose fielded hero is an Origins hero.
+-- KR1 and Frontiers build only two power slots; this adds a third to the same
+-- `powers` view from the game's own PowerButton class with Origins' look.
 --
--- Origins builds Power3Button only `if IS_KR3` (all-desktop/game_gui.lua
--- :3388-3395); KR1 and Frontiers have two power slots. This module adds a
--- third one to the same `powers` view, built from the game's own PowerButton
--- class (:2047-2171) with Origins' look: the hero's
--- kro__power_button_icons_<ultimate_icon> under the kro__power_button_mask
--- animation (Power3Button:initialize, :2419-2468), the power_nbrs_0003 badge
--- (:3408-3416), and the cooldown shade that drains from the top (:2058-2117).
---
--- Slot: power_2.pos.x + (power_2.pos.x - power_1.pos.x), the next step of the
--- game's own row (KR1/Frontiers 59, 125 -> 191; Origins steps 29, 92, 155).
--- Row order is Origins' own: Power 1, Power 2, power 3, Bag (:3403 puts the
--- bag after power_3). A native bag already in this slot moves one step on;
--- the mod's bag (ui/shop_bag_hud.lua) places itself after this button.
---
--- Shown only in a KR1 or Frontiers level (never IS_KR3, never with a native
--- game_gui.power_3) while kro_ult_abroad says the local player's hero has an
--- Origins ultimate, and only when every frame it needs is loaded; otherwise
--- nothing, with one log line per reason.
---
--- States: ready (mask "ready" glow 1-28), hover ("highlighted" 45, tooltip),
--- aiming ("selected" 29 + the game's orange target pointer), cooldown (shade
--- + whole seconds left), hero dead ("locked" 30, dimmed), pending (cast sent,
--- host not answered yet: kept on cooldown). Inputs: left click, key pow_3
--- (default "3", Origins' key, game_gui.lua:414), right click or Esc cancel
--- aiming (game_gui:deselect_all, :855 and :971).
---
--- Source contract (kro_ult_abroad, not built yet; nil-safe until it is):
+-- Source contract (kro_ult_abroad, nil-safe):
 --   get_local_ult_state() -> nil or {
 --     active = true, icon = "kro__power_button_icons_00NN",
 --     cooldown = seconds (> 0), remaining = seconds left (0 = ready),
 --     target = "point" | "instant", needs_hero = bool (default true),
 --     hero_alive = bool (default true), name = string, desc = string,
---     locked = bool (spec H3: before wave 1, or the level locks power 3),
+--     locked = bool (before the first wave, or the level locks power 3),
 --     pending = bool or nil (a sent cast; false = refused, button back now),
 --     pointer_icon = frame name or nil, pointer_style = "point" | "area" }
 --   request_cast(wx, wy) -> true when sent (instant casts pass no point)
 --   can_cast_at(wx, wy) -> bool (optional point check)
---
--- No drawing of its own: game views only, drawn and updated by game_gui's
--- window, taken away by game_gui:destroy() with the level.
 local M = {}
 
 local log = require("mod.logger").get("KRO_ULT_UI")
@@ -59,7 +31,7 @@ M.DEFAULT_KEY = "3"
 M.PENDING_S = 1.5                      -- game seconds a sent cast waits
 
 -- Tooltip (GUI units): TowerMenuTooltip's fonts and colours (game_gui.lua
--- :7061); white-on-dark contrast 13.8:1 (uikit contrast).
+-- :7061).
 local TIP_W, TIP_H, TIP_PAD, TIP_GAP, TIP_MARGIN = 210, 62, 8, 6, 4
 local TITLE_FONT, TITLE_SIZE, TITLE_COLOR = "h", 13, { 205, 245, 55, 255 }
 local BODY_FONT, BODY_SIZE, BODY_COLOR = "body", 12, { 240, 230, 185, 255 }
@@ -131,10 +103,7 @@ function M.state()
   local ok, st = pcall(src.get_local_ult_state)
   if not ok then return nil, "state failed: " .. tostring(st) end
   if type(st) ~= "table" or st.active ~= true then return nil, "no Origins hero" end
-  -- W23B: a Hero Spell at rank 0 is no button on any side. The host refuses
-  -- its cast (kro_ult_abroad.host_check "no ultimate"); the source passes a
-  -- client copy any rank, but the copy has the host's ranks from its spawn
-  -- (host_authority [HERO_LEVELS]), so host and client now agree.
+  -- Rank 0 shows no button on any side; the host refuses such casts too.
   if type(st.level) == "number" and st.level < 1 then
     return nil, "Hero Spell not learned (rank 0)"
   end
@@ -243,7 +212,7 @@ local function store_ts(gg)
 end
 
 -- A sent cast the host has not answered: the source's word when it gives
--- one (false = refused, the button comes back at once, spec H4), else
+-- one (false = refused, the button comes back at once), else
 -- PENDING_S game seconds.
 local function pending(gg, st)
   if st and st.pending == false then

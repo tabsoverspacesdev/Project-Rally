@@ -1,6 +1,6 @@
 -- hooks/powers.lua — Power ability hooks and fireball position sync
 --
--- Extracted from lockstep.lua. Handles:
+-- Handles:
 -- - Power button fire() interception (power_1, power_2, power_3)
 -- - Fireball batch generation with seeded PRNG
 -- - Staggered fireball spawning with frame-based timing
@@ -21,7 +21,7 @@ local logger = require("mod.logger")
 local log = logger.get("POWERS")
 local profile = require("mod.coop.game_profile")
 local thunder = require("mod.coop.thunder")
-local kro_ult = require("mod.coop.kro_ult_abroad")   -- TASK-704
+local kro_ult = require("mod.coop.kro_ult_abroad")
 
 -- Lockstep reference (provides send_game_command, lobby_ready)
 local lockstep = nil
@@ -31,11 +31,10 @@ local lockstep = nil
 --------------------------------------------------------------------------------
 
 M._fireball_spawn_interval = 20  -- frames between batches (~0.33s at 60fps)
--- The power-1 template this file builds the synced Rain of Fire from. Origins'
--- power 1 is power_thunder_control (per-game-switch.md mismatch 4): no fireballs there.
+-- The power-1 template the synced Rain of Fire is built from. Origins' power 1
+-- is power_thunder_control instead: no fireballs there.
 local FIREBALL_CONTROL = "power_fireball_control"
--- Origins' power 1 (kr3/game_templates.lua :18707, aliased to user_power_1 at
--- :18850): the host casts the game's own (TASK-340a).
+-- Origins' power 1 (aliased to user_power_1): the host casts the game's own.
 local THUNDER_CONTROL = "power_thunder_control"
 M._not_fireball_logged = false
 
@@ -336,11 +335,10 @@ function M.is_thunder()
 end
 
 -- Host only: insert the game's own user_power_1 at the click, as
--- Power1Button:fire does (all-desktop/game_gui.lua:2283-2291). Its script
--- (kr3/game_scripts.lua :18182) picks targets with U.find_* and math.random,
--- so it runs on the host alone; the client gets its effects from the host.
--- template: another name to insert (TASK-429b: power_thunder_control for a
--- KR1/KRF player who picked thunder); default user_power_1.
+-- Power1Button:fire does. Its script picks targets with U.find_* and
+-- math.random, so it runs on the host alone; the client gets its effects
+-- from the host. template: another name to insert (power_thunder_control for
+-- a KR1/KRF player who picked thunder); default user_power_1.
 function M.spawn_power1_thunder(wx, wy, game_gui, template)
   local ok, err = pcall(function()
     if not (is_finite(wx) and is_finite(wy)) then
@@ -377,10 +375,8 @@ function M.update_fireball_spawns()
 
   local current_frame = rawget(_G, "_mp_frame") or 0
 
-  -- Check if it's time to spawn next batch
   if M._fireball_batch_idx < #M._pending_fireball_batches then
     if current_frame - M._fireball_last_spawn_frame >= M._fireball_spawn_interval then
-      -- Spawn the next batch
       M._fireball_batch_idx = M._fireball_batch_idx + 1
       local batch = M._pending_fireball_batches[M._fireball_batch_idx]
 
@@ -398,7 +394,7 @@ function M.update_fireball_spawns()
 end
 
 -- Main entry point for synced power_1 (using batches). power1: the confirmed
--- command's pick ("thunder" from a KR1/KRF thunder caster, TASK-429b) or nil.
+-- command's pick ("thunder" from a KR1/KRF thunder caster) or nil.
 function M.call_power1_with_batches(wx, wy, batches, game_gui, power1)
   log.info("call_power1_with_batches: center=(%s,%s) batches=%d", tostring(wx), tostring(wy), #batches)
   if M.is_thunder() then
@@ -435,7 +431,7 @@ function M.call_power2_original(wx, wy, game_gui, soldier_types)
 
   local success = false
   -- Saved outside the pcall and put back after it, so a fire that throws
-  -- can't leave the wrapper in place (N349-2: wrappers stacked per cast).
+  -- can't leave the wrapper in place (wrappers would stack per cast).
   local real_random = math.random
   local ok, err = pcall(function()
     local orig = game_gui.power_2._mp_original_fire or M._original_power2_fire
@@ -477,9 +473,8 @@ end
 -- Power Button Hooks
 --------------------------------------------------------------------------------
 
--- Hook power button fire() methods directly — more reliable than pickview
 --------------------------------------------------------------------------------
--- Origins ultimate abroad (TASK-704)
+-- Origins ultimate abroad
 --------------------------------------------------------------------------------
 
 -- The host's refusal as command_exec's ULT.refuse sends it: the caster's
@@ -542,9 +537,8 @@ end
 
 function M.try_hook_power_buttons()
   if M._power_buttons_hooked then
-    -- game:restart runs game_gui:init again, which makes new buttons
-    -- (all/game.lua:191; game_gui.lua:3374, :3493): those get the hooks
-    -- (TASK-292), and the last attempt's fireballs don't fall on the retry.
+    -- game:restart runs game_gui:init again, which makes new buttons: those
+    -- get the hooks, and the last attempt's fireballs don't fall on the retry.
     local gg = package.loaded["game_gui"] or package.loaded["all-desktop.game_gui"]
     local p1 = type(gg) == "table" and gg.power_1 or nil
     if p1 == nil or p1 == M._power_buttons_obj then return end
@@ -555,7 +549,7 @@ function M.try_hook_power_buttons()
     log.info("Power buttons are new (restart): hooking them again")
   end
   if not lockstep or not lockstep.lobby_ready then return end
-  local okh, errh = pcall(M.hook_ult_channel)   -- TASK-704
+  local okh, errh = pcall(M.hook_ult_channel)
   if not okh then log.error("hook_ult_channel FAILED: %s", tostring(errh)) end
 
   local ok, err = pcall(function()
@@ -577,7 +571,6 @@ function M.try_hook_power_buttons()
     end
 
     -- Hook power_1.fire (Rain of Fire / Meteor)
-    -- Strategy: Generate actual positions, send them, both clients use exact same positions
     if game_gui.power_1.fire and not game_gui.power_1._mp_hooked then
       game_gui.power_1._mp_original_fire = game_gui.power_1.fire
       M._original_power1_fire = game_gui.power_1.fire
@@ -591,8 +584,7 @@ function M.try_hook_power_buttons()
           return
         end
 
-        -- Send request to host (host generates random batches, tick-syncs to all);
-        -- power1 = "thunder" when the lobby (the host) picked it (TASK-429b, 705)
+        -- power1 = "thunder" when the lobby (the host) picked it
         local power1 = thunder.cast_pick()
         lockstep.send_game_command("use_power_1", {wx = wx, wy = wy, power1 = power1})
         log.info("Sent use_power_1 request to host (power1=%s)", tostring(power1 or "own"))
@@ -607,9 +599,8 @@ function M.try_hook_power_buttons()
       end
       game_gui.power_1._mp_hooked = true
       log.info("Power1 fire() HOOKED (position-sync mode)!")
-      -- A thunder caster's button runs the thunder's cooldown (the game set
-      -- user_power_1's, game_gui.lua:3376; PowerButton reads cooldown_time
-      -- every update, :2110).
+      -- A thunder caster's button runs the thunder's cooldown; PowerButton
+      -- reads cooldown_time every update.
       local cd = thunder.cast_pick() and thunder.cooldown()
       if cd then
         game_gui.power_1.cooldown_time = cd
@@ -665,8 +656,7 @@ function M.try_hook_power_buttons()
           return
         end
 
-        -- U3 (TASK-704): this player's hero has no ultimate (a KR1 or
-        -- Frontiers hero here): no request, the button back to default.
+        -- A KR1 or Frontiers hero has no ultimate: no request, button back to default.
         local store = game_gui.game and game_gui.game.store
         if store and not kro_ult.u3_local_ok(store) then
           log.info("POWER3 not sent: this player's hero has no ultimate (U3)")

@@ -70,7 +70,7 @@ local HERO_SPAWN_FRAME = 30       -- spawn hero ~0.5s in
 local FADE_OUT_FRAMES = 70        -- ~1.2 seconds
 local CAMERA_ZOOM = 1.8
 local CAMERA_PAN_FRAMES = 60      -- one eased move to a hero (~1 second)
--- A hero still playing its arrival animation holds its panel (TASK-187):
+-- A hero still playing its arrival animation holds its panel:
 local ARRIVE_ANIMATION = "respawn" -- KRF/KRO heroes teleport in with it
 local HERO_HOLD_FRAME = 45         -- panel clock stops here (text fully in)
 local HERO_ARRIVE_MAX_FRAMES = 240 -- longest hold (~4 s), then go on anyway
@@ -253,8 +253,7 @@ local function get_hero_display_name(template)
   end)
 end
 
--- TASK-482 (BATCH-15, r2 note 1): the record this player's own ported hero
--- t was picked with. lockstep.send_hero_select sends the running map's save
+-- The record this player's own ported hero t was picked with. lockstep.send_hero_select sends the running map's save
 -- status, so a pick on its home game's map sent that game's save (the rally
 -- save in a session, hero_picks.save_name); a pick on KR1's map sent this
 -- save's `running`. As in xhero.start_status, xp 0 is no record. Never throws.
@@ -275,7 +274,7 @@ local function own_pick_record(t, running)
   return running
 end
 
--- TASK-507: player pid's stored status for hero t, or nil when it was kept
+-- Player pid's stored status for hero t, or nil when it was kept
 -- for another hero (a pick of an earlier leg: its xp and skills are not t's).
 -- A status without a hero (start_battle's) is taken as before.
 local function peer_status(pid, t)
@@ -307,7 +306,7 @@ local function lookup_hero_stats(hero_template, pid)
       end
     end
 
-    -- TASK-480: a ported hero in a KR1 stage shows the level and skills it
+    -- A ported hero in a KR1 stage shows the level and skills it
     -- spawns with, xhero.start_status of its player's record (the raw xp is
     -- on its home game's curve, not KR1's).
     local ported = xhero.fresh_start(hero_template)
@@ -320,7 +319,7 @@ local function lookup_hero_stats(hero_template, pid)
         local hs = hero_status[hero_template]
         own_record = hs
         -- Compute level from XP
-        local xp = M.start_xp(hero_template, hs.xp or 0)  -- TASK-399
+        local xp = M.start_xp(hero_template, hs.xp or 0)
         local GS = require("game_settings")
         if GS and GS.hero_xp_thresholds then
           hero_level = #GS.hero_xp_thresholds + 1  -- max
@@ -332,7 +331,7 @@ local function lookup_hero_stats(hero_template, pid)
         if hs.skills then
           for skill_name, skill_level in pairs(hs.skills) do
             if type(skill_level) == "number" and skill_level > 0 then
-              -- W23C-01: the game's own skill name (KR1 Might, not Mp Might).
+              -- The game's own skill name (KR1 Might, not Mp Might).
               local display = intro_art.skill_title(hero_template, skill_name) or skill_name
               skills[display] = skill_level
             end
@@ -344,7 +343,7 @@ local function lookup_hero_stats(hero_template, pid)
     -- For peers, read from peer_hero_statuses instead
     local ps = peer_status(pid, hero_template)
     if ported then
-      -- TASK-482: a player's own pick has no peer status on its own machine;
+      -- A player's own pick has no peer status on its own machine;
       -- an entry that is there (the host's borrow record, hero_picks) is
       -- kept, and a peer's hero with none stays at the floor.
       if ps == nil and pid == M.local_player_id then
@@ -353,7 +352,7 @@ local function lookup_hero_stats(hero_template, pid)
       ps = xhero.start_status(hero_template, ps, nil)
     end
     if ps then
-      local xp = M.start_xp(hero_template, ps.xp or 0)  -- TASK-399
+      local xp = M.start_xp(hero_template, ps.xp or 0)
       pcall(function()
         local GS = require("game_settings")
         if GS and GS.hero_xp_thresholds then
@@ -411,23 +410,15 @@ local function find_path_spawn_near(tower_pos, store)
   return spawn
 end
 
--- Challenge hero lock (TASK-320a, TASK-338). Heroic and iron levels that lock
--- heroes get no hero on either side, as in solo (all/systems.lua:211, 2026).
--- Campaign keeps the lift in spawn_single_hero, and so does a challenge level
--- that allows heroes (KR1 L12 iron).
+-- Challenge hero lock. Heroic and iron levels that lock heroes get no hero on
+-- either side, as in solo. Campaign keeps the lift in spawn_single_hero, and
+-- so does a challenge level that allows heroes (KR1 L12 iron).
 -- The lock is the one the level holds when its init is done, the same on
--- both sides (same level files and level_mode):
---   * LU.load_level copies data.locked_hero onto the level (2026
---     all/level_utils.lua:82-99); KR1 L1-9 set it in level_mode_overrides,
---     applied by LU.load_data (:197-214);
---   * sys.level:init then runs the level's own init (all/systems.lua:105-106),
---     where KRF L1-4 set self.locked_hero = true in heroic and iron (kr2
---     level01.lua:50/59, level02 :38/47, level03 :41/54, level04 :39/50).
---     KRF has no levelNN_data.lua for L1-22, so level.data is nil there.
--- It is kept then, not read live: LU.insert_hero also sets
--- store.level.locked_hero at run time when no hero is picked
--- (level_utils.lua:421-427), which would differ per machine. Only the first
--- init counts: a restart runs init again on the same level table.
+-- both sides: LU.load_level copies data.locked_hero (KR1 L1-9 via
+-- level_mode_overrides), then the level's own init may set it (KRF L1-4 in
+-- heroic and iron). It is kept then, not read live: LU.insert_hero also sets
+-- store.level.locked_hero at run time when no hero is picked, which would
+-- differ per machine. Only the first init counts: a restart runs init again.
 local CHALLENGE_MODES = {[2] = true, [3] = true}  -- GAME_MODE_HEROIC, _IRON
 
 local function keep_init_lock(level)
@@ -445,11 +436,10 @@ end
 
 -- The hero room atlas (heroroom_bigportraits + name frames) for the intro
 -- panel, taken at the map's own scale 1 so it shares the map's copy.
--- TASK-468: taken while a co-op level loads, before the map is unloaded
--- (director.lua:477 runs before unload_item, :651/:692), so image_db only
--- counts one more use (image_db.lua:363-368) instead of reading the images
--- again at the intro (a 1-2 s hitch on a slow client). The one use taken is
--- never given back, so the map's unload (image_db.lua:297-303) keeps it.
+-- Taken while a co-op level loads, before the map is unloaded, so image_db
+-- only counts one more use instead of reading the images again at the intro
+-- (a 1-2 s hitch on a slow client). The use is never given back, so the
+-- map's unload keeps it.
 -- Games without it (KRF, KRO) skip it: their panel has no big portrait.
 local HERO_ROOM_ATLAS = "screen_map_hero_room"
 local HERO_ROOM_NAME_FRAME = "heroroom_bigportraits_name_0001"
@@ -492,8 +482,8 @@ end
 -- Wraps LU.load_level (all/director.lua:477) once. Called from save_sync's
 -- install (save_sync.init, at every session connect), before a co-op level loads.
 function M.install_level_lock_hook()
-  M.install_insert_hero_hook()  -- TASK-399: the hero start level, same install point
-  M.install_entrance_sound_hook()  -- W28B-02 (TASK-708 item 3)
+  M.install_insert_hero_hook()  -- the hero start level, same install point
+  M.install_entrance_sound_hook()
   local LU = package.loaded["level_utils"]
   if type(LU) ~= "table" or type(LU.load_level) ~= "function" then
     log.error("level_utils not loaded: challenge hero locks read level data only")
@@ -502,13 +492,13 @@ function M.install_level_lock_hook()
   if LU._mp_original_load_level then return true end
   LU._mp_original_load_level = LU.load_level
   LU.load_level = function(...)
-    -- TASK-702 R1: before this level's hero insert and its stage-end saves.
+    -- Before this level's hero insert and its stage-end saves.
     local ss = package.loaded["mod.coop.save_sync"]
     if type(ss) == "table" and type(ss.keep_hero_xp) == "function" then
       local kept, kerr = pcall(ss.keep_hero_xp)
       if not kept then log.error("KR1 hero xp switch failed: %s", tostring(kerr)) end
     end
-    -- W28B-02: each level, so a game switch's fresh systems table is wrapped too.
+    -- Each level, so a game switch's fresh systems table is wrapped too.
     local sok, serr = pcall(M.install_entrance_sound_hook)
     if not sok then log.error("entrance sound hook: %s", tostring(serr)) end
     local level = LU._mp_original_load_level(...)
@@ -534,27 +524,22 @@ local function challenge_hero_locked(store)
 end
 
 --------------------------------------------------------------------------------
--- Hero start level (TASK-399)
+-- Hero start level
 --
--- Vanilla KR1 keeps no hero XP: GS.hero_xp_ephemeral = true
--- (kr1/game_settings.lua:72; all/systems.lua:110 skips the save), so a KR1
--- hero starts every level at 1. A slot status can still hold XP (co-op
--- records merged it into slot 9 before TASK-399), and LU.insert_hero reads
--- it (all/level_utils.lua:455-466), as spawn_single_hero reads a peer's. In
--- such a game a KR1-style hero (skills on xp_level_steps) starts with xp 0;
--- the save itself is not changed. The autotest plants top heroes in its own
--- slot (TASK-262) and keeps them, unless its plan sets slot_hero_xp = false.
--- TASK-702: in a save the mod manages the flag is off (save_sync
--- .keep_hero_xp, at each level load), so start_xp keeps the xp there.
+-- Vanilla KR1 keeps no hero XP (GS.hero_xp_ephemeral), so a KR1 hero starts
+-- every level at 1. A slot status can still hold XP, and LU.insert_hero reads
+-- it, as spawn_single_hero reads a peer's. In such a game a KR1-style hero
+-- (skills on xp_level_steps) starts with xp 0; the save itself is not
+-- changed. The autotest plants top heroes in its own slot and keeps them,
+-- unless its plan sets slot_hero_xp = false. In a save the mod manages the
+-- flag is off (save_sync.keep_hero_xp), so start_xp keeps the xp there.
 --
--- A hero inserted past level 1 gets fn_level_up once, at that level
--- (all/scripts.lua:1479). A KR1 skill takes its level and turns its attack on
--- only at its own xp_level_steps (kr1/game_scripts.lua, Bolin's mines at 2,
--- 5, 8, :1591-1603), so the skills of lower levels stayed 0. In play
--- SU.hero_level_up calls fn_level_up once per level (all/script_utils.lua
--- :744-746), as the client's copies do while they follow the host (TASK-063).
--- climb does that at once (TASK-373 t373f): fn_level_up at each level 1..L;
--- the insert's own call then runs L again. Host and solo only.
+-- A hero inserted past level 1 gets fn_level_up once, at that level. A KR1
+-- skill turns its attack on only at its own xp_level_steps, so the skills of
+-- lower levels stayed 0. In play SU.hero_level_up calls fn_level_up once per
+-- level, as the client's copies do while they follow the host. climb does
+-- that at once: fn_level_up at each level 1..L; the insert's own call then
+-- runs L again. Host and solo only.
 --------------------------------------------------------------------------------
 
 local climbed = setmetatable({}, { __mode = "k" })
@@ -621,7 +606,7 @@ local function climb_logged(e, store)
 end
 
 --------------------------------------------------------------------------------
--- TASK-702: KR1 hero builds (hero_save.kr1_build, design R4, R6, X3)
+-- KR1 hero builds (hero_save.kr1_build)
 --------------------------------------------------------------------------------
 
 -- [store] = {["pid:hero"] = true}: its KR1 SKILLS line is out in that level
@@ -643,9 +628,8 @@ local function kr1_floor(store, abroad, gs)
   return fok and tonumber(f) or 1
 end
 
--- W23B-09 (TASK-446): abroad (X1) build b's points up to budget go to its
--- two signatures, round robin in hr_order (as X3's floor points; for this
--- stage only, never saved: skills are the room's). b.ranks and b.spent move.
+-- Abroad build b's points up to budget go to its two signatures, round robin
+-- in hr_order (for this stage only, never saved: skills are the room's). b.ranks and b.spent move.
 -- True when a rank went up.
 function M.kr1_abroad_spend(b, budget)
   if type(b) ~= "table" or not b.abroad or type(b.ranks) ~= "table" then return false end
@@ -678,7 +662,7 @@ local function kr1_build_for(t, status, store)
   if not abroad and gs.hero_xp_ephemeral ~= nil then return nil end
   local sig = type(t) == "string" and hero_save.KR1_SIGNATURES[t] or nil
   local E = package.loaded["entity_db"]
-  -- TASK-704 B1: abroad under its live key (kr1__hero_alleria in Origins,
+  -- Abroad under its live key (kr1__hero_alleria in Origins,
   -- M.live_template); the bare name there is the stage's own hero.
   local tpl = sig and type(E) == "table" and type(E.entities) == "table"
     and E.entities[M.live_template(t)] or nil
@@ -698,16 +682,13 @@ local function kr1_log_once(b, pid, store)
   hero_save.kr1_log(b, pid)
 end
 
--- W23B-09 (TASK-446): abroad build b, applied on hero e, plays its bought
--- ranks at its spawn level (X1); the KR1 points each later level of this
--- stage adds (KR1_POINTS[lv] - KR1_POINTS[spawn level]) are spent by
--- kr1_abroad_spend on a copy (b keeps the spawn's ranks, its kr1b), and each
--- rank that goes up goes into e's own xp_level_steps, which kr1_apply made,
--- so the game's level_up (kr1/game_scripts.lua:1217-1250: sl =
--- s.xp_level_steps[hl]) turns it on as the hero levels, and the ladder's
--- step mode (xp_ladder.next_skill_level) sees it. Returns "lv:key=rank" parts.
--- from_level (W26B, a client copy: M.kr1_copy_grow): the host's spawn level,
--- when e has climbed past it; default e's level now.
+-- Abroad build b, applied on hero e, plays its bought ranks at its spawn
+-- level; the KR1 points each later level of this stage adds are spent by
+-- kr1_abroad_spend on a copy (b keeps the spawn's ranks), and each rank that
+-- goes up goes into e's own xp_level_steps, so the game's level_up turns it
+-- on as the hero levels, and xp_ladder.next_skill_level sees it. Returns
+-- "lv:key=rank" parts. from_level (a client copy: M.kr1_copy_grow): the
+-- host's spawn level, when e has climbed past it; default e's level now.
 function M.kr1_abroad_steps(e, b, from_level)
   local out = {}
   if type(e) ~= "table" or type(b) ~= "table" or not b.abroad or e._mp_kr1_build ~= b then
@@ -754,7 +735,7 @@ local function kr1_applied(e, b, store, pid)
   if not ok then log.error("KR1 build of %s not applied: %s", tostring(b.hero), tostring(err)) end
 end
 
--- TASK-467: a host hero's start line, "name=level ..." of its skills sorted.
+-- A host hero's start line, "name=level ..." of its skills sorted.
 local function start_skills_logged(e, pid)
   if is_client() or type(e) ~= "table" or type(e.hero) ~= "table" then return end
   local skills = type(e.hero.skills) == "table" and e.hero.skills or {}
@@ -769,17 +750,14 @@ local function start_skills_logged(e, pid)
 end
 
 -- LU.insert_hero with no name inserts this side's own hero from
--- store.selected_hero_status (all/systems.lua:66, :159; level_utils.lua
--- :419-466). The store gets a copy of that status with start_xp, and the
--- hero climbs. A named insert (a peer's hero, a stage hero) passes as is.
--- TASK-450: a host whose pick is a ported hero gets no room hero (the save's
--- heroes.selected, all/systems.lua:65): the game's own no-hero branch
--- (level_utils.lua:424-427) locks it, and check_spawn_additional_heroes
+-- store.selected_hero_status. The store gets a copy of that status with
+-- start_xp, and the hero climbs. A named insert (a peer's hero, a stage hero)
+-- passes as is. A host whose pick is a ported hero gets no room hero: the
+-- game's own no-hero branch locks it, and check_spawn_additional_heroes
 -- spawns each pick. A client's own heroes are blocked (host_authority).
--- TASK-467: the same whenever the room hero (or GS.default_hero, :422) is
--- not the host's final pick: a player who won or was moved onto it gets it
--- from spawn_single_hero with that player's own status, not the host's
--- slot status (all/systems.lua:66, level_utils.lua:456-476).
+-- The same whenever the room hero (or GS.default_hero) is not the host's
+-- final pick: a player who won or was moved onto it gets it from
+-- spawn_single_hero with that player's own status, not the host's.
 local function room_hero_skipped(store)
   local ls = package.loaded["mod.net.lockstep"]
   if not (type(ls) == "table" and ls.lobby_ready and ls.is_host) then return false end
@@ -795,7 +773,7 @@ local function room_hero_skipped(store)
     end
   end
   -- No host pick at all (none noted): kept unless a player holds the room hero.
-  -- TASK-482: not once the host's start resolve ran (hero_picks.last): its
+  -- Not once the host's start resolve ran (hero_picks.last): its
   -- "none" means no hero for that player in this level.
   local picks = package.loaded["mod.coop.hero_picks"]
   local resolved = type(picks) == "table" and picks.last ~= nil
@@ -809,11 +787,10 @@ local function room_hero_skipped(store)
   return true
 end
 
--- TASK-482: a hero already on the map (the game's own room hero) stays hidden
--- from its insert, or else from the intro start, until the intro camera
--- reaches it. The render system copies each sprite's hidden onto its frame
--- every tick and health_bar.hidden onto the bar frames (all/systems.lua
--- :2000-2001, 2062, 2075-2088); frames are set here too, as the intro can
+-- A hero already on the map (the game's own room hero) stays hidden from its
+-- insert, or else from the intro start, until the intro camera reaches it.
+-- The render system copies each sprite's hidden onto its frame every tick
+-- and health_bar.hidden onto the bar frames; frames are set here too, as the intro can
 -- hold the store paused. Returns the flags it changed, for show_hero.
 local function hide_hero(e)
   local saved = { sprites = {} }
@@ -853,18 +830,16 @@ local function show_hero(e, saved)
   end
 end
 
--- TASK-708: the room hero (in at the level load) waits for its intro stop to
--- make its entrance, as a hero the intro spawns does: its update starts with
--- that entrance (kr1/game_scripts.lua:1266 hero_gerald "levelup", :2309
--- hero_elora "levelUp"; KRF/KRO "respawn", ARRIVE_ANIMATION) and its insert
--- sound plays on insert (all/systems.lua:2165-2180). The update runs from its
--- first line at the stop (no restart: hero_elora's update inserts a particle
--- system first, :2303-2308); the sound is kept off the load and queued then.
+-- The room hero (in at the level load) waits for its intro stop to make its
+-- entrance, as a hero the intro spawns does: its update starts with that
+-- entrance animation and its insert sound plays on insert. The update runs
+-- from its first line at the stop (no restart: hero_elora's update inserts a
+-- particle system first); the sound is kept off the load and queued then.
 -- INTRO_HOLD_MAX_S of game time ends the wait anyway.
 local INTRO_HOLD_MAX_S = 60
 
--- Puts the held insert sound back and queues it (all/systems.lua:2165-2180).
--- tick: the game tick for the queued line (W21C-07, TASK-708 #3; -1 unknown).
+-- Puts the held insert sound back and queues it.
+-- tick: the game tick for the queued line (-1 unknown).
 local function queue_insert_sound(e, tick)
   local snd, se = e._mp_intro_sound, e.sound_events
   e._mp_intro_sound = nil
@@ -908,8 +883,8 @@ local function hold_entrance(e)
 end
 
 -- Ends hold_entrance's wait (the update goes on next tick, _mp_intro_entering
--- till then) and queues the insert sound as all/systems.lua:2165-2180 does.
--- W28B-02: also a hero whose insert sound alone was held (no update hold:
+-- till then) and queues the insert sound as the game does.
+-- Also a hero whose insert sound alone was held (no update hold:
 -- the client's copy of the host's room hero, M.install_entrance_sound_hook).
 local function release_entrance(e, tick)
   if type(e) ~= "table" then return end
@@ -921,9 +896,8 @@ local function release_entrance(e, tick)
   queue_insert_sound(e, tick)
 end
 
--- W28B-02 (TASK-708 item 3): the game's insert sound system, wrapped once
--- per systems table (sys.sound_events:on_insert, all/systems.lua:2165-2180;
--- simulation calls it as a method, all/simulation.lua:163-164). In a co-op
+-- The game's insert sound system, wrapped once per systems table
+-- (sys.sound_events:on_insert; simulation calls it as a method). In a co-op
 -- level a player hero inserted before the intro check (M._heroes_spawned
 -- false) keeps its insert sound for its stop, as hold_entrance does on the
 -- host: on the client that is the copy of the host's room hero, which lands
@@ -967,10 +941,9 @@ function M.install_entrance_sound_hook()
   return true
 end
 
--- TASK-482: a level script's own insert after the intro check (KRF
--- level01:222 at wave 4, KRO level01:64 at wave 5, both with
--- manual_hero_insertion) writes hero.pos and hero.nav_rally on what it gets,
--- so nil would end the level coroutine (systems.lua:129-137). It gets a
+-- A level script's own insert after the intro check (KRF and KRO level01,
+-- mid-level, both with manual_hero_insertion) writes hero.pos and
+-- hero.nav_rally on what it gets, so nil would end the level coroutine. It gets a
 -- stand-in that is never inserted: no second hero, and the heroes in play
 -- keep their spot and rally on both sides.
 local function late_stand_in(store)
@@ -980,7 +953,7 @@ local function late_stand_in(store)
   return { pos = {}, nav_rally = {} }
 end
 
--- TASK-710 G4: true in KR1 under Classic Co-op (classic_rules.active, read
+-- True in KR1 under Classic Co-op (classic_rules.active, read
 -- live). Never throws; false when the ruleset can't be read (okr).
 local function classic_kr1()
   if not profile.is_kr1() then return false end
@@ -1010,7 +983,7 @@ local function insert_hero_hooked(store, name, pos)
     local ok, skip = pcall(room_hero_skipped, store)
     if not ok then log.error("room hero check failed: %s", tostring(skip)) end
     if ok and skip then
-      -- TASK-477 L1: the engine saves no xp without main_hero; hero_save does.
+      -- The engine saves no xp without main_hero; hero_save does.
       local noted, nerr = pcall(hero_save.note_skip, store)
       if not noted then log.error("host hero xp save not set: %s", tostring(nerr)) end
       if late then return late_stand_in(store) end
@@ -1031,7 +1004,7 @@ local function insert_hero_hooked(store, name, pos)
       log.info("hero %s starts at level 1 (slot xp %d not kept)", tostring(tn), status.xp)
     end
   end
-  -- TASK-702: a KR1 room hero's build; the insert reads its status (start
+  -- A KR1 room hero's build; the insert reads its status (start
   -- xp, signature ranks), then the store's own is put back.
   local kb, own = nil, type(store) == "table" and store.selected_hero_status or nil
   if name == nil and type(own) == "table" and not is_client() then
@@ -1044,7 +1017,7 @@ local function insert_hero_hooked(store, name, pos)
       store.selected_hero_status = hero_save.kr1_status(b, own)
     end
   end
-  -- TASK-710 G4: in Classic Co-op the KR1 room hero comes in as vanilla's.
+  -- In Classic Co-op the KR1 room hero comes in as vanilla's.
   local vanilla = false
   if name == nil and not kb and type(own) == "table" then
     local cok, on = pcall(classic_kr1)
@@ -1058,7 +1031,7 @@ local function insert_hero_hooked(store, name, pos)
   local hero = LU._mp_original_insert_hero(store, name, pos)
   if kb or vanilla then store.selected_hero_status = own end
   if name == nil and type(hero) == "table" then
-    -- W16B: queued, not inserted yet (level_utils.lua:482), so the scaled
+    -- Queued, not inserted yet, so the scaled
     -- sources are in place for hero_basic.insert's first level_up.
     pcall(function() require("mod.coop.rebal").on_hero_spawn(hero) end)
     if kb then
@@ -1069,10 +1042,10 @@ local function insert_hero_hooked(store, name, pos)
     local ls = package.loaded["mod.net.lockstep"]
     if type(ls) == "table" and ls.lobby_ready then
       start_skills_logged(hero, ls.local_player_id)
-      -- TASK-482: hidden from the level load until its intro stop; not once
+      -- Hidden from the level load until its intro stop; not once
       -- the intro check has run (a restart without one would keep it hidden).
       if not M._heroes_spawned then hero._mp_intro_hidden = hide_hero(hero) end
-      if not M._heroes_spawned then hold_entrance(hero) end   -- TASK-708
+      if not M._heroes_spawned then hold_entrance(hero) end
     end
   end
   return hero
@@ -1094,11 +1067,10 @@ end
 -- Spawn Single Hero
 --------------------------------------------------------------------------------
 
--- TASK-507: this side's own hero t inserted by name has no status of its own
--- (nobody runs their own hero_select), and a named insert reads none
--- (level_utils.lua:453). When t is this save's room hero, the record the
--- game's unnamed insert would apply (store.selected_hero_status,
--- systems.lua:66; level_utils.lua:455-476); else nil. KRF level01 and KRO
+-- This side's own hero t inserted by name has no status of its own (nobody
+-- runs their own hero_select), and a named insert reads none. When t is this
+-- save's room hero, the record the game's unnamed insert would apply
+-- (store.selected_hero_status); else nil. KRF level01 and KRO
 -- level01 insert their hero only at a later wave (manual_hero_insertion),
 -- so this spawn comes first there.
 local function own_room_status(store, t)
@@ -1110,7 +1082,7 @@ local function own_room_status(store, t)
   return nil
 end
 
--- W14e (review blocker): a ported hero whose running game has its own template
+-- A ported hero whose running game has its own template
 -- of that name (KR1's hero_alleria in Origins) sits under its set's live key
 -- (kr1__hero_alleria). The template to create is that key, never the bare
 -- name, which is the host game's own stage hero. Returns t when none applies.
@@ -1152,7 +1124,7 @@ function M.spawn_single_hero(hero_template, spawn_pos, pid)
     log.info("challenge hero lock: %s not spawned for P%s", tostring(hero_template), tostring(pid))
     return nil
   end
-  -- TASK-360b (SENTINEL-167 N-2): a ported hero only while its set put the
+  -- A ported hero only while its set put the
   -- template into KR1's db at this level.
   local refused = xhero.spawn_refused(hero_template)
   if refused then
@@ -1171,7 +1143,7 @@ function M.spawn_single_hero(hero_template, spawn_pos, pid)
   end)
 
   -- Load hero texture atlas; a ported hero's frames are its set's, loaded by
-  -- mod/content/xgame_loader.lua at the level start (TASK-360b).
+  -- mod/content/xgame_loader.lua at the level start.
   if I and I.load_atlas and not xhero.home(hero_template) then
     pcall(function()
       local texture_path = profile.assets_path()
@@ -1201,25 +1173,23 @@ function M.spawn_single_hero(hero_template, spawn_pos, pid)
       if store.level and was_locked then store.level.locked_hero = was_locked end
 
       if hero_entity then
-        -- W16B: before the level_up below and the queued insert's own.
+        -- Before the level_up below and the queued insert's own.
         pcall(function() require("mod.coop.rebal").on_hero_spawn(hero_entity) end)
         if hero_entity.nav_rally then
           hero_entity.nav_rally.center = {x = hero_pos.x, y = hero_pos.y}
           hero_entity.nav_rally.pos = {x = hero_pos.x, y = hero_pos.y}
         end
 
-        -- Apply peer XP/skills. A ported hero (TASK-360b) always gets its
-        -- design L2/L3 start status, the peer's sent status as its record
-        -- (its XHERO line is written at its arrival, on both sides); in a
-        -- KR1 stage its saved level and skills (TASK-480).
+        -- Apply peer XP/skills. A ported hero always gets its start status,
+        -- the peer's sent status as its record (its XHERO line is written at
+        -- its arrival, on both sides); in a KR1 stage its saved level and skills.
         local status = peer_status(pid, hero_template)
         if status == nil and pid == M.local_player_id then
-          status = own_room_status(store, hero_template)   -- TASK-507
+          status = own_room_status(store, hero_template)
         end
         local record = status
         status = xhero.start_status(hero_template, status, store) or status
-        -- TASK-702: a KR1 hero plays its checked build (R6, X3); abroad (X1)
-        -- the build reads its KR1 record, not xhero's running-curve start.
+        -- A KR1 hero plays its checked build; abroad the build reads its KR1 record, not xhero's running-curve start.
         local bok, kb = pcall(kr1_build_for, hero_template,
           profile.is_kr1() and status or record, store)
         if not bok then log.error("KR1 build failed: %s", tostring(kb)) end
@@ -1228,7 +1198,7 @@ function M.spawn_single_hero(hero_template, spawn_pos, pid)
         if status then
           pcall(function()
             local GS = require("game_settings")
-            hero_entity.hero.xp = M.start_xp(hero_template, status.xp or 0)  -- TASK-399
+            hero_entity.hero.xp = M.start_xp(hero_template, status.xp or 0)
             hero_entity.hero.level = 10
             if GS and GS.hero_xp_thresholds then
               for i, th in ipairs(GS.hero_xp_thresholds) do
@@ -1251,15 +1221,15 @@ function M.spawn_single_hero(hero_template, spawn_pos, pid)
             end
             log.info("  Applied peer status: xp=%d level=%d", hero_entity.hero.xp, hero_entity.hero.level)
           end)
-          climb_logged(hero_entity, store)  -- TASK-399: each level's skills, not only L's
+          climb_logged(hero_entity, store)  -- each level's skills, not only L's
         end
         start_skills_logged(hero_entity, pid)
-        local saved = xhero.saved_line(hero_entity, pid)   -- TASK-480
+        local saved = xhero.saved_line(hero_entity, pid)
         if saved then log.info("%s", saved) end
 
         log.info("Hero spawned for P%d: %s at (%d, %d)", pid, hero_template, hero_pos.x, hero_pos.y)
-        -- TASK-482: the host's own hero by name leaves main_hero nil (only the
-        -- unnamed insert sets it, level_utils.lua:453-454), so hero_save keeps
+        -- The host's own hero by name leaves main_hero nil (only the unnamed
+        -- insert sets it), so hero_save keeps
         -- this level's xp (KRF/KRO level01's manual insertion, now a stand-in).
         local ls = package.loaded["mod.net.lockstep"]
         if store.main_hero == nil and type(ls) == "table" and ls.lobby_ready and ls.is_host
@@ -1310,7 +1280,7 @@ local function is_player_hero(e)
   return e.hero ~= nil and not e.hero.stage_hero
 end
 
--- TASK-461: a player's hero by template, never a stage hero of the same
+-- A player's hero by template, never a stage hero of the same
 -- template (KRO L05's stage hero is hero_alleria, KR1's Alleria too). The
 -- shared lookup first; a stage-hero hit falls back to a scan.
 local function find_player_hero(store, tmpl)
@@ -1323,7 +1293,7 @@ local function find_player_hero(store, tmpl)
   return nil
 end
 
--- TASK-482: puts back every hero still hidden since its insert that gets no
+-- Puts back every hero still hidden since its insert that gets no
 -- intro stop (no intro, or not a player's pick).
 local function reveal_hidden_heroes(store)
   for _, e in pairs(store.entities) do
@@ -1335,7 +1305,7 @@ local function reveal_hidden_heroes(store)
   end
 end
 
--- TASK-482: why spawn_single_hero would refuse t (nil: it spawns): a ported
+-- Why spawn_single_hero would refuse t (nil: it spawns): a ported
 -- hero whose set is not in this level, or no template in the db.
 local function spawn_refusal(t)
   local refused = xhero.spawn_refused(t)
@@ -1347,7 +1317,7 @@ local function spawn_refusal(t)
   return nil
 end
 
--- TASK-702: a client's KR1 SKILLS line for a host hero copy that is already
+-- A client's KR1 SKILLS line for a host hero copy that is already
 -- here (no spawn on this side writes it), from the status this side holds
 -- for that player, as the host's spawn read it; its start noted for the
 -- joiner's record (save_sync own_hero). Never throws.
@@ -1361,14 +1331,10 @@ local function kr1_copy_line(pid, t, store)
   end
 end
 
--- W26B (TASK-446 Run 5, TASK-446/20261224-035257): a client's KR1 hero copy
--- in a KRF or KRO stage carries the host's bought ranks (host_authority
--- apply_kr1_build runs kr1_apply; its build has no .abroad) but not the
--- ranks this stage grows them by (kr1_abroad_steps, run on the host's
--- spawn only), so as it followed the host's levels (command_exec
--- follow_host_level, the game's level_up reading xp_level_steps) its skills
--- stayed 0: "courage locked" on the client while the host's was 1. Once per
--- copy: the host's steps, from the spawn level the host's build had
+-- A client's KR1 hero copy in a KRF or KRO stage carries the host's bought
+-- ranks (host_authority apply_kr1_build) but not the ranks this stage grows
+-- them by (kr1_abroad_steps, run on the host's spawn only), so as it
+-- followed the host's levels its skills would stay 0. Once per copy: the host's steps, from the spawn level the host's build had
 -- (kr1_build_for on this side's status of that player, as kr1_copy_line),
 -- go into the copy's own xp_level_steps for its next level-ups, and a level
 -- it already passed sets that rank at once (copies never cast: the level-up
@@ -1425,8 +1391,8 @@ function M.check_spawn_additional_heroes()
   if challenge_hero_locked(store) then
     M._heroes_spawned = true
     log.info("challenge mode %s locks heroes: none spawned", tostring(store.level_mode))
-    -- TASK-482: no hero to show; this lock kept LU.insert_hero out
-    -- (level_utils.lua:413), so none was hidden at its insert.
+    -- No hero to show; this lock kept LU.insert_hero out, so none was
+    -- hidden at its insert.
     log.info("CINEMATIC skipped (no heroes)")
     return
   end
@@ -1476,7 +1442,7 @@ function M.check_spawn_additional_heroes()
 
     local base_pos = player_spawn_positions[pid] or fallback_spawn
     local already_exists = existing_templates[hero_template] ~= nil
-    -- TASK-482: no stop for a hero its spawn would refuse
+    -- No stop for a hero its spawn would refuse
     local refused = not already_exists and spawn_refusal(hero_template)
     if refused then
       log.info("CINEMATIC hero %s P%d no stop: %s", hero_template, pid, refused)
@@ -1499,7 +1465,7 @@ function M.check_spawn_additional_heroes()
     if entity and is_client() then kr1_copy_line(pid, hero_template, store) end
     local hidden = entity and (entity._mp_intro_hidden or hide_hero(entity))
     if entity then entity._mp_intro_hidden = nil end
-    if entity then entity._mp_intro_stop = true end   -- TASK-708: entrance at its stop
+    if entity then entity._mp_intro_stop = true end   -- entrance at its stop
 
     local h_stats, h_skills, h_level = lookup_hero_stats(hero_template, pid)
     table.insert(cin_queue, {
@@ -1557,7 +1523,7 @@ function M.check_spawn_additional_heroes()
 end
 
 --------------------------------------------------------------------------------
--- Play lock (TASK-032): no building, wave calls, powers or hero moves until
+-- Play lock: no building, wave calls, powers or hero moves until
 -- every player's hero is in (entity exists and the intro has finished).
 --
 -- Host:   unlocks when its own heroes are in, or after HEROES_IN_TIMEOUT_S of
@@ -1604,8 +1570,8 @@ end
 
 -- k = players whose hero entity exists, n = players with a hero. Read-only
 -- count. A challenge hero lock expects no heroes: 0/0, so the lock opens at
--- once. TASK-387c (fuse.md 4c H4 step 3): a player the start gave no hero
--- is not waited for (it never gets one in the level: S268-1).
+-- once. A player the start gave no hero is not waited for (it never gets
+-- one in the level).
 local function count_player_heroes(store, ls)
   if challenge_hero_locked(store) then return 0, 0 end
   local players = ls.player_count or M.player_count or 1
@@ -1713,17 +1679,16 @@ function M.update_play_lock()
 end
 
 --------------------------------------------------------------------------------
--- Client hero portraits (TASK-063)
+-- Client hero portraits
 --
 -- The game binds a HUD portrait to an entity id once, when LU.insert_hero
--- emits "hero-added" (all/level_utils.lua:482-483; game_gui.lua:179-181,
--- :1822), and reads store.entities[hero_id] every frame for the picture,
--- level badge, XP bar and health (game_gui.lua:1998-2041). On the client both
+-- emits "hero-added", and reads store.entities[hero_id] every frame for the
+-- picture, level badge, XP bar and health. On the client both
 -- inserts that make portraits (the game's own start hero, spawn_single_hero)
 -- are blocked by the host-spawn filter, and the host's copies arrive without
 -- "hero-added". So portrait i is bound here to player i's hero, found by
--- template: a GUI field only. Heroes are never removed on death
--- (all/systems.lua:1109 skips e.hero) and respawn as the same entity.
+-- template: a GUI field only. Heroes are never removed on death and respawn
+-- as the same entity.
 --------------------------------------------------------------------------------
 
 -- A missing hero is looked for every 30 calls (lockstep.update: one or two a
@@ -1733,14 +1698,13 @@ M._portrait_frames = 0
 M._portrait_errors = 0     -- update_hero_portraits threw (first 3 logged)
 M._portrait_added = nil    -- {store, restarts, ids}: ids given a portrait here, per level
 
--- TASK-352: a player whose hero is on the map but has no portrait at all gets
--- one through the game's own game_gui:add_hero (game_gui.lua:1414-1418, which
--- reads e.info.hero_portrait at :1823). That happens when the client never
+-- A player whose hero is on the map but has no portrait at all gets one
+-- through the game's own game_gui:add_hero. That happens when the client never
 -- runs a portrait-making insert: an unlocked heroic/iron run, or the host's
 -- copy already here before the intro. Waits for the intro to end, which makes
 -- its own portraits. Player portrait i stays player i's: stops at the first
 -- player with no hero yet. Each hero id is added at most once per level.
--- have = the bar's player portraits (TASK-461: stage-hero portraits not counted).
+-- have = the bar's player portraits (stage-hero portraits not counted).
 local function add_missing_portraits(store, ls, game_gui, portraits, have)
   if not M._heroes_spawned or M._cin.active then return end
   if type(game_gui.add_hero) ~= "function" then return end
@@ -1768,15 +1732,14 @@ local function add_missing_portraits(store, ls, game_gui, portraits, have)
   end
 end
 
--- TASK-451: the client's blocked hero inserts (its own room hero, the intro's
--- local spawns) still emit "hero-added" (all/level_utils.lua:483), so the HUD
--- gets portraits bound to ids never in the store, each keeping the picture it
--- was made with (game_gui.lua:1823; HeroPortrait:update skips a missing id,
--- :1999-2003). Portrait i shows only while its id is a hero on the map, once
--- per hero, and past the player count only for a stage hero. Hidden skips the
--- draw and clicks (kui.lua:726, :981); update still runs, so the picture
--- follows the bound hero once it is here (game_gui.lua:2038-2042).
--- TASK-461: stage heroes are deduped apart from player heroes (shown.stage),
+-- The client's blocked hero inserts (its own room hero, the intro's local
+-- spawns) still emit "hero-added", so the HUD gets portraits bound to ids
+-- never in the store, each keeping the picture it was made with
+-- (HeroPortrait:update skips a missing id). Portrait i shows only while its
+-- id is a hero on the map, once per hero, and past the player count only for
+-- a stage hero. Hidden skips the draw and clicks; update still runs, so the
+-- picture follows the bound hero once it is here.
+-- Stage heroes are deduped apart from player heroes (shown.stage),
 -- so a stage hero sharing a player's template keeps its own portrait.
 local function show_portrait(i, portrait, store, n, shown)
   local e = store.entities[portrait.hero_id]
@@ -1802,7 +1765,7 @@ local function show_portrait(i, portrait, store, n, shown)
   end
 end
 
--- TASK-461: a portrait bound to a stage hero (KRF L17's frigate, KRO
+-- A portrait bound to a stage hero (KRF L17's frigate, KRO
 -- kr3_level06's hero_alleria_fixed) is never a player's. Marked on the
 -- portrait once seen, so it stays the stage hero's for the level.
 local function stage_portrait(portrait, store)
@@ -1815,27 +1778,23 @@ local function stage_portrait(portrait, store)
   return false
 end
 
--- TASK-461: the game's HudBottomView:add_hero (game_gui.lua:3528-3566) lays
--- out two portraits; each one from the third on gets the second's x and covers
--- it (KRF L17: P2's hero over the frigate). With BAR_MIN_PORTRAITS or more,
--- the shown portraits go side by side with the game's own spacing (first at
--- x 8, each next one portrait width - 18 to the right, separator between them
--- at width - 9, :3539-3557) and the powers move right one step per portrait
--- past the second (175 with two, :3536). Done again when the count or a
+-- The game's HudBottomView:add_hero lays out two portraits; each one from the
+-- third on gets the second's x and covers it (KRF L17: P2's hero over the
+-- frigate). With BAR_MIN_PORTRAITS or more, the shown portraits go side by
+-- side with the game's own spacing (first at x 8, each next one portrait
+-- width - 18 to the right, separator between them at width - 9) and the
+-- powers move right one step per portrait past the second (175 with two). Done again when the count or a
 -- hidden flag changes; each new add_hero call moves them back.
 local BAR_MIN_PORTRAITS = 3
 local BAR_FIRST_X = 8
 local BAR_OVERLAP = 18
 local BAR_POWERS_X = 175
 
--- TASK-713 (spec 4b): players 3 to 6 get the same portraits in a second
--- group along the bottom border, EXTRA_GAP right of the power bar's end
--- (powers.pos.x + size.x, anchor x 0, game_gui.lua:3358-3363), in pid order,
--- each with a P# badge in the top bar's player colour. The group never
--- reaches the next-wave box (anchor = its size, at sw + 6, :3330-3334): the
--- step shrinks to fit, down to EXTRA_MIN_STEP. While the unit info bar is up
--- over them (InfoBar:show tweens pos.y from pos_hidden.y up by its height,
--- :3096-3135), they rise by as much as it is up. P1, P2 and stage heroes keep
+-- Players 3 to 6 get the same portraits in a second group along the bottom
+-- border, EXTRA_GAP right of the power bar's end, in pid order, each with a
+-- P# badge in the top bar's player colour. The group never reaches the
+-- next-wave box: the step shrinks to fit, down to EXTRA_MIN_STEP. While the
+-- unit info bar is up over them, they rise by as much as it is up. P1, P2 and stage heroes keep
 -- the bar above.
 local EXTRA_FIRST_PLAYER = 3
 local EXTRA_GAP = 12
@@ -2054,7 +2013,7 @@ end
 -- Called every frame (from update_cinematic). A portrait already bound to its
 -- player's hero costs one table read; the entity search runs only for a
 -- portrait that is not, and at most every PORTRAIT_SEARCH_FRAMES calls.
--- TASK-461: player k's portrait is the k-th one not bound to a stage hero
+-- Player k's portrait is the k-th one not bound to a stage hero
 -- (pid below is the portrait's place in the bar, pid - stages the player);
 -- a stage hero's portrait is never rebound. On the host only the bar layout.
 function M.update_hero_portraits()
@@ -2088,7 +2047,7 @@ function M.update_hero_portraits()
           portrait.hero_id = e.id
         end
       end
-      -- W26B (TASK-446): the bound copy's abroad KR1 steps, once per copy.
+      -- The bound copy's abroad KR1 steps, once per copy.
       if bound and not M._kr1_grown[bound] and is_player_hero(bound)
           and bound.template_name == M.live_template(tmpl) then
         local ok, err = pcall(M.kr1_copy_grow, bound, store, player)
@@ -2103,11 +2062,10 @@ function M.update_hero_portraits()
 end
 
 --------------------------------------------------------------------------------
--- Camera maths (TASK-187). The game draws world point (x, y) at
--- origin + (x, ref_h - y) * scale (game.lua:1140-1141). `view` is the game's
--- own view when the intro started: {scale, ox, oy, sw, sh, ref_h, vis}, vis =
--- store.visible_coords {left, right, bottom, top}, the world the game shows
--- (game.lua:79-93).
+-- Camera maths. The game draws world point (x, y) at
+-- origin + (x, ref_h - y) * scale. `view` is the game's own view when the
+-- intro started: {scale, ox, oy, sw, sh, ref_h, vis}, vis =
+-- store.visible_coords {left, right, bottom, top}, the world the game shows.
 --------------------------------------------------------------------------------
 
 -- World point at the centre of the game's own view.
@@ -2209,7 +2167,7 @@ local function hero_arriving(h)
   if not store then return false end
   local e = util.find_hero_by_template(store, h.hero_template)
   if not e then return true end
-  if e._mp_intro_entering then return true end   -- TASK-708: entrance starts next tick
+  if e._mp_intro_entering then return true end   -- entrance starts next tick
   local sp = e.render and e.render.sprites and e.render.sprites[1]
   return sp ~= nil and sp.name == ARRIVE_ANIMATION and (sp.runs or 0) == 0
 end
@@ -2242,7 +2200,7 @@ local function update_arrival_hold(cin, h, now)
   end
   cin.hero_arrived = true
   cin.hero_holding = false
-  -- TASK-360b: a ported hero's XHERO line, once per spawn on both sides.
+  -- A ported hero's XHERO line, once per spawn on both sides.
   local xline = store and xhero.line(util.find_hero_by_template(store, h.hero_template), store)
   if xline then log.info("%s P%s", xline, tostring(h.pid)) end
   if cin.hero_wait > 0 then
@@ -2265,13 +2223,13 @@ local function game_store()
   return game_gui and game_gui.game and game_gui.game.store
 end
 
--- TASK-482: the camera is at its leg's end (M._camera_at gives the end values).
+-- The camera is at its leg's end (M._camera_at gives the end values).
 local function camera_arrived(cin, now)
   local leg = cin.cam_leg
   return leg == nil or now - leg.start >= leg.frames
 end
 
--- TASK-482: hero h's CINEMATIC line, once, when it is in the store after the
+-- Hero h's CINEMATIC line, once, when it is in the store after the
 -- camera arrived (the spawn's queued insert lands on a later tick); "none"
 -- when its panel ends (gone) without it.
 local function log_hero_in(h, store, gone)
@@ -2288,7 +2246,7 @@ end
 -- Uses _mp_frame as authoritative timer (ticks once per present())
 --------------------------------------------------------------------------------
 
--- TASK-482: true while the hero intro (camera zoom) runs; read by the autotest.
+-- True while the hero intro (camera zoom) runs; read by the autotest.
 function M.cinematic_active()
   return M._cin ~= nil and M._cin.active == true
 end
@@ -2340,7 +2298,7 @@ function M.update_cinematic()
     end
 
     -- Spawn hero at the right moment, never before the camera is on its spot
-    -- (TASK-482: the pan takes CAMERA_PAN_FRAMES, longer than HERO_SPAWN_FRAME)
+    -- (the pan takes CAMERA_PAN_FRAMES, longer than HERO_SPAWN_FRAME)
     local store = game_store()
     if elapsed >= HERO_SPAWN_FRAME and not cin.hero_spawned and camera_arrived(cin, now) then
       cin.hero_spawned = true
@@ -2349,14 +2307,14 @@ function M.update_cinematic()
         show_hero(h._entity, h._hidden)
         h._hidden = nil
       end
-      if type(h._entity) == "table" then   -- TASK-708: its own entrance now
+      if type(h._entity) == "table" then   -- its own entrance now
         h._entity._mp_intro_stop = nil
         release_entrance(h._entity, store and store.tick)
       end
       if not h.already_exists then
         local spawned = M.spawn_single_hero(h.hero_template, h.spawn_pos, h.pid)
         log.info("Cinematic: spawned P%d hero %s", h.pid, h.hero_template)
-        if not spawned then   -- TASK-482: refused after all, its stop ends now
+        if not spawned then   -- refused after all, its stop ends now
           cin.hero_arrived = true
           cin.start_frame = now - HERO_FRAMES
         end
@@ -2368,7 +2326,7 @@ function M.update_cinematic()
       log_hero_in(h, store, false)
     end
 
-    -- Next hero after HERO_FRAMES. TASK-482: h is shown by now; its leg
+    -- Next hero after HERO_FRAMES. h is shown by now; its leg
     -- started with its turn and ends at CAMERA_PAN_FRAMES < HERO_FRAMES, and
     -- the check above runs first in the same call.
     if elapsed >= HERO_FRAMES then
@@ -2516,11 +2474,9 @@ end
 local WAITING_ALPHA_MIN, WAITING_ALPHA_MAX = 0.6, 1
 local WAITING_PULSE_PER_FRAME = 0.06
 
--- Name kept for the present hook (tools/stub/overlay.lua), which calls it every
--- frame. TASK-311: no Love drawing any more; it shows or hides the game label
+-- Called every frame by the present hook. Shows or hides the game label
 -- "WAITING FOR ALL PLAYERS TO LOAD" on the level window (mod/coop/hud_label),
--- centred in the upper part of the screen, clear of the HUD and the unit info
--- panel at the bottom that the old black bar covered.
+-- centred in the upper part of the screen, clear of the HUD.
 function M.draw_waiting_overlay()
   local main_hook = package.loaded["mod.main_hook"]
   local waiting = type(main_hook) == "table" and main_hook._waiting_for_sync_start
@@ -2555,7 +2511,7 @@ function M.draw_loading_screen()
     elseif idx >= 6 then bg_name = "loading_ice"
     end
 
-    -- No background sprite, no loading screen (TASK-311, no fallbacks): the
+    -- No background sprite, no loading screen (no fallbacks): the
     -- bar and text are drawn only over the game's own loading art.
     if not resolve_sprite(bg_name, 1) then return end
 
@@ -2596,13 +2552,13 @@ function M.draw_loading_screen()
 end
 
 --------------------------------------------------------------------------------
--- Cinematic Hero Spawn Overlay: hero panel layout (TASK-187)
+-- Cinematic Hero Spawn Overlay: hero panel layout
 --
 -- Laid out the way game_gui lays out its own views: a virtual space of
 -- game_gui.ref_w x ref_h (1024x768) fitted to the window by the game's
--- SU.clamp_window_aspect (game_gui.lua:398; 4:3 to 16:9, letterboxed outside
--- that), so a pixel is origin + units * scale. A sprite's size in units is its
--- frame size times its ref_scale (image_db.lua:408). Everything below is in
+-- SU.clamp_window_aspect (4:3 to 16:9, letterboxed outside that), so a pixel
+-- is origin + units * scale. A sprite's size in units is its frame size times
+-- its ref_scale. Everything below is in
 -- units unless named _px.
 --------------------------------------------------------------------------------
 
@@ -2951,7 +2907,7 @@ local function hero_value_rows(hd)
   if not (e and e.info and type(e.info.fn) == "function") then return nil end
   local rows = {}
   local ok, err = pcall(function()
-    -- W23C-01: a client's unscaled copy shows the host's f(N) numbers.
+    -- A client's unscaled copy shows the host's f(N) numbers.
     local info = intro_art.card_values(e, e.info.fn(e))
     rows[1] = info.hp_max and tostring(info.hp_max)
     if info.damage_min and info.damage_max then
@@ -3030,7 +2986,7 @@ local function draw_hero_panel(G, w, h)
 
   local color = PLAYER_COLORS[hd.pid] or { 255, 255, 255 }
   local hero_info = hero.get_hero_info(hd.hero_template)
-  local bp_idx = intro_art.big_index(hd.hero_template)  -- TASK-708: KR1 heroes in KR1 only
+  local bp_idx = intro_art.big_index(hd.hero_template)  -- KR1 heroes in KR1 only
   local skills = sorted_skills(hd.skills)
   local mode = stat_mode(hd)
   local parts = panel_parts(bp_idx, #skills, mode)
@@ -3070,7 +3026,7 @@ local function draw_hero_panel(G, w, h)
 
   draw_text(G, hd.steam_name or ("Player " .. hd.pid), "body_bold", L.fonts.player, L.player,
     "left", color, alpha)
-  -- W23C-01: the live hero's level (the HUD badge's), else the save's guess.
+  -- The live hero's level (the HUD badge's), else the save's guess.
   local gg = package.loaded["all-desktop.game_gui"] or package.loaded["game_gui"]
   local live = util.find_hero_by_template(gg and gg.game and gg.game.store, hd.hero_template)
   local card_lv = intro_art.card_level(live, hd.hero_level)
@@ -3165,7 +3121,7 @@ function M.draw_cinematic_overlay()
   end
 end
 
--- Autotest (TASK-187): the hero panel drawn into a w x h canvas over `back`
+-- Autotest: the hero panel drawn into a w x h canvas over `back`
 -- (ImageData of the frame before the overlay, scaled to cover; optional), so
 -- the layout can be checked at a size the window isn't. Returns ImageData,
 -- or nil and a reason.

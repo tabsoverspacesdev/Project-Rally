@@ -1,4 +1,4 @@
-// The co-op mod's own options, set in the launcher (TASK-300c). The launcher had no other
+// The co-op mod's own options, set in the launcher. The launcher had no other
 // way to pass an option to the mod, so this is a small file in the game's Love save folder
 // (%APPDATA%\<identity>\, next to the slot files), which the mod reads with
 // love.filesystem.read(FileName) as data and never runs:
@@ -10,9 +10,9 @@
 //                        ends; lines end in LF (a CR before it is ignored).
 //   A missing file, a missing key or a line not in that form means the default.
 //
-// Keys: show_ping (the in-game ms counter; default true), classic_coop (TASK-710: true = the
+// Keys: show_ping (the in-game ms counter; default true), classic_coop (true = the
 // Classic Co-op rules, anything else = One Kingdom Rebalanced; default false), lock_cursor
-// (w24c: keep the cursor inside the game window for edge panning; default true).
+// (keep the cursor inside the game window for edge panning; default true).
 // The launcher writes only the keys it knows plus every other line in that form, in order,
 // each ending in LF, through a temp file renamed over the old one.
 using System;
@@ -105,7 +105,7 @@ namespace CoopLauncher
             catch (UnauthorizedAccessException) { return true; }
         }
 
-        // w24c: lock_cursor as the mod will read it: false only for "lock_cursor = false"; true when
+        // lock_cursor as the mod will read it: false only for "lock_cursor = false"; true when
         // the folder, the file or the key is missing, or the line isn't "lock_cursor = true|false".
         public static bool LockCursorIn(string saveFolder)
         {
@@ -115,7 +115,7 @@ namespace CoopLauncher
             catch (UnauthorizedAccessException) { return true; }
         }
 
-        // TASK-710: classic_coop as the mod will read it: true only for "classic_coop = true";
+        // classic_coop as the mod will read it: true only for "classic_coop = true";
         // false on any read problem (no folder, no file, a link, non-ASCII, too big, another value).
         public static bool ClassicCoopIn(string saveFolder)
         {

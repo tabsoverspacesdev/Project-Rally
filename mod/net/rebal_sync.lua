@@ -1,8 +1,5 @@
--- mod/net/rebal_sync.lua: the host's per-level rebalance descriptor and the
--- joiner's check of it (W16A-19; wired into the start packet in W16B).
+-- The host's per-level rebalance descriptor and the joiner's check of it.
 --
--- Plan: docs/design/multiplayer-2p-to-6p-rebalance-plan.md sections 1 and 3.
--- Audit: security/AUDIT-2026-12-23-rebal-architecture.md (section 6).
 -- The host picks the ruleset, fixed per level. At level start it sends one
 -- compact descriptor (nest it under one packet key; `rs` is already a
 -- host_authority field name):
@@ -29,7 +26,7 @@
 --   rid / li / md: whole numbers in range when present; equal to
 --     ctx.round_id / level_idx / mode when those are given ("round", "level",
 --     "mode"). A new ctx.round_id starts a fresh round: its descriptor
---     replaces the last one only once it passes every check (S16F-3).
+--     replaces the last one only once it passes every check.
 --   h, b, f, xp: finite numbers inside BOUNDS that equal our own table's
 --     values at n (1 each under classic), within EPS.
 --   th: a string equal to our own cached own_hash().
@@ -47,16 +44,16 @@ local log = require("mod.logger").get("REBAL_SYNC")
 M.RV = 1
 M.RULESETS = { okr = true, classic = true }
 M.N_MIN, M.N_MAX = 1, 6
--- R4: seats in a live lobby, on host and joiner (W33C: 6, owner 2026-12-25,
--- = N_MAX and transport.MAX_PLAYERS). allow_six only maps a host count over
--- it to the 6P values (TASK-711 loopback runs); the joiner's n stays <= N_MAX.
+-- Seats in a live lobby, on host and joiner (= N_MAX and
+-- transport.MAX_PLAYERS). allow_six only maps a host count over it to the
+-- 6P values (loopback runs); the joiner's n stays <= N_MAX.
 M.MAX_LIVE_PLAYERS = 6
 M.EPS = 1e-9
 -- Round binding ranges, as command_exec.lua's MAX_ROUND_ID, MAX_LEVEL_IDX
 -- and MAX_GAME_MODE.
 M.MAX_ROUND_ID, M.MAX_LEVEL_IDX, M.MAX_MODE = 2147483647, 99, 4
 -- Sanity range of each multiplier before the compare with our own table.
--- Shared with the code that applies the multipliers (R12): use M.in_bounds.
+-- Shared with the code that applies the multipliers: use M.in_bounds.
 M.BOUNDS = {
   h = { 1, 3 }, b = { 1, 3 }, f = { 0.1, 1 }, xp = { 1, 10 },
 }
@@ -65,9 +62,9 @@ M.MULTS = { "h", "b", "f", "xp" }
 M.DATA_FIELD = {
   h = "ENEMY_HP_MULT", b = "BOSS_HP_MULT", f = "HERO_DMG_MULT", xp = "HERO_XP_MULT",
 }
--- R3: the one rebalance data module, the same on host and joiner.
+-- The one rebalance data module, the same on host and joiner.
 M.DATA_MODULES = { "mod.content.rebal_scaling" }
--- C9: tower and hero rebalance tables folded into th, in this order (pure
+-- Tower and hero rebalance tables folded into th, in this order (pure
 -- data modules; one that doesn't load hashes as absent).
 M.EXTRA_MODULES = {
   "mod.content.rebal_towers_basic", "mod.content.rebal_towers_kr1",
@@ -76,7 +73,7 @@ M.EXTRA_MODULES = {
   "mod.content.rebal_heroes_kro",
 }
 M.HASH_DEPTH = 8
--- R7 round binding: descriptor field, ctx / opts field, refusal reason, max.
+-- Round binding: descriptor field, ctx / opts field, refusal reason, max.
 M.BIND = {
   { "rid", "round_id", "round", M.MAX_ROUND_ID },
   { "li", "level_idx", "level", M.MAX_LEVEL_IDX },
@@ -100,7 +97,7 @@ local function new_stats()
   return { ok = 0, refused = 0, why = {}, logged = {} }
 end
 
-M._data = nil      -- set_data() override (tests, W16B)
+M._data = nil      -- set_data() override
 M._active = nil    -- this round's descriptor (host: own; joiner: accepted)
 M._round = nil     -- ctx.round_id of the round being answered
 M._hash = nil      -- own_hash() cache: { data = <table or false>, h = "<16 hex>" }
@@ -378,8 +375,8 @@ M._clean = clean
 function M.receive(d, from_pid, ctx)
   ctx = type(ctx) == "table" and ctx or {}
   local rid = ctx.round_id
-  -- R7: a new start counts and logs afresh (keyed on stats.rid, so a flood
-  -- of refused rounds still logs once per reason). S16F-3: the last valid
+  -- A new start counts and logs afresh (keyed on stats.rid, so a flood
+  -- of refused rounds still logs once per reason). The last valid
   -- descriptor and _round stay latched until a new one passes every check.
   if rid ~= nil and rid ~= M.stats.rid then
     M.stats = new_stats()
@@ -411,7 +408,7 @@ function M.active()
   return M._active and M.copy(M._active) or nil
 end
 
--- S712A-2: the level's latched ruleset ("okr" / "classic"), or nil.
+-- The level's latched ruleset ("okr" / "classic"), or nil.
 function M.latched_ruleset()
   return M._active and M._active.rs or nil
 end

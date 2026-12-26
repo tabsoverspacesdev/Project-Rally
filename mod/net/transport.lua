@@ -1,35 +1,17 @@
 -- net/transport.lua — Unified transport abstraction for multiplayer networking
 --
--- Architecture: Steam Lobbies for peer discovery + ISteamNetworkingMessages for P2P
 --
--- Flow:
---   1. Host creates a lobby -> gets lobby ID to share
---   2. Client joins lobby (via ID or Steam invite)
---   3. Both see each other via lobby member list
---   4. Both send P2P messages -> sessions established implicitly
---   5. Game data flows over P2P
---
--- Usage:
---   local transport = require("mod.net.transport")
---   transport.host_game(function(ok, lobby_id) ... end)
---   transport.join_game(lobby_id, function(ok) ... end)
---
--- Backends: Steam (default) or loopback TCP on 127.0.0.1 for same-PC test runs
--- (mod/net/loopback.lua). Pick with transport.set_backend(name, opts) BEFORE
--- host_game/join_game. If set_backend is never called, every function below
--- runs the Steam code path unchanged.
+-- Steam lobbies for peer discovery, ISteamNetworking v1 P2P for game data.
+-- Backends: Steam (default) or loopback TCP on 127.0.0.1 for same-PC test runs;
+-- pick with set_backend(name, opts) before host_game/join_game.
 
 local M = {}
 
--- Dependencies (loaded on demand)
+-- Loaded on demand
 local steam_lobby = nil
 local steam_messages = nil      -- ISteamNetworking P2P messaging
 local protocol = nil
 local loopback = nil            -- mod.net.loopback, only after set_backend("loopback")
-
---------------------------------------------------------------------------------
--- Logging (through mod.logger, so an autotest role gets its own file)
---------------------------------------------------------------------------------
 
 local log_obj = nil
 pcall(function() log_obj = require("mod.logger").get("TRANSPORT") end)
@@ -42,20 +24,14 @@ local function log_error(fmt, ...)
   if log_obj then log_obj.error(fmt, ...) end
 end
 
--- A Steam ID for an info or error line: its last 4 digits (TASK-188 S188-8).
+-- Log lines show only the last 4 digits of a Steam ID.
 local short_sid = require("mod.util").short_sid
 
--- Build identity carried by p2p_hello / p2p_welcome (TASK-258).
 local version_check = require("mod.net.version_check")
 
--- LuaJIT's bit library, for the invite tag (TASK-319).
 local bit = require("bit")
 
 log("transport.lua loaded (v2 - lobbies)")
-
---------------------------------------------------------------------------------
--- Configuration
---------------------------------------------------------------------------------
 
 M.HANDSHAKE_INTERVAL = 1  -- Seconds between handshake attempts
 M.HANDSHAKE_TIMEOUT = 30  -- Seconds before giving up on handshake
@@ -63,9 +39,9 @@ M.HANDSHAKE_TIMEOUT = 30  -- Seconds before giving up on handshake
 M.BACKEND_STEAM = "steam"
 M.BACKEND_LOOPBACK = "loopback"
 
--- Unreliable sends (TASK-253): snapshot parts on their own channel, so a lost
--- one never holds up the reliable channel 0. Steam v1 refuses an unreliable
--- packet above 1200 bytes; steam_messages adds a "\n".
+-- Snapshot parts go unreliable on their own channel so a lost one never holds
+-- up reliable channel 0. Steam v1 refuses unreliable packets above 1200 bytes;
+-- steam_messages adds a "\n".
 M.UNRELIABLE_CHANNEL = 1
 M.UNRELIABLE_MAX_BYTES = 1199
 M.DROP_PCT_MAX = 50             -- test loss (--mp-drop-pct), unreliable sends only
@@ -120,12 +96,11 @@ function M.set_backend(name, opts)
 
   M._backend = name
   M._loopback_port = port
-  -- W26B-06: a relaunched test joiner's seat claim (loopback hello `seat`),
-  -- kept only for loopback; never read on Steam.
+  -- A relaunched test joiner's seat claim; loopback only, never read on Steam.
   M._loopback_seat = nil
   if name == M.BACKEND_LOOPBACK and opts and opts.seat ~= nil then
     local seat = opts.seat
-    -- (NaN and +-inf fail seat % 1 == 0; the host checks the seat exists)
+    -- NaN and +-inf fail seat % 1 == 0; the host checks the seat exists
     if type(seat) == "number" and seat % 1 == 0 and seat >= 2 then
       M._loopback_seat = seat
     else
@@ -163,7 +138,7 @@ M._handshake_sent_to = {}   -- steam_id_str -> true (track who we've sent handsh
 -- Callbacks
 M.on_peer_connected = nil
 M.on_peer_disconnected = nil
-M.on_peer_rejoined = nil     -- TASK-442: host, (pid, steam_id_str, loud) after a rejoin's welcome
+M.on_peer_rejoined = nil     -- host: (pid, steam_id_str, loud) after a rejoin's welcome
 M.on_connection_failed = nil
 M.on_message = nil
 
@@ -198,22 +173,15 @@ end
 --------------------------------------------------------------------------------
 -- P2P session requests (ISteamNetworking v1)
 --
--- Steam holds back packets from a user we have never sent to until we call
--- AcceptP2PSessionWithUser. It announces such a user only through the
--- P2PSessionRequest_t callback (id 1202), never through IsP2PPacketAvailable.
--- Sending to a user accepts implicitly, which is why lobby joins worked (the
--- host sends p2p_hello to every new lobby member). A direct-connect client is
--- not in the lobby, so without this callback the host never accepts it and
--- never reads its p2p_hello (TASK-025).
+-- Steam holds back packets from a user we never sent to until
+-- AcceptP2PSessionWithUser, and announces such a user only through the
+-- P2PSessionRequest_t callback. Direct-connect clients are not lobby members,
+-- so the host needs this callback to accept them.
 --
--- The callback objects are filled by a few bytes of native x64 code, not by an
--- ffi.cast Lua callback: the game calls SteamAPI_RunCallbacks too, possibly
--- from JIT-compiled code, and a Lua callback entered from a trace ends the
--- process ("bad callback"). The stub copies the callback struct into the object
--- and bumps a counter; poll_p2p_callbacks() reads the counter every update.
---
--- Log lines (all start with "P2P:"): callbacks registered, session request
--- from X, accept X -> ok, session state X ..., connect fail from X.
+-- The callback objects are filled by native x64 stubs, not an ffi.cast Lua
+-- callback: SteamAPI_RunCallbacks may run from JIT-compiled code, and a Lua
+-- callback entered from a trace kills the process. The stub copies the struct
+-- and bumps a counter that poll_p2p_callbacks() reads every update.
 --------------------------------------------------------------------------------
 
 local K_CB_P2P_SESSION_REQUEST = 1202       -- k_iSteamNetworkingCallbacks + 2
@@ -234,8 +202,8 @@ M._p2p_req_logged = {}       -- steam_id_str -> request count (log throttle)
 M._p2p_first_hello = {}      -- steam_id_str -> true once the first p2p_hello was read
 M._seat_used = {}            -- steam_id_str -> true once a seated sender's game packet came
 M._rejoin_logged = {}        -- steam_id_str -> REJOIN lines so far (info for the first few)
-M.REJOIN_INFO_MAX = 3        -- S441h-1: REJOIN info lines a Steam id, then debug
-M.REJOIN_CALLBACK_GAP_S = 5  -- TASK-442: on_peer_rejoined at most once a pid this often
+M.REJOIN_INFO_MAX = 3        -- REJOIN info lines a Steam id, then debug
+M.REJOIN_CALLBACK_GAP_S = 5  -- on_peer_rejoined at most once a pid this often
 M._rejoin_cb_at = {}         -- pid -> friend_clock() of its last on_peer_rejoined
 M._p2p_ack_logged = {}       -- steam_id_str -> true once a seated sender's ack was logged
 M._p2p_last_state_log = 0
@@ -378,7 +346,6 @@ local function sid_to_str(id)
 end
 
 -- Steam ID string -> uint64 cdata (tonumber loses precision), or nil.
--- The shared arithmetic parser (mod/net/steam_id.lua; no loadstring, L-1).
 local U64_MAX_DIGITS = 20
 local sid_to_u64 = require("mod.net.steam_id").parse
 
@@ -437,8 +404,7 @@ local function log_session_state(sid, why)
       log("P2P: session state %s (%s): no session", short_sid(sid), why)
       return
     end
-    -- No remote IP/port: log lines are shared with peers and land in
-    -- committed test reports (security review L-3).
+    -- No remote IP/port: log lines are shared with peers and land in reports.
     log("P2P: session state %s (%s): active=%d connecting=%d error=%d(%s) relay=%d queued=%d/%dB",
       short_sid(sid), why, st.active, st.connecting, st.error, P2P_ERROR_NAMES[st.error] or "?",
       st.relay, st.packets_queued, st.bytes_queued)
@@ -460,31 +426,25 @@ local function is_lobby_member(sid)
 end
 
 --------------------------------------------------------------------------------
--- Admission (security review S-1)
+-- Admission
 --
--- The host admits lobby members and peers that already have a pid. A Steam
--- user outside the lobby (join by Steam ID) is admitted only when ALL hold:
---   * direct connect is allowed (M.allow_direct_connect, default false),
---   * a player slot is free (M.MAX_PLAYERS),
---   * the user is on M.direct_connect_allowlist or is a Steam friend.
--- Direct connect is switched on by M.set_direct_connect() or by the file
--- DIRECT_CONNECT_FILE in the game folder, read at host_game:
+-- The host admits lobby members and peers that already have a pid. A user
+-- outside the lobby (join by Steam ID) needs direct connect allowed, a free
+-- seat, and to be on the allowlist or a Steam friend. Direct connect is
+-- enabled by set_direct_connect() or DIRECT_CONNECT_FILE in the game folder:
 --   {"allow_direct_connect": true, "allowlist": ["7656119..."]}
--- (IDs as JSON strings). The test rig writes that file on the host PC.
 --
--- TASK-319 (design steam-friends-invites R5, security S308-M1/M2): one
--- admission mode per host, set once at each host_game, M.admission:
---   "off"      lobby members only (no file, or the file says false)
---   "friends"  today's rule above (the file, or host_game's open hosting)
---   "invited"  ONLY the Steam IDs the host resolved from its own invites,
---              checked before lobby membership; the file and the friend
---              fallback are ignored, the lobby is private, invites end after
---              INVITE_TTL_S. A tag is never compared, only Steam IDs.
+-- M.admission, set at each host_game:
+--   "off"      lobby members only
+--   "friends"  the rule above
+--   "invited"  only Steam IDs resolved from the host's own invites, checked
+--              before lobby membership; private lobby, invites expire after
+--              INVITE_TTL_S. Tags are never compared, only Steam IDs.
 --------------------------------------------------------------------------------
 
-M.MAX_PLAYERS = 6                          -- live seats (W33C, owner 2026-12-25); lockstep.MAX_PLAYERS is the protocol ceiling
+M.MAX_PLAYERS = 6                          -- live seats; lockstep.MAX_PLAYERS is the protocol ceiling
 M.DIRECT_CONNECT_FILE = "_mp_direct_connect.json"
-M.DIRECT_CONNECT_MAX = 64 * 1024           -- bytes read from it at most (N318-9)
+M.DIRECT_CONNECT_MAX = 64 * 1024           -- bytes read from it at most
 M.allow_direct_connect = false
 M.direct_connect_allowlist = {}            -- steam_id_str -> true
 M._p2p_refused_logged = {}                 -- steam_id_str -> refusal count (log throttle)
@@ -526,7 +486,7 @@ local function load_direct_connect_config()
     M.set_direct_connect(false)
     return
   end
-  -- N318-9: at most DIRECT_CONNECT_MAX bytes; a bigger file is refused.
+  -- At most DIRECT_CONNECT_MAX bytes; a bigger file is refused.
   local text = f:read(M.DIRECT_CONNECT_MAX + 1)
   f:close()
   if type(text) == "string" and #text > M.DIRECT_CONNECT_MAX then
@@ -554,7 +514,7 @@ end
 
 local function is_steam_friend(sid)
   if not ffi_ok or not steam_lobby or not steam_lobby.friends_api then return false end
-  -- Through friends_api: nil once the game has shut Steam down (S313R-5, S319-7).
+  -- Through friends_api: nil once the game has shut Steam down.
   local lib, friends = steam_lobby.friends_api()
   local id = sid_to_u64(sid)
   if not lib or not friends or not id then return false end
@@ -565,7 +525,7 @@ local function is_steam_friend(sid)
 end
 
 M.ADMISSION_OFF, M.ADMISSION_FRIENDS, M.ADMISSION_INVITED = "off", "friends", "invited"
-M.INVITE_TTL_S = 300                       -- R2: an invite lasts 5 minutes
+M.INVITE_TTL_S = 300                       -- an invite lasts 5 minutes
 M.admission = M.ADMISSION_OFF
 M._invited = {}                            -- steam_id_str -> true (invited mode only)
 M._invite_until = 0                        -- os.time() after which invites are void
@@ -576,11 +536,11 @@ local function is_invited(sid)
 end
 
 --------------------------------------------------------------------------------
--- Invite tags (TASK-319, design R3; security S308-M3/M4)
+-- Invite tags
 --
 -- tag = 32-bit FNV-1a of the ASCII text "rally:" .. steam_id_decimal, as 8
--- lowercase hex. The launcher computes the same tag. Shared test vector
--- (made-up ids below the individual-account range, not real accounts):
+-- lowercase hex. The launcher computes the same tag. Test vector (made-up ids,
+-- not real accounts):
 --   76561190000000001 -> 4281ca19
 --   76561190000000002 -> 3f81c560
 --   76561190123456789 -> da4b3051
@@ -675,14 +635,13 @@ local function host_may_seat(sid)
 end
 
 -- Host: may this Steam user hold (or keep) a player slot?
--- Returns true, or false + reason. With hello (the joiner's p2p_hello) the
--- joiner's build must also match ours (TASK-258); a mismatch returns a third
--- value, the version reason code. The version check runs only for a user the
--- membership rules admit, so a stranger never learns our build.
+-- Returns true, or false + reason (+ version reason code on a build mismatch).
+-- The version check runs only for users the membership rules admit, so a
+-- stranger never learns our build.
 local function host_may_admit(sid, hello)
   if M.steam_to_pid[sid] ~= nil then return true end
   if steam_messages and steam_messages.blocked and steam_messages.blocked[sid] then
-    return false, "blocked for flooding"   -- S321-3
+    return false, "blocked for flooding"
   end
   local seat, why = host_may_seat(sid)
   if not seat then return false, why end
@@ -700,8 +659,8 @@ local function log_refused(sid, what, reason)
   end
 end
 
--- TASK-321: log_refused for the first 3 per sender, then debug only (for
--- refusals a stranger can repeat every frame).
+-- log_refused for the first 3 per sender, then debug only (a stranger can
+-- repeat these every frame).
 local function log_refused_capped(sid, what, reason)
   if (M._p2p_refused_logged[sid] or 0) < 3 then
     log_refused(sid, what, reason)
@@ -711,16 +670,12 @@ local function log_refused_capped(sid, what, reason)
 end
 
 --------------------------------------------------------------------------------
--- ISteamApps for the hop's Onward check (TASK-297, design H0a; security R3, R10)
+-- ISteamApps for the campaign hop
 --
--- owns_game(key), game_installed(key) and game_install_dir(key) take a
--- campaign key of mod/coop/hop.lua's GAMES and nothing else: the app id comes
--- from that table only, never from a file or a packet. Every call fails
--- closed (false / nil): no Steam service, no ffi, a NULL ISteamApps (Steam
--- not running, an old DLL) or any error. The interface is fetched and checked
--- for NULL on every call, inside a pcall; a call through a NULL interface
--- would end the process where no pcall can catch it. One error line per
--- process when ISteamApps can't be had; nothing per call, and never a path.
+-- App ids come only from mod/coop/hop.lua's GAMES, never from a file or a
+-- packet. Every call fails closed. The interface is re-fetched and checked for
+-- NULL on every call: a call through a NULL interface ends the process where
+-- no pcall can catch it.
 --------------------------------------------------------------------------------
 
 M.APP_DIR_BUF = 1024     -- GetAppInstallDir buffer; at most 1023 bytes are read
@@ -789,9 +744,8 @@ function M.game_installed(key)
 end
 
 -- The game's install folder, or nil. Only a drive-letter absolute path with
--- no ".." and no control character is returned (R3: a UNC path would send
--- the player's Windows credentials to that server, a device path can block
--- the game). Never log it: it holds the Steam library layout (R8).
+-- no ".." and no control character is returned (a UNC path would send the
+-- player's Windows credentials to that server). Never log it.
 function M.game_install_dir(key)
   local id = hop_app_id(key)
   if not id then return nil end
@@ -813,15 +767,12 @@ function M.game_install_dir(key)
 end
 
 --------------------------------------------------------------------------------
--- Version handshake (TASK-258)
+-- Version handshake
 --
--- p2p_hello and p2p_welcome carry v, b, g, a, s, c, cs, x, set and o (mod/net/version_check).
--- The host refuses a mismatched hello in host_may_admit, before it gives out
--- a pid, and answers p2p_refuse {reason, v, b, g, a, s, c, cs, x, set, o} (throttled per
--- user). A joiner the host's welcome passes follows the host's set (TASK-388).
--- The joiner takes a p2p_refuse only from its host, while connecting, and
--- stops there (state "error"). It also checks the host's welcome itself.
--- The loopback backend calls the same helpers through M.
+-- p2p_hello and p2p_welcome carry the version_check fields. The host refuses a
+-- mismatched hello before giving out a pid and answers p2p_refuse (throttled).
+-- The joiner takes p2p_refuse only from its host while connecting, and also
+-- checks the host's welcome itself. Loopback uses the same helpers through M.
 --------------------------------------------------------------------------------
 
 M.REFUSAL_SHOW_S = 30                     -- host: refused joiners listed this long
@@ -834,13 +785,13 @@ M._version_refused_n = {}                 -- host: steam_id_str -> version refus
 local function with_version(packet)
   local f = version_check.fields()
   packet.v, packet.b, packet.g, packet.a, packet.s = f.v, f.b, f.g, f.a, f.s
-  packet.c, packet.cs = f.c, f.cs   -- TASK-287
-  packet.x = f.x                    -- TASK-291b
-  packet.set = f.set                -- TASK-388 (fuse.md J1)
-  packet.o = f.o                    -- TASK-509
-  packet.ru = f.ru                  -- TASK-710: the ruleset, the host's wins
-  packet.fps = version_check.own_fps()   -- TASK-460: the joiner follows the host's
-  -- TASK-436a: our cross-game hero sets, never to a joiner we refuse (S436a L-2)
+  packet.c, packet.cs = f.c, f.cs
+  packet.x = f.x
+  packet.set = f.set
+  packet.o = f.o
+  packet.ru = f.ru                  -- ruleset; the host's wins
+  packet.fps = version_check.own_fps()   -- the joiner follows the host's
+  -- Our cross-game hero sets, never sent to a joiner we refuse
   if packet.action ~= "p2p_refuse" then packet.xs = version_check.own_sets() end
   return packet
 end
@@ -850,26 +801,24 @@ M._xsets_logged = {}   -- pid -> true once its XHERO peer sets line was logged
 
 -- Clears the version results of the last session (host_game / join_game).
 local function reset_version_state()
-  version_check.restore_session()   -- TASK-388: our own session back
+  version_check.restore_session()
   M.version_refusal = nil
   M._recent_refusals = {}
   M._version_refused_n = {}
   M._xsets_logged = {}
 end
 
--- HS-1: the trust a direct join sets (the Steam ID we dialled counts as our
--- host). A failed join never disconnects, so every entry point (host_game,
--- join_game, join_direct) and disconnect clear it, not disconnect alone.
+-- The trust a direct join sets (the dialled Steam ID counts as our host). A
+-- failed join never disconnects, so every entry point clears it too.
 local function reset_join_state()
   M._direct_connect = false
   M._direct_host_steam_id = nil
   M._direct_connect_callback = nil
-  M._handshake_started = 0   -- W15M-1: an old stamp timed out a pending lobby join
+  M._handshake_started = 0   -- an old stamp would time out a pending lobby join
 end
 
--- TASK-436a: the peer pid's xs from its hello (host) or its host's welcome
--- (joiner), checked by version_check.pick_sets, on its peer record. One info
--- line per pid a session; it names only our own ROSTER set names.
+-- Stores the peer's validated cross-game hero sets on its peer record. One
+-- info line per pid a session, naming only our own roster set names.
 local function note_peer_sets(pid, packet)
   local peer = M.peers[pid]
   if type(peer) ~= "table" then return end
@@ -879,8 +828,8 @@ local function note_peer_sets(pid, packet)
   M._xsets_logged[pid] = true
   log("XHERO peer sets: %s (pid %d%s)", #sets > 0 and table.concat(sets, ",") or "none", pid,
     why and why ~= "none" and (", " .. why) or "")
-  -- TASK-460: the joiner's line comes after follow_fps, so both read the
-  -- session's fps as "ours".
+  -- The joiner's line comes after follow_fps, so both read the session's fps
+  -- as "ours".
   local peer_fps = version_check.valid_fps(packet.fps) and string.format("%d", packet.fps)
     or (packet.fps == nil and "none" or "bad")
   local our_fps = version_check.own_fps()
@@ -907,7 +856,7 @@ local function host_note_version_refusal(sid, reason, hello)
   local picked = version_check.pick(hello)
   list[sid] = { steam_id = sid, reason = reason, v = picked.v, at = os.time() }
   -- The refuse reply goes every 10th (the joiner may miss one); the info
-  -- line only for the first 3 per sender, then debug (S321-8).
+  -- line only for the first 3 per sender, then debug.
   local loud = n <= 3 or n % 10 == 0
   if n <= 3 then
     log("VERSION refused peer %s reason=%s (theirs %s, ours %s) #%d", short_sid(sid), reason,
@@ -973,7 +922,7 @@ local function on_session_request(sid, delta)
 
   local allow, reason = false, nil
   if steam_messages and steam_messages.blocked and steam_messages.blocked[sid] then
-    reason = "blocked for flooding"   -- S321-3: refused for the rest of the lobby
+    reason = "blocked for flooding"   -- refused for the rest of the lobby
   elseif M.mode == "host" then
     if M.state == "connecting" or M.state == "connected" then
       allow, reason = host_may_admit(sid)
@@ -981,8 +930,8 @@ local function on_session_request(sid, delta)
       reason = "host state " .. tostring(M.state)
     end
   elseif M.mode == "client" then
-    -- N318-5: the joiner takes a session from its host only (the Steam ID it
-    -- dialled, the lobby owner, or the seated host).
+    -- A joiner takes a session from its host only (the Steam ID it dialled,
+    -- the lobby owner, or the seated host).
     local owner_ok, owner = false, nil
     if steam_lobby and steam_lobby.get_lobby_owner then
       owner_ok, owner = pcall(steam_lobby.get_lobby_owner)
@@ -1107,7 +1056,7 @@ function M.get_local_name()
   end
   if name then
     M._local_name = name
-    log("local name known")   -- never the name itself (TASK-305)
+    log("local name known")   -- never the name itself
     return name
   end
   log_name_fail_once("local", "local name lookup failed (ISteamFriends unavailable)")
@@ -1139,9 +1088,9 @@ function M.get_player_name(pid)
 end
 
 -- Called when peers[pid] is (re)created by a handshake. Puts the persona name
--- in peer.name and logs one "peer N name known" line per peer (the name is
--- never logged: info lines reach the peer and committed reports). A Steam name not
--- known yet is retried from update() for NAME_LOOKUP_TIMEOUT seconds.
+-- in peer.name and logs one "peer N name known" line per peer (never the name:
+-- info lines reach the peer). An unknown Steam name is retried from update()
+-- for NAME_LOOKUP_TIMEOUT seconds.
 local function announce_peer(pid)
   local peer = M.peers[pid]
   if not peer then return end
@@ -1191,14 +1140,11 @@ local function poll_pending_names()
 end
 
 --------------------------------------------------------------------------------
--- Rich presence (TASK-319, design R3; security S308-L3)
+-- Rich presence
 --
--- Keys every KR1 friend can read. Values are only fixed literals, integers,
--- our build id (version_check b) and invite tags; never a name, a level name
--- or anything from a save or an add-on. `connect` is never set. Each value is
--- checked against its pattern before it goes to Steam. The keys are worked
--- out from transport state each update and written only when they change;
--- one info line per change with counts only (never a tag or an id).
+-- Any friend can read these keys, so values are only fixed literals, integers,
+-- our build id and invite tags, each checked against its pattern before it
+-- goes to Steam. `connect` is never set. Written only when they change.
 --------------------------------------------------------------------------------
 
 M.PRESENCE_KEYS = { "rally", "rally_b", "rally_open", "rally_seats", "rally_inv", "rally_lvl",
@@ -1253,9 +1199,8 @@ function M.set_presence_level(level, difficulty)
   end
 end
 
--- Our build id b, read the way version_check's compute reads it (mod/version.lua,
--- else "unpinned"). Not version_check.fields(): that would hash the game's
--- content at once instead of a slice a frame (TASK-287).
+-- Our build id b, read as version_check reads it. Not version_check.fields():
+-- that would hash the game's content at once instead of a slice a frame.
 local function presence_build()
   if M._presence_b then return M._presence_b end
   local b = version_check.UNPINNED
@@ -1301,16 +1246,16 @@ local function presence_wanted()
   return k
 end
 
--- Writes the R3 keys if they changed. Safe to call every frame and before
--- Steam is up (then it does nothing until the keys change again).
+-- Writes the presence keys if they changed. Safe to call every frame and
+-- before Steam is up.
 function M.publish_presence()
   local k = presence_wanted()
   local parts = {}
   for _, key in ipairs(M.PRESENCE_KEYS) do parts[#parts + 1] = k[key] end
   local sig = table.concat(parts, "|")
   if sig == M._presence_sig then return end
-  -- A failed write (Steam not up yet: update runs from boot) is retried at
-  -- most once per PRESENCE_RETRY_S, and logged once per key set (FORGE-70).
+  -- A failed write (Steam not up yet) is retried at most once per
+  -- PRESENCE_RETRY_S, and logged once per key set.
   local retry = sig == M._presence_fail_sig
   if retry and os.time() < M._presence_retry_at then return end
   for _, key in ipairs(M.PRESENCE_KEYS) do
@@ -1353,13 +1298,12 @@ function M.publish_presence()
   end
 end
 
--- host_game opts -> M.admission and M._invited, logged once (S308-M2).
+-- host_game opts -> M.admission and M._invited, logged once.
 local function apply_admission(opts)
   M._invited = {}
   M._invite_until = 0
   local mode = type(opts) == "table" and opts.admission or nil
-  -- The invites (at most N - 1, INVITE_TTL_S). Invited mode admits only
-  -- these; friends mode keeps them for rally_inv only (the toast, R2.2-2.3).
+  -- Invited mode admits only these; friends mode keeps them for rally_inv only.
   local n = 0
   if (mode == M.ADMISSION_INVITED or mode == M.ADMISSION_FRIENDS)
       and type(opts.invite) == "table" then
@@ -1380,7 +1324,7 @@ local function apply_admission(opts)
     return
   end
   if mode == M.ADMISSION_OFF then
-    -- An armed admission that expired (S319-2): lobby members only, the
+    -- An armed admission that expired: lobby members only, the
     -- direct-connect file is not read.
     M.admission = M.ADMISSION_OFF
     M.set_direct_connect(false)
@@ -1398,8 +1342,7 @@ end
 M.PENDING_ADMISSION_S = 10   -- set_admission is for a host_game that follows at once
 M._pending_admission = nil   -- {admission, invite, until_t} for the next host_game
 
--- Sets the admission mode for the next host_game (the invite ticket, step 3):
--- mode "invited" (steam_ids from resolve_friend_tag, at least one) or
+-- Sets the admission mode for the next host_game: mode "invited" (steam_ids from resolve_friend_tag, at least one) or
 -- "friends" (open hosting; steam_ids optional, used for rally_inv only).
 -- Returns true, or false for anything else. Only the next host_game takes it
 -- (or drops it, once PENDING_ADMISSION_S has passed: then admission is off),
@@ -1429,8 +1372,8 @@ function M.set_admission(mode, steam_ids)
   return true
 end
 
--- Drops an armed set_admission that no host_game took (step 3's failure
--- path, WARDEN-187), so a later manual host gets today's rule.
+-- Drops an armed set_admission that no host_game took, so a later manual
+-- host gets the default rule.
 function M.clear_admission()
   if not M._pending_admission then return end
   log("P2P: armed admission %s cleared", tostring(M._pending_admission.admission))
@@ -1438,22 +1381,13 @@ function M.clear_admission()
 end
 
 --------------------------------------------------------------------------------
--- Steam friends for the in-game friends tab (TASK-313 build step 5, design
--- R1; security S308-H2, H3, M3, M6)
+-- Steam friends for the in-game friends tab
 --
--- friend_rows(now) returns at most FRIEND_ROWS_MAX rows, sorted by group
--- (FRIEND_GROUPS order) and name: {name, group, line, can_invite, can_join,
--- handle}. No row holds a Steam ID or a tag. handle is an opaque number that
--- only invite_friend_row / join_friend_row resolve, and only until the next
--- refresh. The list is read from Steam at most once per FRIEND_ROWS_MIN_S
--- (calls in between get the same rows); the tab calls it only while open and
--- clear_friend_rows when it closes. Friends' presence values are parsed
--- strictly (length first, then the R3 pattern; anything else is absent),
--- each friend under its own pcall, and are never shown: lines are fixed
--- strings and integers. Names pass is_valid_name (else "Steam friend"),
--- lose bidi and zero-width characters, and are cut to FRIEND_NAME_MAX
--- characters. Names, ids and tags are never logged or sent; the log gets
--- group counts, once each time they change.
+-- friend_rows(now) returns at most FRIEND_ROWS_MAX rows sorted by group and
+-- name. No row holds a Steam ID or a tag: handle is an opaque number valid
+-- only until the next refresh. Friends' presence values are parsed strictly
+-- and never shown; names are sanitized. Names, ids and tags are never logged
+-- or sent.
 --------------------------------------------------------------------------------
 
 M.FRIEND_ROWS_MAX = 100
@@ -1463,8 +1397,8 @@ M.FRIEND_NAME_FALLBACK = "Steam friend"
 M.FRIEND_GROUPS = { "rally", "playing", "online" }
 M.FRIEND_GROUP_TEXT = { rally = "In Rally", playing = "Playing Kingdom Rush",
   online = "Online" }
-M.FRIEND_PRESENCE_MAX = 64            -- R3: every value is under 64 characters
--- KR games (design R1 group 2): app id -> line
+M.FRIEND_PRESENCE_MAX = 64            -- every valid value is under 64 characters
+-- KR games: app id -> line
 M.KR_APPS = { [246420] = "Playing Kingdom Rush", [458710] = "Playing Kingdom Rush Frontiers",
   [816340] = "Playing Kingdom Rush Origins" }
 -- EPersonaState -> line; 0 Offline and 7 Invisible are not listed
@@ -1490,16 +1424,15 @@ local function friend_clock()
   return os.clock()
 end
 
--- Friend names go through the shared filter (S313R-1, TASK-563): invisible
--- and bidi code points dropped, combining-mark runs cut, FRIEND_NAME_MAX
--- characters, nothing visible -> FRIEND_NAME_FALLBACK.
+-- Invisible and bidi code points dropped, combining-mark runs cut, length
+-- capped; nothing visible -> FRIEND_NAME_FALLBACK.
 local name_filter = require("mod.net.name_filter")
 
 local function safe_friend_name(raw)
   return name_filter.sanitize(raw, M.FRIEND_NAME_FALLBACK, M.FRIEND_NAME_MAX)
 end
 
--- A friend's R3 key, or nil when absent, too long or of the wrong shape.
+-- A friend's presence key, or nil when absent, too long or of the wrong shape.
 local function friend_presence(lib, friends, id, key)
   local p = lib.SteamAPI_ISteamFriends_GetFriendRichPresence(friends, id, key)
   if p == nil then return nil end
@@ -1625,11 +1558,11 @@ local function copy_rows(rows)
   return out
 end
 
--- The tab's rows (see the block comment). now: a clock in seconds (tests).
+-- The tab's rows. now: a clock in seconds (tests).
 function M.friend_rows(now)
   now = now or friend_clock()
   if M._friend_rows and M._friend_rows_at then
-    if now < M._friend_rows_at then   -- the clock went back: re-arm (S313R-4)
+    if now < M._friend_rows_at then   -- the clock went back: re-arm
       M._friend_rows_at = now
       return copy_rows(M._friend_rows)
     end
@@ -1656,7 +1589,7 @@ function M.clear_friend_rows()
   M._friend_rows, M._friend_rows_at, M._friend_handles = nil, nil, {}
 end
 
--- Invite on a row (a click only, S308-M6). Not hosting: arms invited-only
+-- Invite on a row (a click only). Not hosting: arms invited-only
 -- admission for that friend and returns true, "host" (the caller starts
 -- hosting at once). Hosting with a free seat (invited or friends mode): adds
 -- the friend to our invites (rally_inv) and returns true, "added". Else
@@ -1685,7 +1618,7 @@ function M.invite_friend_row(handle)
   return true, "added"
 end
 
--- Join on a row (a click only, S308-M6): a direct connect to that friend.
+-- Join on a row (a click only): a direct connect to that friend.
 -- Returns join_direct's result, or false + reason.
 function M.join_friend_row(handle, callback)
   local h = M._friend_handles[handle]
@@ -1700,7 +1633,7 @@ end
 -- Hosting
 --------------------------------------------------------------------------------
 
--- opts (TASK-319, optional): {admission = "invited", invite = {steam_id, ...}}
+-- opts (optional): {admission = "invited", invite = {steam_id, ...}}
 -- with Steam IDs from resolve_friend_tag, or {admission = "friends"} (open
 -- hosting). Without opts, a pending set_admission is used, else the
 -- direct-connect file decides friends or off.
@@ -1708,11 +1641,11 @@ function M.host_game(callback, opts)
   log("transport.host_game called (backend=%s)", M._backend)
   reset_names()
   reset_version_state()
-  reset_join_state()   -- HS-1: no dialled host is ours while we host
+  reset_join_state()   -- no dialled host is ours while we host
   local pending = M._pending_admission
   M._pending_admission = nil   -- used by this host_game only, whatever the backend
   -- An armed admission (set_admission) is taken, or dropped, by the first
-  -- host_game after it, whoever starts it (S319-2). Expired, it means off.
+  -- host_game after it, whoever starts it. Expired, it means off.
   if opts == nil and pending then
     if os.time() <= pending.until_t then
       opts = pending
@@ -1744,7 +1677,6 @@ function M.host_game(callback, opts)
   M._handshake_complete = {}
   apply_admission(opts)
 
-  -- Initialize lobby system
   local ok, err = steam_lobby.init()
   if not ok then
     log_error("Lobby init failed: %s", tostring(err))
@@ -1753,7 +1685,6 @@ function M.host_game(callback, opts)
     return false
   end
 
-  -- Initialize messaging system (try v2/SDR first, fallback to v1)
   steam_messages.set_my_steam_id(steam_lobby.get_my_steam_id())
   ok, err = steam_messages.init()
   if not ok then
@@ -1763,8 +1694,8 @@ function M.host_game(callback, opts)
   end
 
 
-  -- Create lobby (FRIENDS_ONLY for cross-region compatibility; an invite
-  -- host's is PRIVATE, since its joins come through join_direct, S308-M1)
+  -- FRIENDS_ONLY lobby; an invite host's is PRIVATE, since its joins come
+  -- through join_direct
   local lobby_type = nil
   if M.admission == M.ADMISSION_INVITED then lobby_type = steam_lobby.LOBBY_TYPE_PRIVATE end
   steam_lobby.create_lobby(function(success, lobby_id_or_err)
@@ -1773,7 +1704,6 @@ function M.host_game(callback, opts)
       M.state = "connected"  -- Host is "connected" once lobby exists
       M._handshake_started = os.time()
 
-      -- Add ourselves as player 1
       local my_steam_id = steam_lobby.get_my_steam_id()
       M.peers[1] = {
         steam_id = my_steam_id,
@@ -1803,7 +1733,7 @@ function M.join_game(lobby_id, callback)
   log("transport.join_game called: %s (backend=%s)", short_sid(lobby_id), M._backend)
   reset_names()
   reset_version_state()
-  reset_join_state()   -- HS-1: a direct join tried before is no longer our host
+  reset_join_state()   -- a direct join tried before is no longer our host
   if use_loopback() then
     -- Loopback ignores the lobby/Steam ID and always dials 127.0.0.1:port.
     return loopback.join_game(M, M._loopback_port, callback, false)
@@ -1825,7 +1755,6 @@ function M.join_game(lobby_id, callback)
   M._handshake_sent_to = {}
   M._handshake_complete = {}
 
-  -- Initialize lobby system
   local ok, err = steam_lobby.init()
   if not ok then
     log_error("Lobby init failed: %s", tostring(err))
@@ -1834,7 +1763,6 @@ function M.join_game(lobby_id, callback)
     return false
   end
 
-  -- Initialize messaging system (try v2/SDR first, fallback to v1)
   steam_messages.set_my_steam_id(steam_lobby.get_my_steam_id())
   ok, err = steam_messages.init()
   if not ok then
@@ -1844,7 +1772,6 @@ function M.join_game(lobby_id, callback)
   end
 
 
-  -- Join lobby
   steam_lobby.join_lobby(lobby_id, function(success, err_msg)
     if success then
       log("Joined lobby!")
@@ -1872,7 +1799,7 @@ function M.join_direct(host_steam_id, callback)
   log("transport.join_direct called: %s (backend=%s)", short_sid(host_steam_id), M._backend)
   reset_names()
   reset_version_state()
-  reset_join_state()   -- HS-1
+  reset_join_state()
   if use_loopback() then
     -- Loopback ignores the Steam ID; callback fires at p2p_welcome as below.
     return loopback.join_game(M, M._loopback_port, callback, true)
@@ -1893,8 +1820,8 @@ function M.join_direct(host_steam_id, callback)
   M._incoming_queue = {}
   M._handshake_sent_to = {}
   M._handshake_complete = {}
-  -- HS-1 mirror: a lobby joined before (its handshake failed) is left, so
-  -- its owner no longer counts as our host.
+  -- Leave a lobby joined before (its handshake failed), so its owner no
+  -- longer counts as our host.
   steam_lobby.leave_lobby()
   M._direct_connect = true
   M._direct_host_steam_id = host_steam_id
@@ -1908,7 +1835,6 @@ function M.join_direct(host_steam_id, callback)
     return false
   end
 
-  -- Initialize messaging system (try v2/SDR first, fallback to v1)
   steam_messages.set_my_steam_id(steam_lobby.get_my_steam_id())
   ok, err = steam_messages.init()
   if not ok then
@@ -1944,12 +1870,8 @@ function M.join_direct(host_steam_id, callback)
 end
 
 --------------------------------------------------------------------------------
--- Handshake Protocol
---
--- Once in lobby, peers exchange handshake messages over P2P to:
--- 1. Establish P2P sessions (implicit via sending)
--- 2. Assign player IDs (host assigns)
--- 3. Confirm bidirectional connectivity
+-- Handshake: opens P2P sessions, assigns player IDs (host), and confirms
+-- two-way connectivity.
 --------------------------------------------------------------------------------
 
 function M.start_handshake()
@@ -1959,7 +1881,7 @@ function M.start_handshake()
   local my_id = steam_lobby.get_my_steam_id()
 
   log("Starting handshake with %d lobby members", #members)
-  -- N318-5: a joiner says hello to the lobby owner (its host) only.
+  -- A joiner says hello to the lobby owner (its host) only.
   local owner = nil
   if not M.is_host and steam_lobby.get_lobby_owner then
     local ok, o = pcall(steam_lobby.get_lobby_owner)
@@ -1984,7 +1906,7 @@ function M.start_handshake()
 end
 
 -- Client: is sender the host we joined (the Steam ID we dialled, or the
--- lobby owner)? Security M-1.
+-- lobby owner)?
 local function from_our_host(sender)
   local owner = nil
   if steam_lobby and steam_lobby.get_lobby_owner then
@@ -2011,17 +1933,15 @@ local function client_version_refused(host_packet, host_reason)
   end
 end
 
--- TASK-441h/442: the host's REJOIN line for seated `pid` back as `sender`
--- (one info line a rejoin for the first REJOIN_INFO_MAX of a Steam id, the
--- rest debug; out of a level the tick reads "-"). Returns rejoined, loud.
--- Shared with loopback's opt-in seat claim (W26B-06).
+-- The host's REJOIN line for seated `pid` back as `sender`. Returns
+-- rejoined, loud. Shared with loopback's seat claim.
 function M._note_rejoin(sender, pid, packet)
   local mh = package.loaded["mod.main_hook"]
   local in_level = type(mh) == "table" and mh.in_game == true
   local store = in_level and type(mh.store) == "table" and mh.store or nil
   local tick = store and type(store.tick) == "number" and store.tick or nil
-  -- S441h-1: a peer can alternate a game packet and a hello, so
-  -- info for the first REJOIN_INFO_MAX a Steam id, the rest debug.
+  -- A peer can alternate a game packet and a hello, so info only for the
+  -- first REJOIN_INFO_MAX a Steam id, the rest debug.
   local n = (M._rejoin_logged[sender] or 0) + 1
   M._rejoin_logged[sender] = n
   local out = log
@@ -2030,18 +1950,16 @@ function M._note_rejoin(sender, pid, packet)
   end
   out("REJOIN P%d known peer back at tick %s (in_level=%s)", pid,
     tick and string.format("%d", tick) or "-", tostring(in_level))
-  -- TASK-460 (review note 3): a loud rejoin logs the new process's
-  -- XHERO and TICK lines again.
+  -- A loud rejoin logs the new process's XHERO and TICK lines again.
   local loud = n <= M.REJOIN_INFO_MAX
   if loud then M._xsets_logged[pid] = nil end
-  note_peer_sets(pid, packet)   -- r2: the new process's xs (TASK-436a)
+  note_peer_sets(pid, packet)   -- the new process's xs
   return true, loud
 end
 
--- TASK-442 (a, b, d): on_peer_rejoined after a rejoin's welcome. The peer
--- decides how often a rejoin runs, so at most once a pid every
--- REJOIN_CALLBACK_GAP_S of wall time (a clock that went back counts as a gap
--- passed). loud: the REJOIN line was at info. Shared with loopback (W26B-06).
+-- on_peer_rejoined after a rejoin's welcome. The peer decides how often a
+-- rejoin runs, so at most once a pid every REJOIN_CALLBACK_GAP_S of wall time
+-- (a clock that went back counts as a gap passed). Shared with loopback.
 function M._fire_rejoined(pid, sender, loud)
   if not M.on_peer_rejoined then return end
   local now = friend_clock()
@@ -2056,14 +1974,14 @@ function M._fire_rejoined(pid, sender, loud)
 end
 
 local function handle_handshake_message(msg)
-  local packet = msg.packet or protocol.decode(msg.data)   -- decoded in M.update (TASK-321)
+  local packet = msg.packet or protocol.decode(msg.data)   -- decoded in M.update
   if not packet then return end
 
   local sender = msg.steam_id
 
   if packet.action == "p2p_hello" then
     -- One info line per sender; repeats (handshake retries every second,
-    -- or a flood) at debug. is_host is logged as a boolean only (M-2).
+    -- or a flood) at debug. is_host is logged as a boolean only.
     if not M._p2p_first_hello[sender] then
       M._p2p_first_hello[sender] = true
       log("P2P: first p2p_hello read from %s (is_host=%s)", short_sid(sender),
@@ -2073,16 +1991,14 @@ local function handle_handshake_message(msg)
     end
 
     if M.is_host then
-      -- Check if this sender already has a player ID (retry/duplicate hello)
       local existing_pid = M.steam_to_pid[sender]
       local pid
-      local rejoined, rejoin_loud = false, false   -- TASK-442
+      local rejoined, rejoin_loud = false, false
 
       if existing_pid then
-        -- TASK-442 (c): a seated id passes host_may_admit at once, so every
-        -- hello it sends is checked here (each carries the fields; a
-        -- same-build retry passes). A mismatch keeps the seat but gets no
-        -- welcome and no rejoin callback.
+        -- A seated id passes host_may_admit at once, so its version is
+        -- checked here. A mismatch keeps the seat but gets no welcome and no
+        -- rejoin callback.
         local same, vwhy = version_check.check(packet, version_check.fields())
         if not same then
           if host_note_version_refusal(sender, vwhy, packet) then
@@ -2093,15 +2009,13 @@ local function handle_handshake_message(msg)
           end
           return
         end
-        -- Already assigned - just re-send welcome with same ID
         pid = existing_pid
         if log_obj then
           log_obj.debug("Peer %s already has pid=%d, re-sending welcome", short_sid(sender), pid)
         end
-        -- TASK-441h: a seated peer that sent game packets and now says hello
-        -- without its pid is a new process or session (a rejoin), not a
-        -- handshake retry. One info line a rejoin; on_peer_connected still
-        -- does not run. Out of a level the tick reads "-".
+        -- A seated peer that sent game packets and now says hello without
+        -- its pid is a new process (a rejoin), not a handshake retry;
+        -- on_peer_connected does not run.
         if M._seat_used[sender] and packet.player_id ~= pid then
           M._seat_used[sender] = nil
           rejoined, rejoin_loud = M._note_rejoin(sender, pid, packet)
@@ -2113,7 +2027,7 @@ local function handle_handshake_message(msg)
         local admit, why, vwhy = host_may_admit(sender, packet)
         if not admit then
           if not vwhy then
-            log_refused_capped(sender, "p2p_hello", why or "?")   -- S321-8
+            log_refused_capped(sender, "p2p_hello", why or "?")
           elseif host_note_version_refusal(sender, vwhy, packet) then
             steam_messages.send_to_user(sender, protocol.encode(with_version({
               action = "p2p_refuse",
@@ -2123,7 +2037,7 @@ local function handle_handshake_message(msg)
           return
         end
         log("VERSION ok peer %s %s", short_sid(sender), version_check.describe(packet))
-        version_check.note_host_ruleset()   -- TASK-710: [RULESET] session line
+        version_check.note_host_ruleset()
         pid = M.next_player_id
         M.next_player_id = M.next_player_id + 1
 
@@ -2134,11 +2048,11 @@ local function handle_handshake_message(msg)
         }
         M.steam_to_pid[sender] = pid
         log("Assigned new pid=%d to peer %s", pid, short_sid(sender))
-        note_peer_sets(pid, packet)   -- TASK-436a
+        note_peer_sets(pid, packet)
         announce_peer(pid)
       end
 
-      -- Send welcome with assigned ID (always, even for retries)
+      -- Welcome goes out on every hello, retries included
       local welcome = protocol.encode(with_version({
         action = "p2p_welcome",
         steam_id = steam_lobby.get_my_steam_id(),
@@ -2154,24 +2068,20 @@ local function handle_handshake_message(msg)
 
       M._handshake_complete[sender] = true
 
-      -- Notify callback (only for NEW connections), after the welcome
-      -- (TASK-321c): what it sends (hero_select, session_state) goes out on
-      -- the same reliable channel behind the welcome, so the joiner has its
-      -- host seated when they arrive. Sent before it, they reached a joiner
-      -- with no pid for the host and were dropped undecoded.
+      -- New connections only, after the welcome: what the callback sends
+      -- follows the welcome on the same reliable channel, so the joiner has
+      -- its host seated when it arrives (else it is dropped undecoded).
       if not existing_pid and M.on_peer_connected then
         M.on_peer_connected(pid, sender)
       end
 
-      -- TASK-442 (a, b, d): a rejoin, after its welcome for the same reason
-      -- (rate-limited in M._fire_rejoined).
+      -- A rejoin, after its welcome for the same reason (rate-limited).
       if rejoined then M._fire_rejoined(pid, sender, rejoin_loud) end
 
     elseif not from_our_host(sender) then
-      -- N318-5: a joiner acks its host only
+      -- A joiner acks its host only
       log_refused_capped(sender, "p2p_hello", "not our host")
     else
-      -- Client received hello from host, send ack
       local ack = protocol.encode({
         action = "p2p_ack",
         steam_id = steam_lobby.get_my_steam_id(),
@@ -2180,17 +2090,14 @@ local function handle_handshake_message(msg)
     end
 
   elseif packet.action == "p2p_welcome" then
-    -- Client received welcome from host. Security M-1: the host never takes
-    -- a welcome; a client takes it only from its host (the Steam ID it
-    -- dialled, or the lobby owner) and only with a pid 2..MAX_PLAYERS. The
-    -- host is recorded under the sender's Steam ID from the session, not
-    -- the steam_id field of the packet.
-    -- (refusals: 3 info lines a sender, then debug; L-8)
+    -- The host never takes a welcome; a client takes it only from its host
+    -- and only with a pid 2..MAX_PLAYERS. The host is recorded under the
+    -- session's sender Steam ID, not the packet's steam_id field.
     if M.is_host then
       log_refused_capped(sender, "p2p_welcome", "we are the host")
       return
     end
-    -- HS-2: a repeat from our seated host (it answers each hello retry, or a
+    -- A repeat from our seated host (it answers each hello retry, or a
     -- flood) changes nothing: one debug line, no peer record, no callbacks.
     if M.state == "connected" and M.steam_to_pid[sender] == 1 then
       if log_obj then
@@ -2198,7 +2105,7 @@ local function handle_handshake_message(msg)
       end
       return
     end
-    -- HS-1: a welcome seats a host only while we are joining (peers[1] is
+    -- A welcome seats a host only while we are joining (peers[1] is
     -- set with "connected", so no second Steam ID is seated beside it).
     if M.state ~= "connecting" then
       log_refused_capped(sender, "p2p_welcome", "not joining")
@@ -2214,8 +2121,8 @@ local function handle_handshake_message(msg)
       log_refused_capped(sender, "p2p_welcome", "bad player id")
       return
     end
-    -- TASK-258: the host's build must match ours too (a host without the
-    -- check, or a forged welcome, never makes us connected).
+    -- The host's build must match ours too (a host without the check, or a
+    -- forged welcome, never makes us connected).
     local same, vwhy = version_check.check(version_check.fields(), packet)
     if not same then
       client_version_refused(packet, vwhy)
@@ -2223,16 +2130,14 @@ local function handle_handshake_message(msg)
     end
     log("Received p2p_welcome: my_pid=%d", my_pid)
     log("VERSION ok host %s", version_check.describe(packet))
-    -- TASK-388 (C1): the first welcome of a session only (S388-1); a
-    -- re-sent welcome never re-shapes the session mid-level. Keyed on the
-    -- session (S388-3): a failed welcome moves state to "error", so state
-    -- can't tell; only reset_version_state and disconnect clear this.
+    -- The first welcome of a session only; a re-sent welcome never
+    -- re-shapes the session mid-level. Keyed on the session, not state (a
+    -- failed welcome moves state to "error").
     if version_check._own_session == nil then version_check.follow_host(packet) end
 
     M.player_id = my_pid
     M.state = "connected"
 
-    -- Track host as peer
     local host_steam_id = sender
     M.peers[1] = {
       steam_id = host_steam_id,
@@ -2240,7 +2145,7 @@ local function handle_handshake_message(msg)
       connected = true,
     }
     M.steam_to_pid[host_steam_id] = 1
-    note_peer_sets(1, packet)   -- TASK-436a
+    note_peer_sets(1, packet)
     announce_peer(1)
 
     M._handshake_complete[host_steam_id] = true
@@ -2258,7 +2163,7 @@ local function handle_handshake_message(msg)
     end
 
   elseif packet.action == "p2p_refuse" then
-    -- TASK-258: the host refused our build. Only from our host, only while
+    -- The host refused our build. Only from our host, only while
     -- we are still joining.
     if M.is_host then
       log_refused_capped(sender, "p2p_refuse", "we are the host")
@@ -2271,9 +2176,8 @@ local function handle_handshake_message(msg)
     end
 
   elseif packet.action == "p2p_ack" then
-    -- S321-2: only a seated sender's ack counts; info once per sender.
-    -- An unseated ack is debug only: an honest joiner can ack our hello
-    -- before its own hello is read (WARDEN-189 round 2).
+    -- Only a seated sender's ack counts; info once per sender. An unseated
+    -- ack is debug only: an honest joiner can ack before its hello is read.
     if M.steam_to_pid[sender] == nil then
       if log_obj then
         log_obj.debug("P2P: p2p_ack from %s -> ignored (sender has no pid)", short_sid(sender))
@@ -2299,7 +2203,6 @@ function M.send(data)
   if not steam_messages then return false end
   if M.state ~= "connected" then return false end
 
-  -- Send to all connected peers
   local sent = false
   for pid, peer in pairs(M.peers) do
     if pid ~= M.player_id and peer.connected then
@@ -2385,19 +2288,19 @@ function M.broadcast(data, exclude_pid)
   return true
 end
 
--- TASK-321 (audit N318-1): the receive budget's transport half.
+-- The receive budget's transport half.
 M.HANDSHAKE_DECODE_MAX = 2048   -- a pid-less sender's packet decoded only this small
 M.recv_undecoded = 0            -- pid-less non-handshake packets dropped here (none queued)
 M._recv_drops_seen = 0
 M._recv_capped_seen = 0
 -- The level the info line was last given for. Weak, so it never keeps a
--- finished level's store alive (WARDEN-189).
+-- finished level's store alive.
 M._recv_drop_level = setmetatable({}, {__mode = "v"})
 
 -- For steam_messages: a sender whose packets are read in full and spend the
 -- seated budget. Seated, or (joiner) our host before its welcome. Whether a
--- sid is our host is asked once per sid per frame (S321-5: from_our_host
--- calls GetLobbyOwner); recv_host_memo is reset in M.update.
+-- sid is our host is asked once per sid per frame (from_our_host calls
+-- GetLobbyOwner); recv_host_memo is reset in M.update.
 local recv_host_memo = {}
 local function known_sender(sid)
   if M.steam_to_pid[sid] ~= nil then return true end
@@ -2431,10 +2334,9 @@ end
 
 -- One info line per level when a drop counter (oversize, stranger,
 -- undecoded) moves, the rest at debug. A frame stopped at a budget only
--- delays packets, so it is debug only (WARDEN-189). Counted totals only,
--- never a Steam ID.
--- S321-9: stranger repeats a level past this count to the drop total (an
--- honest join causes one or two).
+-- delays packets, so it is debug only. Counted totals only, never a Steam ID.
+-- Stranger repeats a level past this count go to the drop total (an honest
+-- join causes one or two).
 M.STRANGER_REPEATS_INFO = 10
 -- weak like _recv_drop_level: never keeps an old level's store alive
 M._repeats_level = setmetatable({set = false, base = 0}, {__mode = "v"})
@@ -2447,7 +2349,7 @@ local function note_receive_drops()
   local repeats = sm.recv_stranger_repeat or 0
   if capped + repeats ~= M._recv_capped_seen then
     -- delays, and a stranger's second packet in a frame (an honest join
-    -- can send one): debug only (WARDEN-189)
+    -- can send one): debug only
     M._recv_capped_seen = capped + repeats
     log_obj.debug("P2P receive budget: capped_frames=%d stranger_repeats=%d", capped, repeats)
   end
@@ -2469,14 +2371,14 @@ local function note_receive_drops()
   local last = M._recv_drop_level
   local out = (last.set and last.key == key) and log_obj.debug or log_obj.info
   last.set, last.key = true, key
-  -- TASK-321c: the last oversize packet's size and names (steam_messages)
+  -- The last oversize packet's size and names (steam_messages)
   local last_big = type(sm.recv_oversize_last) == "string" and sm.recv_oversize_last or "-"
   out("P2P receive budget: oversize=%d strangers=%d undecoded=%d blocked=%d"
     .. " stranger_repeats=%d last_oversize=%s (totals; info once a level)", oversize,
     strangers, M.recv_undecoded, blocked, level_repeats, last_big)
 end
 
--- S321-3: one info line per sender blocked for flooding (steam_messages
+-- One info line per sender blocked for flooding (steam_messages
 -- closed its session). Counts only, a short sid as every refusal line.
 local function note_flooders()
   if not steam_messages or not steam_messages.take_flooders then return end
@@ -2491,16 +2393,15 @@ function M.receive_all()
   local messages = M._incoming_queue
   M._incoming_queue = {}
 
-  -- Convert to expected format
   local result = {}
   for _, msg in ipairs(messages) do
     local pid = M.steam_to_pid[msg.steam_id]
     local packet = nil
     if pid then
-      packet = msg.packet   -- decoded once, in M.update (TASK-321)
+      packet = msg.packet   -- decoded once, in M.update
     else
       -- No pid = not admitted by the handshake. Never hand it to lockstep
-      -- as pid 0 (security review S-1).
+      -- as pid 0.
       log_refused_capped(tostring(msg.steam_id), "packet", "sender has no pid")
     end
     -- Only a JSON object can be a packet; anything else would throw here
@@ -2529,7 +2430,7 @@ end
 local FRAME_GATE_MAX_SKIPS = 16
 
 -- Count love.timer.step calls on love.timer: love.run calls it once a pass by
--- table lookup (tools/game_src/main.lua:616). Wrapped once per love.timer,
+-- table lookup. Wrapped once per love.timer,
 -- however often this file loads. Returns the timer, or nil without a step.
 local function step_counted_timer()
   local lv = rawget(_G, "love")
@@ -2548,16 +2449,11 @@ local function step_counted_timer()
   return timer
 end
 
--- TASK-202: a gate for once-a-frame work. transport.update is called up to 6
--- times a frame and lockstep.update 4 times (lobby.update from love.update
--- and from present, main_hook's love.update, the present hook). The gate
--- returns true on the first call after each love.timer.step, which love.run
--- makes once a pass before love.update (tools/game_src/main.lua:616-628), so
--- that call comes before the frame's ticks and packets are handled before
--- the next tick, as when present drained them. Minimized, present stops but
--- the step and love.update go on. After FRAME_GATE_MAX_SKIPS calls with no
--- step, one call runs anyway (S202-1). Without love.timer.step (stub tests)
--- every call runs.
+-- A gate for once-a-frame work: update is called several times a frame from
+-- different hooks. The gate passes the first call after each love.timer.step
+-- (once a pass, before love.update), so packets are handled before the next
+-- tick, and keeps working while minimized. After FRAME_GATE_MAX_SKIPS calls
+-- with no step, one call runs anyway. Without love.timer.step every call runs.
 function M.new_frame_gate()
   local last_count, skipped = nil, 0
   return function()
@@ -2576,26 +2472,24 @@ end
 local update_gate = M.new_frame_gate()
 
 function M.update()
-  -- Once a frame: each run pumps SteamAPI_RunCallbacks (TASK-202).
+  -- Once a frame: each run pumps SteamAPI_RunCallbacks.
   if not update_gate() then return end
-  -- A slice of the game content hash (TASK-287), off the handshake's frame.
+  -- A slice of the game content hash, off the handshake's frame.
   local vok, verr = pcall(version_check.step)
   if not vok and not M._c_step_failed then
     M._c_step_failed = true
     log("VERSION c step failed (the join check falls back to hashing at the handshake)")
     if log_obj then log_obj.debug("VERSION c step error: %s", tostring(verr)) end
   end
-  pcall(version_check.fps_step)   -- TASK-460 (S460-1): our own fps back between levels
-  -- TASK-319: R3 keys follow our state (writes only on a change).
+  pcall(version_check.fps_step)   -- our own fps back between levels
+  -- Presence keys follow our state (writes only on a change).
   local pok, perr = pcall(M.publish_presence)
   if not pok and log_obj then log_obj.debug("presence step error: %s", tostring(perr)) end
   if use_loopback() then return loopback.update(M) end
   if not steam_lobby or not steam_messages then return end
 
-  -- Update lobby (polls for async results)
   steam_lobby.update()
 
-  -- Update messages (pumps Steam callbacks, receives pending messages)
   recv_host_memo = {}
   steam_messages.update(known_sender)
   note_flooders()
@@ -2604,7 +2498,6 @@ function M.update()
   -- from an unaccepted peer only becomes readable on a later update.
   poll_p2p_callbacks()
 
-  -- Get new messages
   local new_msgs = steam_messages.get_queued_messages()
 
   for _, msg in ipairs(new_msgs) do
@@ -2617,8 +2510,8 @@ function M.update()
     end
     msg.packet = packet
 
-    -- Handle handshake messages internally (channel 0 only: the unreliable
-    -- channel carries snapshot parts, never a handshake)
+    -- Handshakes come on channel 0 only; the unreliable channel carries
+    -- snapshot parts
     if is_handshake(packet) then
       if msg.channel == M.UNRELIABLE_CHANNEL then
         log_refused_capped(tostring(msg.steam_id), "packet", "handshake on the unreliable channel")
@@ -2626,19 +2519,18 @@ function M.update()
         handle_handshake_message(msg)
       end
     elseif pid then
-      M._seat_used[msg.steam_id] = true   -- TASK-441h: its next pid-less hello is a rejoin
-      -- Queue for game processing, decoded once (receive_all takes msg.packet)
+      M._seat_used[msg.steam_id] = true   -- its next pid-less hello is a rejoin
+      -- Decoded once; receive_all takes msg.packet
       table.insert(M._incoming_queue, msg)
     else
-      -- No pid = not admitted by the handshake (security review S-1). The
-      -- first 3 per sender at info, the rest counted (N318-1).
+      -- No pid = not admitted by the handshake. The first 3 per sender at
+      -- info, the rest counted.
       M.recv_undecoded = M.recv_undecoded + 1
       log_refused_capped(tostring(msg.steam_id), "packet", "sender has no pid")
     end
   end
   note_receive_drops()
 
-  -- Retry handshake periodically while connecting
   if M.state == "connecting" then
     local in_lobby = steam_lobby.is_in_lobby()
     local is_direct = M._direct_connect
@@ -2670,12 +2562,8 @@ function M.update()
       end
     end
 
-    -- Check for timeout.
-    -- Guard on `_handshake_started > 0`: it stays 0 until the async lobby
-    -- create/join callback fires, and without this guard the very first update
-    -- computes `os.time() - 0` (a huge number) > 30 and fires a bogus timeout
-    -- the same instant connecting begins — dropping the client into "error"
-    -- state, which disables handshake retries and new-member detection below.
+    -- _handshake_started stays 0 until the async lobby callback fires;
+    -- without the guard, os.time() - 0 would fire a bogus timeout at once.
     if M._handshake_started > 0
         and os.time() - M._handshake_started > M.HANDSHAKE_TIMEOUT then
       log_error("Handshake timeout")
@@ -2697,21 +2585,20 @@ function M.update()
     end
   end
 
-  -- Check for new lobby members and send handshake (both host and client)
   if M.state == "connected" or M.state == "connecting" then
     local members = steam_lobby.get_lobby_members()
     local my_id = steam_lobby.get_my_steam_id()
 
     for _, member in ipairs(members) do
-      -- An invite host never opens a session to an uninvited lobby member
-      -- (S308-M1); its hello would be refused in host_may_admit anyway.
+      -- An invite host never opens a session to an uninvited lobby member;
+      -- its hello would be refused in host_may_admit anyway.
       local skip = M.is_host and M.admission == M.ADMISSION_INVITED
         and member.steam_id_str ~= my_id and not is_invited(member.steam_id_str)
       if skip and not M._handshake_sent_to[member.steam_id_str] then
         M._handshake_sent_to[member.steam_id_str] = true
         log_refused(member.steam_id_str, "lobby member", "not invited")
       end
-      -- N318-5: a joiner opens a session to its host only, never to another
+      -- A joiner opens a session to its host only, never to another
       -- member (asked again each pass: the owner can be read late).
       if not M.is_host and member.steam_id_str ~= my_id
           and not M._handshake_sent_to[member.steam_id_str]
@@ -2720,8 +2607,7 @@ function M.update()
       end
       if not skip and member.steam_id_str ~= my_id
           and not M._handshake_sent_to[member.steam_id_str] then
-        -- New member - send them a handshake immediately!
-        -- This implicitly accepts their P2P session
+        -- Sending implicitly accepts their P2P session
         log("New lobby member detected: %s - sending handshake",
           short_sid(member.steam_id_str))
         M._handshake_sent_to[member.steam_id_str] = true
@@ -2746,12 +2632,12 @@ end
 
 function M.disconnect(reason)
   reset_names()
-  version_check.restore_session()   -- TASK-388: leaving the host's session
+  version_check.restore_session()   -- leaving the host's session
   M.admission = M.ADMISSION_OFF
   M._invited = {}
   M._invite_until = 0
   M._presence_level = nil
-  M.clear_admission()   -- an armed one never outlives a session (SENTINEL-106)
+  M.clear_admission()   -- an armed one never outlives a session
   if use_loopback() then
     local r = loopback.disconnect(M, reason)
     pcall(M.publish_presence)
@@ -2760,12 +2646,10 @@ function M.disconnect(reason)
   reason = reason or "user disconnect"
   log("Disconnecting: %s", reason)
 
-  -- Leave lobby
   if steam_lobby then
     steam_lobby.leave_lobby()
   end
 
-  -- Close P2P sessions
   if steam_messages then
     for pid, peer in pairs(M.peers) do
       if pid ~= M.player_id then
@@ -2793,7 +2677,7 @@ function M.disconnect(reason)
   M._p2p_refused_logged = {}
   M._version_refused_n = {}
   if steam_messages and steam_messages.reset_blocked then
-    steam_messages.reset_blocked()   -- S321-3: blocks last one session
+    steam_messages.reset_blocked()   -- blocks last one session
   end
   pcall(M.publish_presence)
 end
@@ -2831,8 +2715,8 @@ function M.get_connected_players()
   return list
 end
 
--- TASK-436a: the cross-game hero sets peer pid loaded (a copy, our ROSTER
--- set names only), or nil when pid is no connected peer of ours.
+-- The cross-game hero sets peer pid loaded (a copy, our roster set names
+-- only), or nil when pid is no connected peer of ours.
 function M.get_peer_sets(pid)
   local peer = pid ~= M.player_id and M.peers[pid] or nil
   if type(peer) ~= "table" or peer.connected ~= true then return nil end
@@ -2841,8 +2725,7 @@ function M.get_peer_sets(pid)
   return out
 end
 
--- TASK-436a, for the hero room pages' Select (mod/ui/hero_pages.lua):
--- true when every connected peer loaded set_name, false (and the first pid
+-- For the hero room pages' Select: true when every connected peer loaded set_name, false (and the first pid
 -- that didn't) when one did not, nil when there is no connected peer.
 function M.peers_have_set(set_name)
   local any = false
@@ -2869,7 +2752,7 @@ function M.get_lobby_id()
   return nil
 end
 
--- Steam lobby data (TASK-429c, steam_lobby.DATA_KEYS). Loopback and a direct
+-- Steam lobby data (steam_lobby.DATA_KEYS). Loopback and a direct
 -- join have no lobby data: false / nil.
 function M.set_lobby_data(key, value)
   if use_loopback() or not steam_lobby or not steam_lobby.set_lobby_data then return false end

@@ -1,22 +1,12 @@
--- coop/shop_gems.lua - per-player gem purse, bag and post-level gem payout
--- (TASK-715; docs/design/shop-gems-3game-design.md G1-G7, P3-P4, C1, C6;
--- security/AUDIT-2026-12-23-shop-gems-threat-model.md SH-F1,
--- SH-R11, SH-R12, SH-R13).
+-- Per-player gem purse, bag and post-level gem payout.
 --
--- Owner rules (2026-12-23):
---   * One Kingdom Rebalanced only. Classic Co-op has no gems, shop or items,
---     and an unknown ruleset is treated as off (fail closed, SH-R13).
---   * Each player has their own purse and bag under the mod-owned keys
---     coop_gems / coop_bag of their own record. The vanilla slot.gems and
---     slot.bag are never read or imported (SH-F1: they are uneven between
---     host and joiner). Both start at 0.
---   * Items are off in Heroic, Iron and PvP (items_allowed).
---   * Gems after the level: pay = floor(B * F * (Wc / W) * R), computed in
---     whole numbers (B * F% * Wc * R10 / (W * 1000)) so no float rounding
---     can lose a gem. Every player is paid the full pay into their own purse.
+-- One Kingdom Rebalanced only; an unknown ruleset is treated as off (fail closed).
+-- Each player's purse and bag live under coop_gems / coop_bag of their own
+-- record. The vanilla slot.gems / slot.bag differ between host and joiner, so
+-- they are never read. Pay = floor(B * F * (Wc / W) * R), computed in whole
+-- numbers so no float rounding can lose a gem.
 --
--- This module only reads and writes the record table it is given; the caller
--- saves it. It never touches the network.
+-- Reads and writes only the record table it is given; the caller saves it.
 local M = {}
 
 local function logger()
@@ -32,16 +22,13 @@ local log = logger()
 
 M.GEMS_KEY = "coop_gems"
 M.BAG_KEY = "coop_bag"
-M.GEMS_MAX = 999999        -- SH-R12
-M.BAG_MAX = 99             -- design P4: 0..99 per key
-M.BAG_KEYS_MAX = 16        -- SH-R12
+M.GEMS_MAX = 999999
+M.BAG_MAX = 99             -- 0..99 per key
+M.BAG_KEYS_MAX = 16
 M.B_MAX = 1000             -- a live GS value above this is not believed
 M.WAVES_MAX = 999
 
--- The allow list, in a fixed order (sanitize_bag walks it, so the result
--- never depends on pairs order). Prices: kr1-desktop/data/iap_data.lua (KR1
--- and KRF identical) and the KRO stock (engine audit section 2). A twin item
--- has one key on the kr1 and krf pages (design P2).
+-- Fixed order: sanitize_bag walks it, so the result never depends on pairs order.
 M.ITEM_ORDER = {
   "dynamite", "freeze", "atomic_freeze", "hearts", "coins", "atomic_bomb",
   "teleport_scroll", "horn_heroism", "gem_timewarp", "rod_dragon_fire",
@@ -64,8 +51,6 @@ M.ITEMS = {
   wrath_of_elynia = { price = 999, pages = KRO },
 }
 
--- GS.gems_per_level of each game (engine audit section 5; KR1 also
--- decompiled/kr1/kr1/game_settings.lua:97-124).
 local function rep(t, v, n)
   for _ = 1, n do t[#t + 1] = v end
   return t
@@ -77,9 +62,7 @@ M.GEMS_PER_LEVEL = {
 }
 local GAME_ALIAS = { kr1 = "kr1", krf = "krf", kr2 = "krf", kro = "kro", kr3 = "kro" }
 
--- GS.gems_factor_per_mode in percent: campaign 0.8, heroic 0.48, iron 0.48
--- (GAME_MODE_CAMPAIGN 1, HEROIC 2, IRON 3; all/constants.lua:344-346).
--- Endless (4) and PvP have no factor: no gems.
+-- GS.gems_factor_per_mode in percent. Endless and PvP have no factor: no gems.
 local MODE_NAME = { [1] = "campaign", [2] = "heroic", [3] = "iron",
   campaign = "campaign", heroic = "heroic", iron = "iron" }
 local MODE_FACTOR_PCT = { campaign = 80, heroic = 48, iron = 48 }
@@ -101,8 +84,8 @@ local function bad_once(kind, v)
   log.error("[SHOP] bad %s value (%s): read as 0", kind, type(v))
 end
 
--- A stored gem count: a whole number 0..GEMS_MAX, else 0 (SH-R12). nil (a
--- fresh record) is 0 without a log line.
+-- A stored gem count: a whole number 0..GEMS_MAX, else 0. nil (a fresh record)
+-- is 0 without a log line.
 function M.sanitize_gems(v)
   if whole_in(v, 0, M.GEMS_MAX) then return v end
   if v ~= nil then bad_once("gems", v) end
@@ -138,14 +121,12 @@ function M.sanitize_bag(tbl)
   return out
 end
 
--- The game's storage module (package.loaded, else the global), or nil.
 local function storage_mod()
   local st = package.loaded["storage"]
   if type(st) ~= "table" then st = rawget(_G, "storage") end
   return type(st) == "table" and st or nil
 end
 
--- The active save slot (storage:load_slot() under pcall), or nil.
 local function active_slot()
   local st = storage_mod()
   if not (st and type(st.load_slot) == "function") then return nil end
@@ -154,7 +135,6 @@ local function active_slot()
 end
 M._active_slot = active_slot
 
--- storage:save_slot(slot) under pcall. Returns true when it ran.
 local function save_active(slot)
   local st = storage_mod()
   if not (st and type(st.save_slot) == "function") then return false end
@@ -178,15 +158,10 @@ function M.bag_count(slot, item_id)
   return bag[item_id] or 0
 end
 
--- A sanitized fresh copy of the (slot or active slot) bag; {} when none.
 function M.get_bag(slot)
   if slot == nil then slot = active_slot() end
   return M.sanitize_bag(type(slot) == "table" and safe_get(slot, M.BAG_KEY) or nil)
 end
-
---------------------------------------------------------------------------------
--- Gates
---------------------------------------------------------------------------------
 
 -- The ruleset that decides: opts.ruleset (the caller's latched value), else
 -- the level descriptor (mod.net.rebal_sync, latched at the level start),
@@ -216,17 +191,44 @@ function M.enabled(opts)
   return M.ruleset(opts) == "okr"
 end
 
+-- The one switch for the shop, the bag and co-op gems in this session. Needs the
+-- okr ruleset latched for this store, and either a One Kingdom that holds
+-- Frontiers (the shop's art is Frontiers' own) or a co-op session in the
+-- Frontiers exe itself. Off everywhere else and on a throw (fail closed).
+function M.session_shop_on(store)
+  local ok, on = pcall(function()
+    local fuse = package.loaded["mod.coop.fuse"]
+    if type(fuse) ~= "table" then fuse = require("mod.coop.fuse") end
+    local ss = package.loaded["mod.coop.save_sync"]
+    local latched = type(ss) == "table" and type(ss._store_ruleset) == "table"
+      and type(store) == "table" and ss._store_ruleset[store] or nil
+    if latched ~= nil then
+      if latched ~= "okr" then return false end
+    elseif fuse.ruleset_id() ~= "okr" then
+      return false
+    end
+    if fuse.joined ~= nil then
+      if type(fuse.joined) == "table" and fuse.joined.kr2 == true then return true end
+      local loader = package.loaded["mod.content.xgame_loader"]
+      return type(loader) == "table" and loader.enabled == true
+    end
+    if rawget(_G, "KR_GAME") ~= "kr2" then return false end
+    local ls = package.loaded["mod.net.lockstep"]
+    if not (type(ls) == "table" and ls.lobby_ready == true) then return false end
+    local st = storage_mod()
+    return type(ss) == "table" and type(ss.COOP_SLOT_IDX) == "number"
+      and st ~= nil and st.active_slot_idx == ss.COOP_SLOT_IDX
+  end)
+  return ok and on == true
+end
+
 -- Items in a level: One Kingdom and campaign mode only (off in Heroic, Iron,
 -- endless, PvP and any unknown mode).
 function M.items_allowed(mode, opts)
   return MODE_NAME[mode] == "campaign" and M.enabled(opts)
 end
 
---------------------------------------------------------------------------------
--- Shop (map) and bag (level)
---------------------------------------------------------------------------------
-
--- W21C-07 (TASK-718 #2): every refused buy, one info line, then false, why.
+-- Every refused buy logs one info line, then returns false, why.
 M.ID_LOG_MAX = 32
 local function refuse(item_id, why)
   local id = type(item_id) == "string" and item_id:sub(1, M.ID_LOG_MAX) or type(item_id)
@@ -234,8 +236,8 @@ local function refuse(item_id, why)
   return false, why
 end
 
--- W21C-07: a level is running (the director's active item is "game", as
--- gold.in_level). False when the director can't be read.
+-- A level is running (the director's active item is "game"). False when the
+-- director can't be read.
 local function level_running()
   local ok, yes = pcall(function()
     local d = package.loaded["director"]
@@ -245,9 +247,9 @@ local function level_running()
   return ok and yes == true
 end
 
--- A local buy on the world map (design P3). opts: ruleset, page ("kr1" |
--- "krf" | "kro", for the log), in_level (true refuses; nil: read from the
--- director, W21C-07). Returns true, gems, count or false, reason.
+-- A local buy on the world map. opts: ruleset, page ("kr1" | "krf" | "kro",
+-- for the log), in_level (true refuses; nil: read from the director).
+-- Returns true, gems, count or false, reason.
 function M.buy(slot, item_id, opts)
   local item = type(item_id) == "string" and M.ITEMS[item_id] or nil
   if type(slot) ~= "table" then return refuse(item_id, "no record") end
@@ -288,12 +290,9 @@ function M.consume_own(slot, item_id)
   return true, left
 end
 
--- mod.net.shop_item: the host confirmed this player's own use. One fewer
--- in the active slot's bag and the slot saved. true, else false (none left,
--- unknown item or no slot).
--- F-5 (W17C audit): the new bag also goes to save_sync.note_bag (a BAG=
--- line in the KR1 home record, host and joiner alike), so a later apply of
--- that record never gives a used item back.
+-- The host confirmed this player's own use: one fewer in the active slot's bag,
+-- then saved. The bag also goes to save_sync.note_bag so a later apply of the
+-- home record never gives a used item back.
 function M.bag_take(id)
   if not (type(id) == "string" and M.ITEMS[id]) then return false end
   local slot = active_slot()
@@ -310,10 +309,6 @@ function M.bag_take(id)
   return true
 end
 
---------------------------------------------------------------------------------
--- Post-level payout (design G1)
---------------------------------------------------------------------------------
-
 -- B for the level: a whole 1..B_MAX value from the given live GS, else the
 -- game's table. nil when neither has the level.
 function M.base_gems(game, level_idx, gs)
@@ -328,7 +323,7 @@ end
 
 -- The pay and its parts. opts: game, level_idx, gs, mode, waves (W),
 -- waves_cleared, outcome ("victory" | "defeat" | anything else = 0),
--- first_clear (this player's own record, G4). Returns pay, parts.
+-- first_clear (this player's own record). Returns pay, parts.
 function M.compute(opts)
   opts = type(opts) == "table" and opts or {}
   local b = M.base_gems(opts.game, opts.level_idx, opts.gs) or 0
@@ -338,7 +333,7 @@ function M.compute(opts)
   wc = (type(wc) == "number" and wc == wc) and math.floor(math.max(0, math.min(wc, w))) or 0
   local r = 0
   if opts.outcome == "victory" then
-    wc = w   -- G1: on victory Wc = W
+    wc = w   -- on victory Wc = W
     r = opts.first_clear == true and R_FIRST or R_REPEAT
   elseif opts.outcome == "defeat" then
     r = R_REPEAT
@@ -385,10 +380,9 @@ function M.add_gems(pay, store)
   return total
 end
 
--- Pay this player once for store (SH-R11): the first call with a store
--- decides, later calls with it pay nothing. opts as compute, plus seat and
--- ruleset. Classic or an unknown ruleset pays nothing. Returns pay, total or
--- false, reason.
+-- Pay this player once per store: later calls with the same store pay nothing.
+-- opts as compute, plus seat and ruleset. Classic or an unknown ruleset pays
+-- nothing. Returns pay, total or false, reason.
 function M.award_level(slot, store, opts)
   if type(slot) ~= "table" then return false, "no record" end
   if type(store) ~= "table" then return false, "no level" end

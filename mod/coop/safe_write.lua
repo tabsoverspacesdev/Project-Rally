@@ -1,18 +1,10 @@
--- Writes a whole small file without writing through a planted link
--- (TASK-385 r2, security S385-1 / S384-2(d), the S288-1 shape).
+-- Writes a whole small file without writing through a planted link.
 --
--- love.filesystem.write opens the name with fopen "wb": a hard link or a
--- symbolic link planted at that name gets its target truncated. Here the
--- text goes to a brand-new temp file in the same folder (CREATE_NEW, so a
--- name that already exists, link or not, is refused), and MoveFileExW then
--- puts that file under the real name (REPLACE_EXISTING). A replace swaps the
--- directory entry: a linked target keeps its bytes. The reader sees the old
--- file or the new one, never half of one.
--- A temp file left by a failed write stays (nothing is ever deleted); the
--- next write takes the next free temp name.
---
--- Windows only (the game is); elsewhere every write fails (fail closed).
--- Never throws. No path is logged or returned.
+-- love.filesystem.write opens the name with fopen "wb", so a link planted at
+-- that name gets its target truncated. Here the text goes to a brand-new temp
+-- file (CREATE_NEW refuses any existing name) and MoveFileExW swaps it in, so
+-- a linked target keeps its bytes and readers never see half a file.
+-- Windows only; elsewhere every write fails closed. Never throws.
 local M = {}
 
 M.MAX_BYTES = 4096

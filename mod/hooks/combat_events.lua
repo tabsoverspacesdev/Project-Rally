@@ -58,7 +58,7 @@ M._events_sent = 0
 M._events_received = 0
 M._batches_sent = 0
 
--- Client: gold guard (TASK-021)
+-- Client: gold guard
 M._gold_suppressed = 0        -- Net local gold change dropped this level
 M._gold_suppressed_count = 0
 
@@ -67,14 +67,13 @@ M._gold_suppressed_count = 0
 --
 -- Towers:   "h:<holder_id>"     e.g. "h:3"
 -- Heroes:   template_name       e.g. "hero_denas"
--- Clones:   "<template>:<host id>" e.g. "hero_durax_clone:812" (TASK-462)
+-- Clones:   "<template>:<host id>" e.g. "hero_durax_clone:812"
 -- Soldiers: "h:<holder_id>:<slot>" e.g. "h:3:2"
 -- Enemies:  numeric entity ID   e.g. 54
 --------------------------------------------------------------------------------
 
--- The tower a soldier names (TASK-413): soldier.tower_id is an id, or the
--- tower table itself (KRO's druid bear: `s.soldier.tower_id = this.owner`,
--- kr3 game_scripts.lua:1406). Only a tower in the store counts.
+-- The tower a soldier names: soldier.tower_id is an id, or the tower table
+-- itself (KRO's druid bear). Only a tower in the store counts.
 function M.soldier_tower(entity, store)
   local tid = entity.soldier and entity.soldier.tower_id
   if tid == nil or type(store) ~= "table" or type(store.entities) ~= "table" then return nil end
@@ -85,8 +84,7 @@ function M.soldier_tower(entity, store)
 end
 
 -- A unit with no soldier component that its owner tower lists in
--- barrack.soldiers (TASK-413: KRF's mecha, kr2 game_templates.lua:2389,
--- tower_mech.update :3692-3700): that tower's holder and the slot, or nil.
+-- barrack.soldiers (KRF's mecha): that tower's holder and the slot, or nil.
 function M.listed_unit_slot(entity)
   local own = entity.owner
   if entity.soldier ~= nil or type(own) ~= "table" or type(own.tower) ~= "table"
@@ -100,10 +98,8 @@ function M.listed_unit_slot(entity)
   return nil
 end
 
--- Hero clones (TASK-462): KRO's hero_durax_clone is the one hero template
--- with a `clone` table (kr3 game_templates.lua:8936-8941), and two can live
--- at once, so a clone goes by its host id too (its copy keeps it,
--- APPLY_INSERT): key "<template>:<id>", rng `bid`. A whole id in
+-- Hero clones: KRO's hero_durax_clone has a `clone` table and two can live at
+-- once, so a clone is keyed "<template>:<host id>". A whole id in
 -- [1, MAX_HOST_ID] or nil.
 function M.clone_id_ok(v)
   return type(v) == "number" and v == math.floor(v) and v >= 1 and v <= M.MAX_HOST_ID
@@ -160,7 +156,7 @@ local function resolve_entity(key, store)
   if not key or not store or not store.entities then return nil end
 
   if type(key) == "number" then
-    return M.host_copy_at(store, key)   -- TASK-490: never a client-local entity
+    return M.host_copy_at(store, key)   -- never a client-local entity
   end
 
   if type(key) == "string" then
@@ -183,9 +179,8 @@ local function resolve_entity(key, store)
       end
     end
 
-    -- Hero: template_name, a clone "<template>:<host id>" (TASK-462).
-    -- W25B-04: or a loader-tagged hero (kr1__hero_alleria in Origins, the
-    -- host's entity_key); named_hero returns heroes only.
+    -- Hero: template_name, a clone "<template>:<host id>", or a loader-tagged
+    -- hero (kr1__hero_alleria in Origins); named_hero returns heroes only.
     if key:sub(1, 5) == "hero_" or key:find("^kr[1fo]__hero_") then
       local t, id = key:match("^([%w_]+):(%d+)$")
       if t then return M.named_hero(store, t, tonumber(id)) end
@@ -197,16 +192,12 @@ local function resolve_entity(key, store)
 end
 
 --------------------------------------------------------------------------------
--- Barrack soldiers in hp events (TASK-064)
+-- Barrack soldiers in hp events
 --
--- Each machine's barrack creates its own soldiers (scripts.lua:1913-1945), so
--- their entity ids differ. The host's dmg/heal/die for one names it by
--- holder and slot (bh, bs) instead of tid/eid, and the client applies it to
--- its own live soldier in that slot. Covers every tower that keeps soldiers
--- in barrack.soldiers: barrack 1-3, paladin, barbarian, the sorcerer's
--- elemental, and the mercenary towers (elf, sasquash), whose list is packed
--- when a soldier is removed (scripts.lua:1998), so their slots stay equal only
--- while both sides remove on the same tick.
+-- Each machine's barrack creates its own soldiers, so their ids differ. The
+-- host's dmg/heal/die names one by holder and slot (bh, bs); the client
+-- applies it to its own soldier in that slot. Mercenary lists are packed on
+-- removal, so their slots match only while both sides remove on one tick.
 --------------------------------------------------------------------------------
 
 M.MAX_BARRACK_SLOT = 8        -- KR1 barracks hold at most 4 (game_templates.lua:1761)
@@ -295,34 +286,15 @@ local function push_event(ev)
 end
 
 --------------------------------------------------------------------------------
--- Ignus's surge dash (TASK-083; the owner 2026-12-13: "put the dash client side").
--- On the host his own script stands in the `surgeOfFlame` pose until it ends
--- (y_animation_play, kr1/game_scripts.lua:2979), then U.walk (unsnapped)
--- moves him each tick at max_speed * speed_factor (set at :2975) straight to
--- motion.dest (set at :2977), and he stays where the last step puts him: his
--- rally (:2992-2993). U.walk's last step is a full step (all/utils.lua:
--- 552-564), so he stops n = ceil(L / step) steps from where he started,
--- just past motion.dest. The host sends that point, whole px, as mx/my in
--- the surgeOfFlame anim event. The client copy is held for the anim (TASK-078);
--- while held it is moved toward that point at its own dash speed once its
--- pose ends, and stops there (or on death, the end of the hold, or DASH_MAX_S),
--- then takes it as its rally like the game (:2992-2993), the same whole
--- point the host's rally (TASK-073) sends. Its script stays paused, so it
--- fights nothing; the mirrored aura (TASK-075) shares its pos table
--- (:7616) and its smoke follows it (all/systems.lua:1605-1610). The only
--- place the mod moves a hero's position from host data: only these names
--- and LUNGE_ANIMS below.
+-- Ignus's surge dash, run client side. The host sends the point where U.walk
+-- stops him (whole px) as mx/my in the surgeOfFlame anim event. The held
+-- client copy walks there at its own dash speed after the pose, stops (or on
+-- death, hold end, DASH_MAX_S) and takes it as its rally like the game.
+-- Together with LUNGE_ANIMS, the only place a hero position comes from host data.
 --
--- TASK-533 (KRF L10): the dragon's feast lunge. kr2 game_scripts.lua,
--- scripts.hero_dragon.update's feast branch: U.find_nearest_enemy, then
--- `feast` plays and this.pos moves 1/steps of the way to (target.x,
--- target.y - 1) each tick, steps = floor(fts(9) / tick_length), the first
--- in the anim's own pass; it stays there (no rally write) until its next
--- move. The copy's finder is nil, so it never lunged and every enemy hold
--- on it was judged from its rally point. The host sends that point, whole
--- px, as mx/my in the feast anim event (the target its finder just named,
--- target_sync's _mp_last_target); the copy takes the same steps from where
--- it stands, as a dash with `steps` (no pose wait, no rally write).
+-- The KRF dragon's feast lunge: the host sends the lunge target point as
+-- mx/my in the feast anim event; the copy (whose finder is nil) takes the
+-- same `steps` from where it stands, with no pose wait and no rally write.
 --------------------------------------------------------------------------------
 
 M.LUNGE_ANIMS = { hero_dragon = { feast = 9 } }   -- frames: fts(9), kr2 GS feast branch
@@ -335,7 +307,7 @@ M.DASH_MAX_S = 1.0      -- client clock, from the anim's arrival
 local MAX_DASH_COORD = 4096   -- as MAX_FX_COORD: the map is about 1000 px
 -- [HERO_DASH] lines: one per dash on the client, the first DASH_LOG_MAX per
 -- level at info, then debug. A surge is at most every 4 s (GT:3418), 75 in 5
--- minutes. Cleared in init only, not in reset() (S64-2).
+-- minutes. Cleared in init only, not in reset().
 M.DASH_LOG_MAX = 100
 M._dash_log_n = 0
 M._dash_dropped = 0     -- mx/my not used (bad, other hero or anim, dead copy)
@@ -350,7 +322,7 @@ local function whole_coord_ok(v)
     and v >= -MAX_DASH_COORD and v <= MAX_DASH_COORD
 end
 
--- TASK-533: a LUNGE_ANIMS anim's frames for this hero, or nil.
+-- A LUNGE_ANIMS anim's frames for this hero, or nil.
 function M.lunge_frames(entity, name)
   local names = M.LUNGE_ANIMS[entity.template_name]
   return type(names) == "table" and names[name] or nil
@@ -425,7 +397,7 @@ end
 -- Client: a surgeOfFlame anim with mx/my, just played on `entity` (nil when
 -- it was not played). Anything that is not a whole point within DASH_MAX_PX
 -- of a live copy of a DASH_ANIMS hero, for that anim, is dropped and counted.
--- TASK-533: a LUNGE_ANIMS anim the same, within LUNGE_MAX_PX.
+-- A LUNGE_ANIMS anim the same, within LUNGE_MAX_PX.
 local function client_dash_start(entity, ev, store)
   if not entity then return dash_drop("anim not played") end
   local frames = M.lunge_frames(entity, ev.n)
@@ -438,7 +410,7 @@ local function client_dash_start(entity, ev, store)
   end
   if not whole_coord_ok(ev.mx) or not whole_coord_ok(ev.my) then return dash_drop("bad point") end
   local dx, dy = ev.mx - entity.pos.x, ev.my - entity.pos.y
-  -- S533-2 (TASK-541): written so a NaN distance (a non-finite pos) is too far
+  -- Written so a NaN distance (a non-finite pos) is too far
   if not (dx * dx + dy * dy <= M.DASH_MAX_PX * M.DASH_MAX_PX) then return dash_drop("too far") end
   if frames then return M.lunge_start(entity, ev, frames, store) end
   local speed = dash_speed(entity, ev.n)
@@ -447,16 +419,15 @@ local function client_dash_start(entity, ev, store)
     name = ev.n, speed = speed, ends = (store.tick_ts or 0) + M.DASH_MAX_S, ticks = 0 }
 end
 
--- Client (TASK-533): a lunge as the game steps it (see LUNGE_ANIMS), the
--- first step now: the host's came in the anim's own pass.
+-- Client: a lunge as the game steps it (see LUNGE_ANIMS), the first step
+-- now: the host's came in the anim's own pass.
 function M.lunge_start(e, ev, frames, store)
   local dx, dy = ev.mx - e.pos.x, ev.my - e.pos.y
-  if not (dx * dx + dy * dy <= M.LUNGE_MAX_PX * M.LUNGE_MAX_PX) then   -- S533-2: NaN too
+  if not (dx * dx + dy * dy <= M.LUNGE_MAX_PX * M.LUNGE_MAX_PX) then   -- NaN too
     return dash_drop("too far")
   end
-  -- S533-1 (TASK-541): one lunge start per copy and tick (each takes its
-  -- first step at once, so a flood moved the copy ~13 px per event). The
-  -- honest dragon feasts once per 30 s cooldown (kr2 GT hero_dragon).
+  -- One lunge start per copy and tick: each takes its first step at once, so
+  -- a flood would move the copy. The honest dragon feasts once per 30 s.
   local old = e._mp_dash
   if type(old) == "table" and old.steps and old.t0 ~= nil and old.t0 == store.tick then
     M.limit_count("lim_lunge_tick", e, store)
@@ -465,13 +436,9 @@ function M.lunge_start(e, ev, frames, store)
   local tl = store.tick_length
   local steps = type(tl) == "number" and tl > 0 and math.floor(frames / M.LUNGE_FPS / tl) or 0
   if not (steps >= 1 and steps < math.huge) then return dash_drop("no steps") end
-  -- TASK-539: still walking its rally here (a move unread, or a walk not
-  -- arrived). The game feasts only once y_hero_new_rally has returned, at
-  -- the rally (kr2 GS scripts.hero_dragon.update), so the host's walk is over.
-  -- Not a move this side ran after the feast's host tick k (`_mp_path_tick`,
-  -- command_exec's hero_path): ahead of the host, a move the host gave after
-  -- its feast is already walking here, and that move wins. It ran here no
-  -- earlier than on the host, so a move kept here was the host's before k.
+  -- Still walking its rally here: the game feasts only after the rally walk,
+  -- so the host's walk is over. A move this side ran after the feast's host
+  -- tick k (`_mp_path_tick`) came after the feast and wins.
   local r, m, pt = e.nav_rally, e.motion, e._mp_path_tick
   local later = type(pt) == "number" and type(ev.k) == "number" and pt > ev.k
   local walk = not later and type(r) == "table" and type(r.pos) == "table"
@@ -482,12 +449,9 @@ function M.lunge_start(e, ev, frames, store)
   M.dash_tick(e, store, true)
 end
 
--- Client (TASK-539): a lunge that began mid-walk ends that walk at the lunge
--- point, as the host's had ended. In place: the game's walk holds
--- `dest = r.pos` (all/script_utils.lua:514) and walks to motion.dest, a
--- clone (all/utils.lua:517), so its next U.walk arrives at once and the walk
--- returns; an unread `new` walks 0 px. A move given during the lunge put a
--- new r.pos table (hero_path): that move wins, nothing is written.
+-- Client: a lunge that began mid-walk ends that walk at the lunge point, as
+-- the host's had ended. Written in place so the game's held walk dest
+-- arrives at once. A move given during the lunge (new r.pos table) wins.
 function M.lunge_walk_end(e, d)
   local r, m = e.nav_rally, e.motion
   if type(r) ~= "table" or r.pos ~= d.walk then return end
@@ -498,9 +462,9 @@ end
 
 local function dash_end(e, d, why, store)
   e._mp_dash = nil
-  if why == "arrived" and not d.steps then   -- a lunge keeps its rally (TASK-533)
-    -- His rally, as the game's :2992-2993 (and the host's, TASK-073); not
-    -- over a player move still waiting for his script.
+  if why == "arrived" and not d.steps then   -- a lunge keeps its rally
+    -- His rally, as the game's; not over a player move still waiting for
+    -- his script.
     local r = e.nav_rally
     if type(r) == "table" and not r.new then
       r.pos = { x = d.x, y = d.y }
@@ -518,8 +482,8 @@ end
 function M.dash_tick(e, store, held)
   local d = e._mp_dash
   if type(d) ~= "table" then e._mp_dash = nil return end
-  if d.rush then   -- TASK-578
-    -- TASK-601 (N578-2): a step that throws ends the rush with no boost left.
+  if d.rush then
+    -- A step that throws ends the rush with no boost left.
     local ok, err = pcall(M.rush_tick, e, d, store)
     if not ok then
       if e._mp_dash == d then e._mp_dash = nil end
@@ -536,13 +500,13 @@ function M.dash_tick(e, store, held)
   end
   if why then return dash_end(e, d, why, store) end
   if not d.moving then
-    -- The pose first, as the game (U.y_animation_play, all/utils.lua:366-374)
+    -- The pose first, as the game (U.y_animation_play)
     local s = type(e.render) == "table" and type(e.render.sprites) == "table"
       and e.render.sprites[1]
     if type(s) == "table" and s.name == d.name and not ((s.runs or 0) > 0) then return end
     d.moving = true
   end
-  if d.steps then   -- TASK-533: the game's lunge step, the last one exact
+  if d.steps then   -- the game's lunge step, the last one exact
     d.ticks = d.ticks + 1
     if d.ticks >= d.steps then
       e.pos.x, e.pos.y = d.x, d.y
@@ -564,21 +528,11 @@ function M.dash_tick(e, store, held)
 end
 
 --------------------------------------------------------------------------------
--- TASK-578 (KRF): the minotaur's bullrush, kr2 game_scripts.lua
--- scripts.hero_minotaur.update, timed_attacks.list[3] (kr2 GT:8949-8968).
--- The host's hero multiplies max_speed by speed_factor (4: 90 -> 360 px/s,
--- :17596), plays rush_start, then U.walk to the target's melee slot, re-aimed
--- every tick; where that walk stops becomes his rally (:17643-17644) and the
--- speed is divided back (:17669). The end exists only when the walk stops, so
--- the anim event can't carry it: the copy learns it from the host's rally
--- (command_exec follow_host_rally, TASK-073), 37-74 ticks (60 fps) after its
--- rush_start replay in TASK-570/20261220-015748, and walked it at 90 px/s.
--- Here, after a rush_start the copy waits up to RUSH_WAIT_S for that rally
--- (a new nav_rally.pos table, no `new`, no hero_path since), then its own
--- script's walk back (SU.soldier_go_back_step, all/script_utils.lua:2154)
--- runs at the game's dash speed, the same multiply and divide as the host's,
--- with the factor from the copy's own template, until it stands on the rally.
--- No position write and no packet field: max_speed only.
+-- The KRF minotaur's bullrush: the host multiplies max_speed by speed_factor,
+-- walks to the target and that end becomes his rally. The end exists only
+-- when the walk stops, so the copy waits up to RUSH_WAIT_S for the host's
+-- rally (follow_host_rally), then walks back to it at the same boosted
+-- speed. No position write and no packet field: max_speed only.
 --------------------------------------------------------------------------------
 M.RUSH_ANIMS = { hero_minotaur = { rush_start = true } }   -- kr2 GT:8951
 M.RUSH_WAIT_S = 3.0     -- client clock: the rally wait, then the walk cap
@@ -589,7 +543,7 @@ function M.rush_anim(entity, name)
   return type(names) == "table" and names[name] == true
 end
 
--- The copy's speed back as the game's :17669, a divide, so a slow mod
+-- The copy's speed back as the game does it, a divide, so a slow mod
 -- applied meanwhile stays right.
 function M.rush_unboost(e)
   local f, m = e._mp_rush_f, e.motion
@@ -629,13 +583,10 @@ function M.rush_start(e, store)
 end
 
 -- Client, from dash_tick before the copy's script runs, held or not.
--- TASK-583: a player move ends the record only once it has armed (`to`).
--- Before that the host is still dashing, and a move it ran there is
--- swallowed by the dash (kr2 GS:17643-17648: the rush end becomes its
--- rally). The copy walks the move; the host's rally (follow_host_rally, only
--- stamps no older than the move) then turns that walk and arms the boost. A
--- move's own rally table never arms it: with no host rally the record times
--- out (RUSH_WAIT_S from rush_start) and the move is walked at its own speed.
+-- A player move ends the record only once it has armed (`to`): before that
+-- the host is still dashing and swallows the move (the rush end becomes its
+-- rally). A move's own rally table never arms it; with no host rally the
+-- record times out and the move is walked at its own speed.
 function M.rush_tick(e, d, store)
   local r, m, why = e.nav_rally, e.motion, nil
   if type(e.health) == "table" and e.health.dead then why = "dead"
@@ -659,11 +610,9 @@ function M.rush_tick(e, d, store)
     if not (dx * dx + dy * dy <= M.RUSH_MAX_PX * M.RUSH_MAX_PX) then   -- NaN too
       return M.rush_end(e, d, "too far", store)
     end
-    -- r2 (review r1 item 1): a move's walk the host's rally didn't turn
-    -- (TASK-581 needs motion.arrived == false; the tick a waypoint is reached
-    -- yields with arrived, all/script_utils.lua:517-541) is turned here, as
-    -- follow_host_rally does: its held dest (w.pos) and motion.dest to the
-    -- rally, the points left dropped. Else the boost runs the move's points.
+    -- A move's walk the host's rally didn't turn (it needs motion.arrived ==
+    -- false) is turned here, as follow_host_rally does: held dest and
+    -- motion.dest to the rally, points dropped. Else the boost runs the move.
     local md = m.dest
     if type(w) == "table" and type(w.pos) == "table" and type(w.pts) == "table"
         and type(md) == "table" then
@@ -680,21 +629,17 @@ function M.rush_tick(e, d, store)
     end
     d.x, d.y, d.to, d.pt = q.x, q.y, q, e._mp_path_tick   -- a later move wins
     d.ends = (store.tick_ts or 0) + M.RUSH_WAIT_S
-    -- r3 (TASK-578/20261220-033025): a standing 1 s freeze from the host's
-    -- rush_loop/rush_end, replayed while this copy still stood on its old
-    -- rally, outlived this rally by 20+ ticks (copy unmoved 16404-16426).
-    -- The host's dash is over by now: walk at once.
+    -- A standing freeze from the host's rush_loop/rush_end replayed on the
+    -- old rally would outlive this rally; the host's dash is over: walk now.
     e._mp_anim_freeze_until = nil
-    -- r5 (TASK-578/20261220-044629, rally 7174): the host's hero let its
-    -- melee target go at the rush start (kr2 GS:17588 U.unblock_target,
-    -- before the :17596 multiply). A copy still blocking one stood in its
-    -- slot, so its script never walked back to the rally. Let go here too.
+    -- The host's hero let its melee target go at the rush start; a copy still
+    -- blocking one would never walk back to the rally. Let go here too.
     local U = package.loaded["utils"] or package.loaded["all.utils"]
     if type(e.soldier) == "table" and e.soldier.target_id ~= nil
         and type(U) == "table" and type(U.unblock_target) == "function" then
       U.unblock_target(store, e)
     end
-    -- TASK-601 (S578r5-1): the boost after the unblock, as the game's order.
+    -- The boost after the unblock, as the game's order.
     e._mp_rush_f = d.f
     m.max_speed = m.max_speed * d.f
   end
@@ -709,86 +654,18 @@ function M.rush_walking(e)
 end
 
 --------------------------------------------------------------------------------
--- Enemy cast animations (TASK-093)
+-- Enemy cast animations
 --
--- The shaman's heal cast (kr1/game_scripts.lua:4095, scripts.enemy_shaman
--- .update) plays only on the host: the client's copy finds no targets
--- (target_sync's nil finders) and walks on. The host sends the cast as an
--- `ecast` event {eid = enemy host id, n = animation, k = host tick}; the
--- client plays it on its copy before the main_script pass of tick k (held
--- like the hp events, or on arrival when late) and holds the copy's script
--- for the animation's length, as the host's stands for it (cast_time, then
--- y_animation_wait, :4098-4125).
--- Only these templates and names, each checked in the game:
---   enemy_shaman: update = enemy_shaman.update (GT:5392), heal (GT:5402),
---     frames 88-111 (kr1/data/game_animations.lua:634) = 24 / 30 s
---   eb_gulthak:  update = enemy_shaman.update (GT:7748), heal (GT:7782),
---     frames 55-86 (game_animations.lua:3147) = 32 / 30 s. Its modifier is
---     mod_gulthak_heal (GT:7787), but the cast goes through the same script.
--- Animations run at FPS = 30 (all/animation_db.lua:17, all/constants.lua:4).
--- Both cast at most every 8 s (cooldown, GT:5404 and GT:7784).
---   eb_juggernaut (TASK-118): update = eb_juggernaut.update (GT:7295), both
---     timed attacks play `shoot` (GT:7329, the bomb's a deep clone :7338),
---     frames 78-125 (game_animations.lua:3012-3016) = 48 / 30 s. The host's
---     boss stands from the tick it starts (GS:4880) until y_animation_wait
---     ends (GS:4906): the render pass after main_script sets runs = 1 at
---     95 ticks (all/systems.lua:2005-2007, all/animation_db.lua:134-138), so it
---     walks again 96 ticks (1.6 s) on. Its hold is half a tick shorter, so
---     the float sum ts + hold can never keep the copy one tick longer. The
---     missile needs U.find_soldiers_in_range (GS:4869), nil on the client;
---     the copy's own timed attacks are switched off (mute_copy_timed_attacks
---     below) and it stands only for the host's shots.
---   enemy_troll_chieftain (TASK-122): update = enemy_troll_chieftain.update
---     (GT:6116). A rage cast is 3 loops (GT:6126), each `special` (GT:6122),
---     frames 107-121 (game_animations.lua:1539-1543) = 15 / 30 s: start, wait
---     cast_time, queue the rage and heal, y_animation_wait (GS:4271-4281), so
---     the chieftain stands 30 ticks per loop, 90 in all, and each loop is its
---     own cast. Its targets come from U.find_enemies_in_range (GS:4221),
---     nil on the client, so the copy never casts by itself: it takes
---     delay_attack 0.5 and walks on (GS:4266-4267), losing no walk tick (the
---     walk's break returns before its step, all/script_utils.lua:2749-2750).
---     Its timed attack is left on: nothing to switch off. The rage and heal
---     reach the client as the host's enemy buffs (host_authority
---     ENEMY_MODIFIERS, command_exec on the client).
---   eb_veznan (TASK-129): update = eb_veznan.update (GT:7443). His tower trap
---     and his portals (timed attacks 1 and 2, GT:7528-7571) play `spellDown`
---     in his tower and `spell` once he walks (battle.ba/pa_animation,
---     GT:7665-7666, set at GS:5424-5425). Each is a stand of attack_duration
---     fts(44) = 88 ticks (GS:5264-5288, :5296-5315): start, hit_time, the
---     28-frame anim (game_animations.lua:3459-3468), then the rest of the 44
---     frames. Trap and portal can run back to back in one pass (GS:5407-5413,
---     :5447-5453), 88 ticks apart. His copy's own casts are switched off
---     (mute_copy_timed_attacks), and its phases follow the host's signals
---     ("Boss phase signals" below).
---   eb_jt (TASK-120): update = eb_jt.update (GT:7363). His freeze needs
---     U.find_towers_in_range (GS:5025), nil on the client, so his copy never
---     stood for it. The host's stands for the `freeze` anim, frames 108-136
---     (game_animations.lua:3062-3066) = 29 frames: started at GS:5033,
---     y_wait hit_time, the ices, y_animation_wait (:5062), so 58 ticks (2N);
---     then `breath`, looped (:5066), for y_enemy_wait exhausted_duration 4 s
---     (:5068, GT:7405). Each is its own cast; breath loops on the copy as on
---     the host (ENEMY_CAST_LOOPED). His copy's own freeze timer is switched
---     off (HOST_ONLY_TIMED). A copy that is dying takes no cast: the host's
---     breath can start in the same resume as its death (GS:5066-5070, the
---     stun from on_damage ends the wait at once).
---   eb_moloch (TASK-272): update = eb_moloch.update (GT:8000). His horn
---     (timed attack 1, GT:8039-8048) stands for `horn_attack`, frames 110-152
---     (game_animations.lua:3299-3303) = 43 frames: started at GS:6099, then
---     y_enemy_wait hit_time, the kill, fx, y_wait fts(12), y_animation_wait
---     (GS:6101-6132), so 86 ticks (2N), and he walks in the pass it ends. Its
---     targets come from U.find_soldiers_in_range (GS:6092), nil on the
---     client, and his copy's own horn timer is switched off (HOST_ONLY_TIMED).
---   eb_kingpin (TASK-316): update = eb_kingpin.update (GT:7871). He stops
---     when stop_cooldown 5 s of walking have passed (ready_to_stop,
---     GS:5872-5876), picks one of his two timed attacks with table.random
---     (GS:5896), plays its animation twice (GS:5898, :5931), `eat` frames
---     43-84 and 5 post (game_animations.lua:3228-3239) or `heal` 88-113 and
---     2 post (:3240-3248), then stands until stop_time 5 s from the stop's
---     start (GS:5937, GT:7877) and walks in the pass that wait ends. The
---     stand is the hold (both plays are shorter). His copy's own stops are
---     switched off (HOST_ONLY_TIMED "stop"), so it never rolls or times
---     one; the host's second play comes inside the stand and only replays
---     the animation (CAST_STAND_REPLAY).
+-- Casts whose targets come from finders (nil on the client) play only on the
+-- host, so the copy would walk on. The host sends an `ecast` event
+-- {eid = enemy host id, n = animation, k = host tick}; the client plays it on
+-- its copy before the main_script pass of tick k (or on arrival when late)
+-- and holds the copy's script for the animation's length (seconds below,
+-- frames / 30). Hold lengths are half a tick (1/120 s) short so the float sum
+-- ts + hold never keeps the copy one tick longer than the host's stand.
+-- Copies whose own casts would fire are muted (mute_copy_timed_attacks /
+-- HOST_ONLY_TIMED); looped casts are ENEMY_CAST_LOOPED; casts replayed inside
+-- one stand are CAST_STAND_REPLAY. A dying copy takes no cast.
 --------------------------------------------------------------------------------
 
 M.JUGGERNAUT_SHOOT_S = 48 / 30 - 1 / 120
@@ -799,17 +676,15 @@ M.JT_BREATH_S = 4 - 1 / 120
 M.MOLOCH_HORN_S = 43 / 30 - 1 / 120
 M.KINGPIN_STAND_S = 5 - 1 / 120
 M.DEMON_MAGE_SPECIAL_S = 28 / 30 - 1 / 120
-M.HERETIC_LOOP_S = 1.75   -- TASK-465: a 147 px flight at 90 px/s is 1.63 s
--- TASK-558: the KRF saurian king's hammer, in animation frames (below).
+M.HERETIC_LOOP_S = 1.75   -- a 147 px flight at 90 px/s is 1.63 s
+-- The KRF saurian king's hammer, in animation frames (below).
 M.SAURIAN_START_F, M.SAURIAN_LOOP_F, M.SAURIAN_LOOPS = 5, 38, 4
 M.SAURIAN_HIT_F = { 11, 18 }
--- TASK-558 r3: his tongue swing, eb_saurian_king_attack 93-130 (KRF exe kr2
--- data/game_animations.lua).
+-- His tongue swing, eb_saurian_king_attack frames.
 M.SAURIAN_ATTACK_F = 38
--- TASK-558 r2: his hammer's cues, which his copy's script no longer makes
--- (kr2 game_scripts :10457-10466, :10529-10541): ha.sound fts(3) after each
--- loop's start and fts(10) after its first hit; each hit queues the quake
--- fts(4) on and an aura_screen_shake of amplitude idx / #max_damages (8).
+-- His hammer's cues, which his muted copy's script no longer makes: sound
+-- fts(3) after each loop start and fts(10) after its first hit; each hit
+-- queues the quake fts(4) on and a screen shake of amplitude idx / 8.
 M.SAURIAN_QUAKE = "SaurianKingBossQuake"
 M.SAURIAN_SHAKE = "aura_screen_shake"
 M.SAURIAN_SOUND_F, M.SAURIAN_HIT_SOUND_F, M.SAURIAN_QUAKE_F = 3, 10, 4
@@ -822,101 +697,44 @@ M.ENEMY_CAST_ANIMS = {
   eb_jt = { freeze = M.JT_FREEZE_S, breath = M.JT_BREATH_S },
   eb_moloch = { horn_attack = M.MOLOCH_HORN_S },
   eb_kingpin = { eat = M.KINGPIN_STAND_S, heal = M.KINGPIN_STAND_S },
-  -- KRO (TASK-280): the plant block, attackPlants 23 frames (2026 kr3
-  -- game_animations.lua gnoll_blighter_attackPlants 184-206), less half a
-  -- tick as the horn: the host's script walks again in the pass its
-  -- y_animation_wait ends.
+  -- KRO gnoll blighter's plant block.
   enemy_gnoll_blighter = { attackPlants = 23 / 30 - 1 / 120 },
-  -- KRF Bluegale's storm (TASK-293): castStorm, frames 178-217 (2026 kr2
-  -- data/game_animations.lua enemy_bluegale_castStorm) = 40 frames: start,
-  -- wait shoot_time fts(14), queue the storm, y_animation_wait (kr2
-  -- game_scripts enemy_bluegale.update), less half a tick as the horn.
+  -- KRF Bluegale's storm.
   enemy_bluegale = { castStorm = 40 / 30 - 1 / 120 },
-  -- TASK-330: the demon mage's shield. Its targets come from
-  -- U.find_enemies_in_range (kr1/game_scripts.lua:4306), nil on the client,
-  -- so its copy never cast and walked on. The host's starts `special`
-  -- (:4331), waits cast_time fts(15), shields, then y_enemy_animation_wait
-  -- (:4359): frames 87-114 (data/game_animations.lua:1704-1708) = 28 frames,
-  -- less half a tick as the horn. Cooldown 6 s (game_templates.lua:6283), so
-  -- the default CAST_MIN_GAP_S 4 drops only repeats.
+  -- KR1 demon mage's shield. Cooldown 6 s, so CAST_MIN_GAP_S 4 drops only repeats.
   enemy_demon_mage = { special = M.DEMON_MAGE_SPECIAL_S },
-  -- TASK-465: KRO twilight casters whose targets come from finders that are
-  -- nil on the client (kr3 game_scripts), so their copies walked on while the
-  -- host's stood. Frames from the 2026 kr3 data/game_animations.lua, less
-  -- half a tick as the horn. Their mods come as vmr mods (visual_mirror).
-  --   evoker heal (:10863-10898): `heal` 116-144 = 29 frames, cast_time
-  --     fts(16), mods, y_animation_wait. Cooldown 4-7 s.
+  -- KRO twilight casters; their mods come as vmr mods (visual_mirror).
   enemy_twilight_evoker = { heal = 29 / 30 - 1 / 120 },
-  --   scourger lash (:10518-10585): a.loops 3 plays of `special` (scourger_
-  --     special 75-103 = 29 frames) back to back, each to its
-  --     y_enemy_animation_wait, as the chieftain's 3 loops. Cooldown 5-7 s.
+  -- Scourger lash: 3 back-to-back plays, each its own cast.
   enemy_twilight_scourger = { special = 29 / 30 - 1 / 120 },
-  --   avenger last service (:10427-10453): `cast` 93-125 = 33 frames,
-  --     cast_time fts(16), the mod, y_animation_wait. Cooldown 7 s.
   enemy_twilight_avenger = { cast = 33 / 30 - 1 / 120 },
-  --   heretic consume (:10990-11085): consumeStart 149-168 = 20 frames (the
-  --     kill, fx and balls inside it), consumeLoop (looped, 169-178) until
-  --     its 3 balls arrive (decal_twilight_heretic_consume_ball, slowest
-  --     max_v 90 px/s from a target at most range 125 away: about 1.6 s),
-  --     then consumeEnd 179-197 = 19 frames and the mod on itself; a target
-  --     that lived goes straight to consumeEnd. Servant (:11093-11135):
-  --     shadowCast 198-224 = 27 frames (cast_time fts(15), 2 mods 0.1 s
-  --     apart inside it).
+  -- Heretic consume: start, a loop until its balls arrive (~1.6 s at most),
+  -- then end; a target that lived goes straight to consumeEnd.
   enemy_twilight_heretic = { consumeStart = 20 / 30 - 1 / 120,
     consumeLoop = M.HERETIC_LOOP_S, consumeEnd = 19 / 30 - 1 / 120,
     shadowCast = 27 / 30 - 1 / 120 },
-  -- TASK-532: the KRO spider boss (eb_spider.update, kr3 GSC:13296-13379).
-  -- Its long-range shot (timed list[1], :13300-13314) and its shot at a
-  -- blocker (y_enemy_range_attacks, :13369) both play `attack` through
-  -- y_enemy_do_ranged_attack (all/script_utils.lua:2827-2878): eb_spider_
-  -- layerX_attack 42-70 = 29 frames (2026 kr3 game_animations), and it
-  -- stands until the anim ends. The long-range finder is nil on the client,
-  -- so the copy walked on while the host's stood; its blocker shots were its
-  -- own (one at 43480, TASK-499/20261219-105955, read its jump 30 ticks late).
-  -- Its copy's own shots are off (HOST_ONLY_TIMED below); it stands for the
-  -- host's. Facing stays the copy's (visual only).
+  -- KRO spider boss: long-range and blocker shots both play `attack` and it
+  -- stands until the anim ends. Copy shots off (HOST_ONLY_TIMED); facing
+  -- stays the copy's (visual only).
   eb_spider = { attack = 29 / 30 - 1 / 120 },
-  -- TASK-533: KR1 Ulgukhai (eb_ulgukhai.update, kr1 game_scripts.lua:5967-
-  -- 6007) walks on only after his swing's anim ends (y_enemy_melee_attacks,
-  -- all/script_utils.lua:3165): eb_ulgukhai_attack 66-98 = 33 frames
-  -- (data/game_animations.lua:3259-3263). His copy swings only at the
-  -- host's (HOST_SWING below), so both walk on at the same tick.
+  -- KR1 Ulgukhai walks on only after his swing ends; his copy swings only at
+  -- the host's (HOST_SWING), so both walk on at the same tick.
   eb_ulgukhai = { attack = 33 / 30 - 1 / 120 },
-  -- TASK-545: KR1 swamp thing (scripts.enemy_mixed.update, all/scripts.lua:
-  -- 684-743) swings an area attack (kr1 game_templates.lua:6494-6505) and
-  -- stands until the anim ends, its blocker dead or not (all/script_utils.lua:
-  -- 3165-3171): enemy_swamp_thing_attack 72-102 = 31 frames (data/
-  -- game_animations.lua:1929-1933). Its copy swings at the host's (HOST_SWING).
+  -- KR1 swamp thing stands until its area swing ends; copy swings at the
+  -- host's (HOST_SWING).
   enemy_swamp_thing = { attack = 31 / 30 - 1 / 120 },
-  -- TASK-558: KRF's saurian king (eb_saurian_king.update, kr2 game_scripts
-  -- :10450-10582) stops for his hammer (timed_attacks.list[1], cooldown 5 s
-  -- from the hammer's end): y_animation_play `hammer_start`, then
-  -- #max_damages / 2 = 4 loops of `hammer_loop` (start, y_wait hit_times
-  -- fts(11) and fts(18), two hits, y_animation_wait), and walks in the pass
-  -- the last loop ends. Frames (2026 kr2 data/game_animations.lua):
-  -- hammer_start 50-54 = 5, hammer_loop 55-92 = 38, so 5 + 4 x 38 = 157
-  -- frames, 314 ticks at 60 a second (TASK-558/20261219-222240 host audit:
-  -- stops at ~32595, walks at ~32909). When it starts hangs on his melee
-  -- loop, which the copy can't match (LINK-225), so the copy's own hammer is
-  -- off (HOST_ONLY_TIMED) and it stands the whole stop from the host's
-  -- start; the loops replay inside it (CAST_STAND_REPLAY). A loop that comes
-  -- with no hold standing (its start lost) holds one loop, inside its stop's
-  -- window (CAST_STOP_WINDOW). Stuns: CAST_STUN_CHECKS below.
-  -- r3 (LINK-234): his melee swing (y_enemy_melee_attacks, kr2 :10566) eats
-  -- his blocker at fts(6) and he stands out the anim, his copy walked at the
-  -- death (TASK-558/20261219-234730 at 33800). His copy swings at the
-  -- host's (HOST_SWING below), as TASK-545.
+  -- KRF saurian king: hammer_start (5 frames) then 4 hammer_loop plays (38
+  -- each). The copy's own hammer is off (HOST_ONLY_TIMED) and it stands the
+  -- whole stop from the host's start; loops replay inside it
+  -- (CAST_STAND_REPLAY). A loop with no hold standing holds one loop, inside
+  -- CAST_STOP_WINDOW. His melee swing stands out its anim (HOST_SWING).
+  -- Stuns: CAST_STUN_CHECKS below.
   eb_saurian_king = {
     hammer_start = (M.SAURIAN_START_F + M.SAURIAN_LOOPS * M.SAURIAN_LOOP_F) / 30 - 1 / 120,
     hammer_loop = M.SAURIAN_LOOP_F / 30 - 1 / 120,
     attack = M.SAURIAN_ATTACK_F / 30 - 1 / 120 },
-  -- W15D: KRO convert casters (kr3 game_scripts enemy_bloodsydian_warlock.update
-  -- :11888-11963 and eb_bram's timed list). Their gnoll finder is nil on the
-  -- client, so the copy never cast and walked on while the host's stood. Each
-  -- starts its anim, waits cast_time (fts(20) / fts(18)), queues the convert
-  -- mods and y_enemy_animation_wait's. Frames (2026 kr3 game_animations):
-  -- bloodsydianWarlock_convert 102-138 = 37, eb_bram_special 79-122 = 44,
-  -- less half a tick as the horn. The mods come as vmr mods (visual_mirror).
+  -- KRO convert casters (gnoll finder nil on the client). The convert mods
+  -- come as vmr mods (visual_mirror).
   enemy_bloodsydian_warlock = { convert = 37 / 30 - 1 / 120 },
   eb_bram = { special = 44 / 30 - 1 / 120 },
 }
@@ -925,17 +743,15 @@ M.ENEMY_CAST_ANIMS = {
 -- the hold's end when it comes sooner (play_cast).
 M.ENEMY_CAST_LOOPED = { eb_jt = { breath = true },
   enemy_twilight_heretic = { consumeLoop = true } }
--- Casts whose script plays the animation again inside its stand (TASK-316):
+-- Casts whose script plays the animation again inside its stand:
 -- a cast on a copy still in its hold replays the animation, and the hold's
 -- end stays.
 M.CAST_STAND_REPLAY = { eb_kingpin = true, eb_saurian_king = true }
--- TASK-558: seconds after a cast's start at which the host's script reads
--- unit.is_stunned and, when it is set, ends its stand there. The saurian
--- king checks at each loop's top and after each of its two hit waits (kr2
--- :10524, :10534, :10544, goto label_257_1); a stun between two checks leaves his
--- hammer going (stunned, he stands anyway). A copy stunned at one of these
--- points stands no longer for that cast (M.stun_cut_tick). hammer_start's
--- are all 4 loops'; a hammer_loop with its own hold has its 2 hit checks.
+-- Seconds after a cast's start at which the host's script reads is_stunned
+-- and ends its stand. The saurian king checks at each loop top and after
+-- each hit wait; a copy stunned at one of these points stands no longer
+-- (M.stun_cut_tick). hammer_start has all 4 loops' checks, a lone
+-- hammer_loop its 2 hit checks.
 function M.saurian_checks(first)
   local h1 = M.SAURIAN_HIT_F[1] / 30
   local h2 = (M.SAURIAN_HIT_F[1] + M.SAURIAN_HIT_F[2]) / 30
@@ -964,21 +780,14 @@ M.CAST_DEATH_CHECKS = { eb_saurian_king = { hammer_start = M.saurian_tops() } }
 M.MAX_STUN_WATCH = 8   -- copies watched at once; past it a hold runs whole
 M._stun_watch = {}     -- client: [copy] = {e, ts, checks, i, untl, deaths}
 M._stun_watch_n = 0
--- S558-2 (TASK-558 r2): a copy's stop window. A cast that takes a new hold
--- with no window open opens one of `s` (hammer_start's whole hold) from its
--- start, and every hold in it ends by the window's end; a stun cut ends the
--- window there. A new window opens only `walk` s after the last one ended:
--- the host's next stop starts 5 s after his hammer or stun ends, so 2 s
--- leaves 3 s of arrival jitter, and a forged stream stands at most one
--- window (5.23 s) in one go, then walks 2 s.
--- TASK-574: `next`, the soonest an honest next stop is counted on after a
--- window's end (logged stops start 601+ ticks apart: 4.79 s after it, so
--- 0.29 s of arrival jitter), for swing_after's keep.
--- TASK-574 r3: `swing_walk`, the walk after a swing stand that a swing's keep
--- needs (TASK-574/20261220-024257: two honest swings 1.27 s of walk apart).
--- A forged swing stream then stands at most 1.26 / (1.26 + 0.85) = 0.597.
--- r4: 0.5, and it is also the walk after a window's end (was `walk`):
--- TASK-574/20261220-044459 swung 0.86 s after one. Swing streams: the rate, 0.75.
+-- A copy's stop window. A cast taking a new hold with no window open opens
+-- one of `s` (hammer_start's whole hold); every hold in it ends by the
+-- window's end, and a stun cut ends the window. A new window opens only
+-- `walk` s after the last ended (the host's next stop is 5 s on, so 3 s of
+-- jitter), so a forged stream stands one window, then walks 2 s.
+-- `next`: the soonest an honest next stop counts after a window's end, for
+-- swing_after's keep. `swing_walk`: the walk a swing's keep needs after a
+-- swing stand or a window's end; forged swing streams are bounded by the rate.
 M.CAST_STOP_WINDOW = {
   eb_saurian_king = { s = M.ENEMY_CAST_ANIMS.eb_saurian_king.hammer_start, walk = 2,
     next = 4.5, swing_walk = 0.5 } }
@@ -988,94 +797,35 @@ M.CAST_HIT_FX = { eb_saurian_king = "hammer_loop" }
 M.MAX_HAMMER_FX = 8    -- copies with cues due at once; past it a loop makes none
 M._hammer_fx = {}      -- client: [copy] = {e, j, hits = {{at, idx, snd}, ...}}
 M._hammer_fx_n = 0
--- S558-3 (TASK-569): one king's shake time across all copies. The game
--- overwrites store.world_offset each tick (all/scripts.lua:4384-4403), so
--- shakes never stack but can chain. The times of the last 8 shakes made
--- (one stop's) are kept; a shake comes only when the 8th-last is at least
--- a window and its walk old (7.225 s), else its sounds play and it counts.
--- An honest king's stops start 10 s apart (TASK-558/20261219-234730: 601
--- ticks and more), so each shake is 10 s after the one 8 before it.
+-- One king's shake time across all copies. The game overwrites
+-- store.world_offset each tick, so shakes never stack but can chain. The
+-- last 8 shake times (one stop's) are kept; a shake comes only when the
+-- 8th-last is at least a window plus its walk old, else only its sounds play.
+-- An honest king's stops start 10 s apart.
 M.HAMMER_SHAKE_N = 2 * M.SAURIAN_LOOPS
 M.HAMMER_SHAKE_SPAN = M.CAST_STOP_WINDOW.eb_saurian_king.s
   + M.CAST_STOP_WINDOW.eb_saurian_king.walk
 M._hammer_shakes, M._hammer_shake_i = {}, 0   -- client: ring of shake times, last slot
 M.CAST_MIN_GAP_S = 4        -- per enemy, client clock: half the game's 8 s cooldown
--- Per template, where the game casts again sooner (TASK-118): the boss fires
--- a missile and a bomb back to back (GS:4862-4909), the second starting on
--- the tick the first ends, 96 host ticks on; no two of its shots start closer
--- (cooldowns 11 s and 4 s, GT:7328-7340). A late cast plays on arrival, and
--- batches leave every 2nd or 3rd frame, so an honest pair can play 1-2 ticks
--- (or more with network jitter) under 96 apart. 1 s (60 ticks) leaves 36
--- ticks for that and still drops a repeat of the same shot. A second shot
--- played inside the first's hold just moves the hold's end.
--- The chieftain's 3 loops start 30 ticks apart (TASK-122): 0.25 s (15 ticks)
--- keeps a loop that plays 1-2 ticks early and drops a repeat of the same one.
--- Vez'nan's trap and portal back to back start 88 ticks apart (TASK-129);
--- otherwise his casts are at least 10 s apart (cooldowns 13-18 s and 10-20 s
--- by wave, 10 s in battle: GT:7535-7663, :7667). 1 s leaves 28 ticks for
--- arrival jitter and still drops a repeat of the same cast.
--- J.T.'s freeze and breath start 58 ticks apart (TASK-120) and his freezes at
--- least 10 s + 29 frames apart (GT:7403): 0.5 s leaves 28 ticks of jitter.
--- The Kingpin's second play starts 56 (`heal`) or 94 (`eat`) ticks after
--- his first (TASK-316), his stops at least 10 s apart: 0.5 s leaves 26 ticks.
--- TASK-465: the scourger's 3 loops start 58 ticks apart, so 0.25 s as the
--- chieftain's. The heretic's consumeEnd can start 1-2 ticks after its loop
--- (a target next to it) and a late batch plays all three in one tick, the
--- last one's hold standing; 0 keeps each, and its budget bounds the hold.
--- TASK-532: the spider boss's shots start 58 ticks apart at the closest (a
--- blocker shot on the tick a long-range one ends, :13317-13369): 0.5 s as
--- J.T.'s leaves 28 ticks of jitter.
--- TASK-558: the saurian king's first loop starts 10 ticks after his
--- hammer_start, the next ones 76 apart: 0.1 s (6 ticks) leaves 4 ticks of
--- jitter and drops a same-tick repeat. A replay adds no hold. r3: his swings
--- (cooldown 2 s) and a hammer after a swing's end start 76+ ticks apart.
+-- Per template, where the game casts again sooner than CAST_MIN_GAP_S. Each
+-- gap sits under the honest back-to-back start spacing (juggernaut 96 ticks,
+-- chieftain/scourger loops 30-58, Vez'nan 88, J.T. 58, Kingpin 56, spider 58,
+-- saurian loops 76) with room for arrival jitter, and still drops a repeat
+-- of the same cast. The heretic's 0 keeps a late batch's three casts; its
+-- budget bounds the hold. A second cast inside a hold only moves its end.
 M.CAST_MIN_GAP_BY = { eb_juggernaut = 1.0, enemy_troll_chieftain = 0.25, eb_veznan = 1.0,
   eb_jt = 0.5, eb_kingpin = 0.5, enemy_twilight_scourger = 0.25, enemy_twilight_heretic = 0,
-  eb_spider = 0.5, eb_ulgukhai = 2.5,   -- TASK-533: swings 3 s apart (GT:7967)
+  eb_spider = 0.5, eb_ulgukhai = 2.5,   -- swings 3 s apart
   eb_saurian_king = 0.1,
-  enemy_swamp_thing = 2.0 }   -- TASK-545: swings 2.5 s apart (GT:6495)
--- TASK-332 r2: where the gap is shorter than the hold, a forged ecast stream
--- could hold the copy for good. Each such copy gets a budget of hold time:
--- `rate` seconds of hold per second of the client's clock, at most `burst`
--- banked (full at first). A cast whose hold doesn't fit is dropped (`share`).
--- A forged stream then holds the copy at most `rate` of the time, which is
--- about what the real boss stands. 75% walking is not possible here without
--- dropping honest casts: the honest share is already above 25% for most of
--- them. Honest timings (kr1/game_templates.lua, the TASK notes above), each
--- with a margin for arrival jitter:
---   chieftain: 3 loops x 0.49 s = 1.48 s per 6 s cooldown (:6123-6126), 25%
---   juggernaut: shot 1.59 s, bomb every 4 s + missile every 11 s
---     (:7332, :7340), at most 54%; a back-to-back pair 3.18 s
---   J.T.: freeze 0.96 s + breath 3.99 s per 10 s + 29 frames (:7403), 45%
---   Vez'nan: a pair 2 x 1.46 s, casts at least 10 s apart, 29%
---   Kingpin: a 5 s stop every 5 + 5 s (:7886-7887), 50%; a replay inside the
---     stand doesn't add hold, so it costs nothing
--- TASK-465 (kr3 game_templates cooldowns, impossible difficulty the shortest):
---   scourger: 3 loops x 0.958 s = 2.88 s, then a cooldown of 5 s at least
---     (:11990-11995), 37%
---   heretic: a consume takes 0.658 + 1.75 + 0.625 = 3.03 s of hold for a
---     stand of 1.3 s or more and a cooldown of 4 s at least (:12404-12409),
---     57%; a servant 0.89 s per 13 s or more (:12423-12428), 7%; one of each
---     can come back to back (3.92 s)
--- TASK-532 (kr3 GT:14123-14140): spider boss blocker shots 0.958 s every
---   0.5 s + 29 frames = 1.467 s (65%), a long-range shot every 6-7 s in
---   between; back to back about 81% for a few seconds
--- S532-1 (TASK-541): eb_spider's burst 2 (was 3): two back-to-back shots
---   (1.92 s) still fit, a forged stream stands at most ~7.7 s in one go
---   (14.5 s before); KRO L15 TASK-532/20261219-121901: share=0 of 80 played
--- TASK-558 (kr2 GT eb_saurian_king): a 5.23 s hammer stop, the next one at
---   least 5 s + 1 tick after it ends (10.25 s apart), 51%; burst 6 holds one
---   stop and leaves 0.78 s, and 0.6 a second makes the next stop's 5.23 s in
---   7.4 s, so a next start up to 2.8 s early (arrival jitter) still fits
---   r3: his swings (1.26 s, 2 s apart) take hold only when the copy stands
---   for one outside its melee loop (swing_after); in it, its own swing
---   stands (blocked here anyway). A swing stand keeps a stop's 5.23 s
---   banked, so burst 6.6 (was 6) fits one swing + one stop; honest swings 2 s
---   apart then refill 1.2 s per 1.26 s stood. Rate unchanged: a forged swing
---   and hammer stream together stands at most 0.6 of the time after the burst.
---   TASK-574 r4 (owner's option 1): rate 0.75 for him only. With blockers
---   dying on him he stands 0.70 of 22 s (TASK-574/20261220-044351: two stops
---   and four swings from 33801 to 35129), over 0.6 once a stop is kept.
+  enemy_swamp_thing = 2.0 }   -- swings 2.5 s apart
+-- Where the gap is shorter than the hold, a forged ecast stream could hold
+-- the copy for good. Each such copy gets a hold-time budget: `rate` s of hold
+-- per client second, at most `burst` banked (full at first). A cast whose
+-- hold doesn't fit is dropped (`share`). Rates sit just above each boss's
+-- honest standing share (chieftain 25%, juggernaut 54%, J.T. 45%, Vez'nan
+-- 29%, Kingpin 50%, scourger 37%, heretic 57%, spider 65-81%, saurian king
+-- 0.70 with blockers dying on him); bursts fit one honest back-to-back
+-- sequence (saurian: one swing plus one 5.23 s stop).
 M.CAST_HOLD_BUDGET = {
   eb_saurian_king = { rate = 0.75, burst = 6.6 },
   eb_spider = { rate = 0.85, burst = 2.0 },
@@ -1087,7 +837,7 @@ M.CAST_HOLD_BUDGET = {
   enemy_twilight_scourger = { rate = 0.45, burst = 3.0 },
   enemy_twilight_heretic = { rate = 0.7, burst = 4.0 },
 }
--- `keep` (TASK-558 r3, a swing stand): hold that must stay banked after it.
+-- `keep` (a swing stand): hold that must stay banked after it.
 function M.cast_hold_take(e, hold, ts, keep)
   local b = M.CAST_HOLD_BUDGET[e.template_name]
   if not b then return true end
@@ -1107,15 +857,15 @@ function M.cast_hold_take(e, hold, ts, keep)
 end
 M.MAX_CASTS_PER_TICK = 16   -- casts played in one client tick
 M.MAX_HELD_CASTS = 64       -- held for a later tick; when full, played on arrival
--- Ids up to here are host ids on the client: its own start at CLIENT_ID_OFFSET
--- (host_authority.lua:104). Past it, only a host copy (M.host_copy_at, TASK-490).
+-- Ids up to here are host ids on the client: its own start at
+-- CLIENT_ID_OFFSET. Past it, only a host copy (M.host_copy_at).
 M.CAST_MAX_HOST_ID = 99999
 
 local function new_cast_stats()
   return {sent = 0, by = {}, played = 0, on_time = 0, late = 0, early = 0, held_max = 0,
     overflow = 0, gone = 0, rate = 0, tick_cap = 0, unknown = 0, muted = 0, logged = false,
-    share = 0, anim_played = 0, anim_gap = 0, anim_dead = 0, anim_logged = false,   -- TASK-332
-    stun_cut = 0, stop = 0, shakes = 0}   -- TASK-558
+    share = 0, anim_played = 0, anim_gap = 0, anim_dead = 0, anim_logged = false,
+    stun_cut = 0, stop = 0, shakes = 0}
 end
 M._cast_stats = new_cast_stats()
 M._cast_held = {}            -- client: held ecast events, at most MAX_HELD_CASTS
@@ -1145,62 +895,28 @@ local function capture_enemy_cast(entity, name)
     tostring(entity.template_name), k)
 end
 
--- Enemies whose timed attacks run on the host only (TASK-118). Their client
--- copy would stand for its own shots on its own timer, on top of the host's
--- (the boss's bomb needs no finder, GS:4895), so its cooldowns are set out
--- of reach: ready_to_shoot (GS:4833-4841) is then never true, the attack
--- loop skips (GS:4863) and the copy only walks and fights blockers. Not
--- math.huge: the game also computes ts - cooldown (SU delay_attack,
--- all/script_utils.lua:301-303).
--- Vez'nan (TASK-129) sets his cooldowns and `disabled` again from his
--- `data` at each wave and at battle (GS:5377-5394, :5422), so his copy's
--- `data` is emptied instead: data[wave] is then nil, `disabled` is true from
--- his first pass in the tower (GS:5380, :5389) and stays true through battle,
--- which never sets it (GS:5418-5440), so ready_to_block and ready_to_portal
--- (GS:5330-5336) are never true. Without it the copy traps random towers of
--- this side (table.filter, GS:5254-5283) and signals its portals.
--- J.T. (TASK-120): his copy's freeze would find no tower here and retry every
--- 0.5 s; switched off, it stands only for the host's freeze.
--- Moloch (TASK-272): his horn, as J.T.'s freeze.
--- KRO's gnoll blighter (TASK-280): its plant block (Plant blocks, below).
--- KRF's Bluegale (TASK-293): its storm needs no finder, so its copy cast
--- its own, on its own timer at its own math.random node; the host's storm
--- comes as a vmr roll (net/visual_mirror.lua).
--- The Kingpin (TASK-316): his stops (and the heal on himself, which needs no
--- finder) come from his stop_cooldown, not a timed attack's; "stop" sets it
--- out of reach, so his copy only walks and stands for the host's stops.
--- The KRO spider boss (TASK-532): a table names the timed entries switched
--- off, here only its long-range shot (list[1]; its tower block, list[2],
--- takes the host's towers, and list[3] goes with the host's jump, TASK-499).
--- `ranged` sets its ranged attacks' chance to 0: its shot at a blocker
--- (y_enemy_range_attacks, all/script_utils.lua:2977-2980) then never plays
--- (ts still set), while the walk's finder (:2772-2781, no chance test)
--- still stands it for the host's rng hold.
--- KRF's saurian king (TASK-558): his hammer (his one timed attack) needs no
--- finder, so his copy hammered on its own clock; "cooldown" mutes it, and
--- ready_to_hammer (kr2 :10453-10455) is never true on the copy, so its walk
--- and melee loop never break for one.
+-- Enemies whose timed attacks run on the host only. Their copy would stand
+-- for its own shots on its own timer on top of the host's, so its cooldowns
+-- are set out of reach (not math.huge: the game computes ts - cooldown).
+-- Modes: "cooldown" (timed_attacks cooldowns), "data" (Vez'nan resets his
+-- cooldowns from `data` each wave, so it is emptied instead), "stop" (the
+-- Kingpin's stop_cooldown), or a table naming timed list entries switched
+-- off plus `ranged` (chance 0 on ranged attacks, so the spider's blocker shot
+-- never plays while its walk's finder still stands it for the host's hold).
 M.HOST_ONLY_TIMED = { eb_juggernaut = "cooldown", eb_veznan = "data", eb_jt = "cooldown",
   eb_moloch = "cooldown", enemy_gnoll_blighter = "cooldown", enemy_bluegale = "cooldown",
   eb_kingpin = "stop", eb_spider = { list = { 1 }, ranged = true },
   eb_saurian_king = "cooldown" }
--- Frontiers bosses whose attacks are in attacks.list (TASK-272): the listed
--- entries' cooldowns, and the per-state tables a script copies into them,
--- are set out of reach on the copy, and with taunt = true its own taunts.
---   eb_leviathan: its tentacles (list[1], GSC:10101-10129) need the fields
---     its level set after create (kr2 level18.lua:765-767); the copy has none,
---     and its script stopped on a nil tentacle_seq at its first attack. Its
---     copy walks, and stands while the host's waits for its tentacles
---     (HOLD_ATTACKS, the `est` hold below).
---   eb_umbra: portals, teleports, its two rays and its taunts (list[1-4],
---     update_cooldowns GSC:8950-8962, taunt :9428-9436) all pick with the
---     copy's own math.random; its copy stays at home in idle instead. The
---     host's teleports start the copy's own (net/boss_mirror.lua, TASK-275).
+-- Frontiers bosses whose attacks are in attacks.list: the listed entries'
+-- cooldowns (and per-state cooldown tables) are set out of reach on the copy,
+-- and with taunt = true its own taunts. Leviathan's tentacles need level
+-- fields the copy lacks; it stands for the host's (the `est` hold). Umbra's
+-- picks use the copy's own math.random; boss_mirror starts its teleports.
 M.HOST_ONLY_ATTACKS = { eb_leviathan = { list = { 1 } },
   eb_umbra = { list = { 1, 2, 3, 4 }, taunt = true } }
 M.MUTED_COOLDOWN = 1e9
 M.MUTE_LOG_MAX = 3            -- info lines per level entry, then debug
-M._mute_log_n = 0             -- mute lines; M.init and a restart clear it, M.reset not (S118-1)
+M._mute_log_n = 0             -- mute lines; M.init and a restart clear it, M.reset not
 
 --- Client, from host_authority as it inserts a host-spawned copy: switch off
 --- the copy's own timed attacks if its template is listed. Each entity owns
@@ -1212,7 +928,7 @@ function M.mute_copy_timed_attacks(entity)
   local ta
   if M.HOST_ONLY_TIMED[entity.template_name] == "stop" then
     if type(entity.stop_cooldown) ~= "number" then return false end
-    entity.stop_cooldown = M.MUTED_COOLDOWN   -- ready_to_stop, GS:5872-5874
+    entity.stop_cooldown = M.MUTED_COOLDOWN   -- ready_to_stop
     ta = {}
   elseif own then
     local list = type(entity.attacks) == "table" and entity.attacks.list or nil
@@ -1222,7 +938,7 @@ function M.mute_copy_timed_attacks(entity)
     if own.taunt and type(entity.taunt) == "table" then
       entity.taunt.cooldown = M.MUTED_COOLDOWN
     end
-  elseif type(M.HOST_ONLY_TIMED[entity.template_name]) == "table" then   -- TASK-532
+  elseif type(M.HOST_ONLY_TIMED[entity.template_name]) == "table" then
     local mode = M.HOST_ONLY_TIMED[entity.template_name]
     local list = type(entity.timed_attacks) == "table" and entity.timed_attacks.list or nil
     if type(list) ~= "table" then return false end
@@ -1262,36 +978,29 @@ function M.mute_copy_timed_attacks(entity)
   return true
 end
 
--- Boss phase signals (TASK-129, "Boss phase signals" below): the bosses
--- whose phases follow the host's, and what each signal waits for.
+-- Boss phase signals: the bosses whose phases follow the host's, and what
+-- each signal waits for.
 --   on_phase: host, the phase entered just after the script reads a string
---     signal (GS:5349 welcome, :5418 pre_battle), and that signal.
---   damage: host and client, the phases whose on_damage sets true
---     (GS:5217-5236).
+--     signal, and that signal.
+--   damage: host and client, the phases whose on_damage sets true.
 --   waits: client, the phase the copy's script waits in for each string
---     signal ("" = none yet, GS:5342-5347; castle, GS:5376).
---   after_cast: client, the pose the host's script loops once a castle
---     cast ends (GS:5290-5292, :5317-5319), set on the copy when the cast's
---     hold ends (boss_pose_after_cast). Only in phases with the base sprite
---     prefix: eb_veznan_demon has no idleDown (game_animations.lua:3449),
---     and asking for a missing name stops the copy's script.
+--     signal ("" = none yet).
+--   after_cast: client, the pose the host's script loops once a castle cast
+--     ends, set when the cast's hold ends. Only in phases with the base
+--     sprite prefix: asking for a missing anim name stops the copy's script.
 --   game: the KR_GAME the entry is for (none: KR1's, always on).
---   read: host, each string signal the level writes is sent at the tick
---     the boss's script reads it (TASK-174, boss_read_start): it clears it
---     or changes phase in that main_script pass. For bosses that read some
---     signals with no phase change (eb_drow_queen's summoner and taunt).
---   now: with read, the script polls the signal in every pass and neither
---     clears it nor changes phase when it reads it, so it is sent at the
---     tick the level writes it (TASK-272).
---   on_death: client, a host death that reaches the copy while it still
---     waits for this signal sets it first (TASK-272), so it can die.
---   params: host, the signals whose read also sends the level's
---     phase_params (`p`); the copy's script unpacks them (TASK-275). The
---     client takes these signals only with `p`, and no other with one.
---   shield: host, in this phase the boss's shield hp is sent as signal
---     "shield" with `hp` when damage moved it off its own drain, and when it
---     breaks, tagged `r`, the count of the boss's stints in this phase;
---     client, set on the copy's shield in its own stint r (TASK-275).
+--   read: host, each string signal the level writes is sent at the tick the
+--     boss's script reads it (boss_read_start), for bosses that read some
+--     signals with no phase change.
+--   now: with read, the script polls the signal every pass without clearing
+--     it, so it is sent at the tick the level writes it.
+--   on_death: client, a host death reaching a copy still waiting for this
+--     signal sets it first, so it can die.
+--   params: host, signals whose read also sends phase_params (`p`). The
+--     client takes these only with `p`, and no other with one.
+--   shield: host, in this phase the shield hp is sent as signal "shield"
+--     with `hp` when damage moved it off its own drain, and on break, tagged
+--     `r` (the boss's stint count in this phase); client sets it in stint r.
 --   picks_off: client, the copy's own random tower and power picks are off
 --     (M.MUTED_CHANCES, and host_authority drops the modifiers it makes);
 --     the host's tower blocks come as host_buff.
@@ -1303,47 +1012,38 @@ M.BOSS_SIGNALS = {
     after_cast = { from = "spellDown", to = "idleDown",
       phases = { castle = true, pre_battle = true } },
   },
-  -- Origins (2026 kr3/game_scripts.lua): level11.lua:704 welcome, :723
-  -- sitting, y_boss_wave summoner, taunt, powers and fight (GSC:12868-
-  -- 12904). powers unpacks phase_params (GSC:12890), fight the level's
-  -- fight_rounds (a copied field). Each y_power loops until the shield's hp
-  -- is gone (GSC:12667, :12699); the client's shield only drains
-  -- (GSC:13002-13005), the host's also takes the hits (on_damage,
-  -- GSC:12530), so the host sends it (TASK-275). The flights (y_fly
-  -- GSC:12602-12647), fights and death scene then run on the copy.
+  -- Origins L11. powers unpacks phase_params; each power loops until the
+  -- shield is gone. The client's shield only drains while the host's also
+  -- takes hits, so the host sends it. Flights, fights and death run on the copy.
   eb_drow_queen = {
     game = "kr3", read = true, damage = {},
     waits = { welcome = "", sitting = "prebattle", summoner = "sitting", taunt = "sitting",
       powers = "sitting", fight = "sitting" },
     params = { powers = true }, shield = "casting", picks_off = true,
   },
-  -- level18.lua:36 welcome, :48 prebattle (GSC:13405-13429).
+  -- Origins L18 welcome and prebattle.
   eb_bram = {
     game = "kr3", read = true, damage = {},
     waits = { welcome = "", prebattle = "sitting" },
   },
-  -- KR1 level 21 (TASK-272): level21.lua:34-38 writes battle once the last
-  -- group starts, and the copy's script polls it (GS:6048), so it is sent
-  -- at that tick. The copy then stands, clears ignore_damage (GS:6057), and
-  -- its own death sets dead and death-complete (GS:6062-6074), which the
-  -- level's blocked boss takes (level21.lua:40). A sitting copy ignores
-  -- damage, so a host death that comes first would never kill it: it gets
-  -- battle then (on_death) and dies once it stands.
+  -- KR1 level 21: the level writes battle once the last group starts and
+  -- the copy polls it. A sitting copy ignores damage, so a host death that
+  -- comes first sets battle (on_death) and it dies once it stands.
   eb_moloch = {
     game = "kr1", read = true, now = true, damage = {}, on_death = "battle",
     waits = { battle = "sitting" },
   },
 }
 M.MAX_HELD_BOSS_SIGNALS = 16  -- held on the client; 4 a level (welcome, descend, 2 x true)
--- A copy's pow_chances (TASK-275): U.random_table_idx (all/utils.lua:31-44)
--- never takes 1 (rn <= -1), so the copy blocks a random tower, whose
--- modifier host_authority drops, and never emits block-random-power.
+-- A copy's pow_chances: U.random_table_idx never takes 1 (rn <= -1), so the
+-- copy blocks a random tower, whose modifier host_authority drops, and never
+-- emits block-random-power.
 M.MUTED_CHANCES = { -1, 2 }
 M.SHIELD_SEND_TICKS = 6       -- host: a damaged shield's hp at most once a net tick ...
 M.SHIELD_EPS = 0.5            -- ... when it is this far under its own drain; a break at once
 M.SHIELD_HP_LIMIT = 1000000   -- client: |hp| and shield_hp above this are bad
 M.PARAM_LIMIT = 3600          -- client: cooldowns and durations (s) above this are bad
-M.PARAM_MIN = 1               -- client: a shield hp or duration (s) under this is bad (S275-2)
+M.PARAM_MIN = 1               -- client: a shield hp or duration (s) under this is bad
 M.MAX_SHIELD_ROUNDS = 1000    -- client: a shield's round tag `r` above this is bad
 M.BOSS_WAIT_MAX_TICKS = 1800  -- a due signal no copy waits for is dropped after 60 s
 M.BOSS_LOG_MAX = 24           -- [BOSS_SIGNAL] info lines per level entry, then debug
@@ -1367,9 +1067,9 @@ M._boss_stats = new_boss_stats()
 M._boss_held = {}             -- client: bsig events in host order, at most MAX_HELD_BOSS_SIGNALS
 M._boss_last_tick = nil       -- client tick at the last release (restart check)
 M._boss_copy = nil            -- client: the host's copy of the level's boss
-M._boss_log_n = 0             -- info lines; M.init and a restart clear it, M.reset not (S118-1)
+M._boss_log_n = 0             -- info lines; M.init and a restart clear it, M.reset not
 
--- J.T.'s dying (TASK-120, "J.T.'s dying" below): level 9 campaign only.
+-- J.T.'s dying ("J.T.'s dying" below): level 9 campaign only.
 M.JT_TEMPLATE = "eb_jt"
 M.JT_LEVEL_IDX = 9
 M.JT_LEVEL_MODE = 1           -- GAME_MODE_CAMPAIGN (all/constants.lua:344)
@@ -1385,9 +1085,8 @@ M._jt_store = nil             -- client: the store the held events belong to
 M._jt_last_tick = nil         -- client tick at the last release (restart check)
 M._jt_copy = nil              -- client: the host's J.T. copy (note_boss_copy)
 
--- Level phase waits (TASK-172 Frontiers, TASK-174 Origins; "Level phase
--- waits" below), per KR_GAME: the enemies a level script waits on, each with
--- every phase its own script sets (2026 kr2/kr3 game_scripts.lua, "GSC").
+-- Level phase waits ("Level phase waits" below), per KR_GAME: the enemies a
+-- level script waits on, each with every phase its own script sets.
 M.LEVEL_PHASE_WAITS = {
   kr2 = {
     eb_efreeti = {spawn = true, loop = true, dead = true},               -- GSC:8470-8495
@@ -1409,21 +1108,15 @@ M.LEVEL_PHASE_WAITS = {
     eb_balrog = {dead = true, ["death-complete"] = true},                -- GSC:13833-13842
   },
 }
--- The listed enemies whose health.dead a level script also waits on
--- (level20.lua:47, level22.lua:51; L11's y_boss_wave, level11.lua:768,
--- :816, :821, TASK-273); lph carries it as hd.
+-- The listed enemies whose health.dead a level script also waits on; lph
+-- carries it as hd.
 M.LEVEL_DEAD_WAITS = {kr3 = {eb_bajnimen = true, eb_balrog = true, eb_drow_queen = true}}
--- Fields a level script sets after create that the boss's own script
--- reads (level06.lua:149, level11.lua:680-687). The client's copy takes
--- them from this side's own blocked boss at insert (note_phase_copy): the
--- client's own spawner and portals. eb_spider's megaspawner (level15.lua:311)
--- too (TASK-347): without it the copy's script threw at its first jump in
--- (GSC:13083, this.megaspawner.manual_wave) and its boss stayed off screen
--- for the whole fight. Its tower picks after that are the host's (tpk,
--- TOWER_PICKERS, TASK-251), as the queen's are.
+-- Fields a level script sets after create that the boss's own script reads.
+-- The client's copy takes them from this side's own blocked boss at insert
+-- (note_phase_copy). Without them the copy's script throws (e.g. eb_spider's
+-- megaspawner at its first jump). Tower picks after that are the host's (tpk).
 M.LEVEL_COPY_FIELDS = {kr2 = {
-  -- kr2 level15.lua:364; its script sets nav_path and pos from it in its
-  -- first pass (GSC:9036-9037) and stopped there without it (TASK-272).
+  -- Its script sets nav_path and pos from it in its first pass.
   eb_umbra = {"home_node"},
 }, kr3 = {
   eb_gnoll = {"mega_spawner"},
@@ -1432,18 +1125,10 @@ M.LEVEL_COPY_FIELDS = {kr2 = {
   eb_spider = {"megaspawner"},
 }}
 -- Level enemies, not bosses, whose script reads fields their level set after
--- create (TASK-219): L11's zealot gets its portal, pack and rune
--- (level11.lua:798-810) and reads this.rune.pos in its first tick
--- (kr3 enemy_zealot.update). Its copy takes them from this side's own
--- blocked one with the same nav_path.pi (the level's summoner_pi), which
--- the client's level script queues in the same tick, before the copy's
--- release. Each source is used once and never re-id'd.
--- KRO L05's catapult gets stop_ni and duration (level05.lua:149-156); its
--- copy threw at the phase 2 compare (kr3 game_scripts.lua:9043) and stood
--- at its path end to level end (TASK-447). KRF L16's gunboat gets its
--- wave's stops and shots in attacks.list[1] (level16.lua:435-446), so its
--- copy takes the whole attacks table, which the level makes right then
--- from the template and nothing else writes before the queue.
+-- create. The copy takes them from this side's own blocked one with the
+-- same nav_path.pi, queued by the client's level script in the same tick;
+-- each source is used once and never re-id'd. The KRF gunboat copy takes
+-- its whole attacks table (the level builds it fresh from the template).
 M.LEVEL_COPY_ENEMIES = {
   kr2 = {enemy_gunboat = {"attacks"}},
   kr3 = {enemy_zealot = {"rune", "portal", "portal_pack"},
@@ -1471,13 +1156,9 @@ M.MAX_PHASE_TRACKED = 8        -- host: listed enemies followed at once; the old
 M.MAX_PHASE_WAITERS = 8        -- client: its own blocked listed enemies; the oldest goes
 M.MAX_HELD_PHASES = 16         -- client: held lph events; when full, applied now
 -- A due phase with no waiter is dropped after this many ticks (10 min at 60
--- ticks/s). W20-03 (TASK-720 SHOP-3, KRF L06): the client's level script
--- made its own blocked eb_efreeti 2777 ticks after the host's, since the
--- host's copy, alive in its store, held its has_alive_enemies wait until
--- the copy died. At 1800 the held spawn and loop were gone by then, the
--- script waited on "loop" for good and the client never won. A waiter can
--- come a whole boss fight late, so the bound is the level, not the fight;
--- the hold stays capped at MAX_HELD_PHASES and is cleared per level.
+-- ticks/s). A waiter can come a whole boss fight late (the host's living
+-- copy holds the client level's has_alive_enemies wait), so the bound is the
+-- level; the hold stays capped at MAX_HELD_PHASES and is cleared per level.
 M.PHASE_WAIT_MAX_TICKS = 36000
 
 local function new_phase_stats()
@@ -1536,13 +1217,13 @@ end
 
 local function log_boss_total(reason)
   pcall(log_jt_total, reason)
-  pcall(log_phase_total, reason)   -- Frontiers level phases (TASK-172)
-  pcall(M.plant_block_total, reason)   -- KRO plant blocks (TASK-280)
-  pcall(function()   -- Frontiers bosses (TASK-275); HR comes later in the file
+  pcall(log_phase_total, reason)   -- Frontiers level phases
+  pcall(M.plant_block_total, reason)   -- KRO plant blocks
+  pcall(function()   -- Frontiers bosses; HR comes later in the file
     local bm = package.loaded["mod.net.boss_mirror"]
     if bm then bm.log_total(M, reason) end
   end)
-  pcall(function()   -- host modifiers and hero visuals (TASK-275)
+  pcall(function()   -- host modifiers and hero visuals
     local vm = package.loaded["mod.net.visual_mirror"]
     if vm then vm.log_total(M, reason) end
   end)
@@ -1553,7 +1234,7 @@ local function log_boss_total(reason)
     st.logged = true
     log.info("[BOSS_SIGNAL] host level end (%s): sent=%d%s", tostring(reason), st.sent,
       st.sh_sent > 0 and string.format(" (shield hp %d)", st.sh_sent) or "")
-    if st.est_sent > 0 then   -- sleeps and holds (TASK-272)
+    if st.est_sent > 0 then   -- sleeps and holds
       log.info("[LEVEL_SLEEP] host level end (%s): sent=%d", tostring(reason), st.est_sent)
     end
   else
@@ -1568,7 +1249,7 @@ local function log_boss_total(reason)
       st.poses, st.death_set, st.sh_set + st.sh_replaced + st.sh_late > 0
         and string.format(" (shield hp %d, %d replaced, %d late)", st.sh_set, st.sh_replaced,
           st.sh_late) or "")
-    if est > 0 then   -- sleeps and holds (TASK-272)
+    if est > 0 then   -- sleeps and holds
       log.info("[LEVEL_SLEEP] client level end (%s): set=%d on_time=%d late=%d untimed=%d "
         .. "dropped=%d expired=%d", tostring(reason), st.est_set, st.est_on_time, st.est_late,
         st.est_untimed, st.est_dropped, st.est_expired)
@@ -1577,7 +1258,7 @@ local function log_boss_total(reason)
 end
 
 -- The level's one count line per side, at its own victory or defeat (each
--- side's game emits them, all/systems.lua:202 and :240), or at reset when
+-- side's game emits them), or at reset when
 -- neither came. Host: sent; client: played and what was not.
 local function log_cast_total(reason)
   local st = M._cast_stats
@@ -1604,14 +1285,14 @@ local function log_cast_total(reason)
         st.held_max, st.overflow, dropped, st.gone, st.rate, st.tick_cap, st.unknown,
         st.share, st.muted)
     end
-    if st.stun_cut > 0 then   -- TASK-558
+    if st.stun_cut > 0 then
       log.info("[ENEMY_CAST] client stun cuts (%s): %d", tostring(reason), st.stun_cut)
     end
-    if st.shakes + st.stop > 0 then   -- TASK-558 r2: 8 shakes an honest stop, 0 drops
+    if st.shakes + st.stop > 0 then   -- 8 shakes an honest stop, 0 drops
       log.info("[ENEMY_CAST] client hammer (%s): shakes=%d stop_drops=%d", tostring(reason),
         st.shakes, st.stop)
     end
-    if an > 0 then   -- TASK-332: an honest host sends no anim at an enemy
+    if an > 0 then   -- an honest host sends no anim at an enemy
       log.info("[ENEMY_ANIM] client level end (%s): played=%d dropped=%d (gap=%d dead=%d)",
         tostring(reason), st.anim_played, st.anim_gap + st.anim_dead, st.anim_gap,
         st.anim_dead)
@@ -1619,22 +1300,11 @@ local function log_cast_total(reason)
   end
 end
 
--- Level-end counts (TASK-114): spider eggs mirrored from the host, and
--- barrack soldier deaths by template (the per-death lines stop at
--- SOLDIER_LOG_MAX). Cleared at level entry only (M.init), not in reset(),
--- which a host start_battle triggers mid-level (security S64-2).
--- Host: eggs sent, slot-keyed soldier deaths sent. Client: eggs shown, not
--- placed by reason (fx_drop's why, or "error"), soldier deaths applied. A
--- death the client could not apply shows as sent minus applied.
--- Lives (TASK-115). Host: lives changes sent as stamped corrections. Client:
--- lives its own goal_line took and were put back, in how many leaks, and host
--- lives corrections applied. lives_last: the newest lives value seen.
--- Ranged holds and bullets at barrack soldiers (TASK-116 step 2), see
--- "Ranged holds" below. Host: holds and clears sent, holds whose target
--- had no cross-machine name (sent as a clear), by template. Client: what
--- was applied, how it was timed, and holds whose target was not found here.
--- proj_*: bullets aimed at a barrack soldier, host sent, client placed or
--- dropped (no live soldier in that slot here).
+-- Level-end counts: spider eggs, barrack soldier deaths by template, lives,
+-- ranged holds (see "Ranged holds" below) and bullets at barrack soldiers.
+-- Cleared at level entry only (M.init), not in reset(), which a host
+-- start_battle triggers mid-level. A death the client could not apply shows
+-- as sent minus applied. lives_last: the newest lives value seen.
 local function new_level_tally()
   return {eggs_sent = 0, eggs_shown = 0, eggs_not_placed = 0, egg_why = {},
     deaths = 0, death_by = {}, lives_sent = 0, lives_put_back = 0, lives_leaks = 0,
@@ -1643,7 +1313,7 @@ local function new_level_tally()
     rng_applied = 0, rng_cleared = 0, rng_unresolved = 0, rng_found_later = 0,
     rng_out_of_range = 0, rng_stands = 0, rng_stand_timeouts = 0, rng_shots = 0,
     rng_unseen_cd = 0, rng_se_sent = 0, rng_spot_stands = 0, rng_ahead_stands = 0,
-    rng_loop_ends = 0, rng_walk_miss = 0, rng_walk_other = 0,   -- TASK-655
+    rng_loop_ends = 0, rng_walk_miss = 0, rng_walk_other = 0,
     rng_on_time = 0, rng_late = 0, rng_early = 0, rng_gone = 0, rng_held_max = 0,
     rng_overflow = 0, proj_slot_sent = 0, proj_slot_placed = 0, proj_slot_missing = 0,
     hold_sorcerer = 0, hold_ranger = 0, hold_resumes = 0,
@@ -1654,7 +1324,7 @@ local function new_level_tally()
 end
 M._tally = new_level_tally()
 
--- Client (TASK-541): a host event past a limit the honest game never
+-- Client: a host event past a limit the honest game never
 -- reaches, counted for the [HOST_LIMIT] level-end line; debug only.
 M.LIMIT_KEYS = {"lim_rng_renew", "lim_fx_floor", "lim_lunge_tick", "lim_jump_rounds",
   "lim_spot_far", "lim_hammer_shake"}
@@ -1673,7 +1343,7 @@ local function count_parts(by)
   return #parts > 0 and table.concat(parts, " ") or "none"
 end
 
--- The lives line (TASK-115): written whenever lives were seen this level.
+-- The lives line: written whenever lives were seen this level.
 -- `lives` is the store's at victory or defeat (the signal's store), else the
 -- newest value seen (a restart has already reset the store's).
 local function log_lives_tally(t, reason, lives)
@@ -1696,7 +1366,7 @@ local function log_level_tally(reason, store)
   local t = M._tally
   if t.logged then return end
   t.logged = true
-  pcall(M.swing_lag_log, t, reason)   -- TASK-656
+  pcall(M.swing_lag_log, t, reason)
   log_lives_tally(t, reason, type(store) == "table" and store.lives or nil)
   local role = M._is_host and "host" or "client"
   if M._is_host and t.eggs_sent > 0 then
@@ -1744,7 +1414,7 @@ local function log_level_tally(reason, store)
       t.rev_verdicts, t.rev_rejected, t.rev_overflow)
   end
   local function n(f) return t[f] or 0 end
-  if M._is_host and n("proj_src_sent") > 0 then   -- TASK-494
+  if M._is_host and n("proj_src_sent") > 0 then
     log.info("[PROJ_SRC] host level end (%s): bullets from barrack soldiers sent=%d",
       tostring(reason), n("proj_src_sent"))
   elseif not M._is_host and n("proj_src_placed") + n("proj_src_missing") > 0 then
@@ -1769,13 +1439,10 @@ local function log_level_tally(reason, store)
       tostring(reason), n("tpk_sent"), n("tpk_sent_towers"))
   elseif not M._is_host and n("tpk_kept") + n("tpk_own") + n("tpk_none") + n("tpk_rejected")
       + n("tpk_unknown") > 0 then
-    -- W22B-02 (TASK-262 run 20261223-175041: applied=38 fallback=23 of 64):
     -- applied counts every host tower used, fallback (a holder this side's
-    -- filter left out) included; towers = applied + missing + dropped + left
-    -- (dropped: stale, replaced or part-used picks; left: still kept now).
-    -- W25A-04: host_blocked (in applied): picks this side's filter left out
-    -- because the host's block of that pick landed first; left_gone (in
-    -- left): kept towers whose picker is dead or gone here.
+    -- filter left out) included; towers = applied + missing + dropped + left.
+    -- host_blocked (in applied): filtered out because the host's block landed
+    -- first; left_gone (in left): kept towers whose picker is dead or gone.
     local left, gone = M.tpk_count_left(store)
     log.info("[TOWER_PICK] client level end (%s): host picks kept=%d (towers=%d) applied=%d "
       .. "missing=%d stale=%d unused=%d, towers dropped=%d left=%d, own=%d none=%d waited=%d "
@@ -1814,7 +1481,7 @@ local function log_level_tally(reason, store)
       n("blk_rejected"),
       n("blk_unknown"), n("blk_overflow"))
   end
-  if M._is_host and n("chg_sent") > 0 then   -- TASK-549
+  if M._is_host and n("chg_sent") > 0 then
     log.info("[CHARGE] host level end (%s): charge sent=%d", tostring(reason), n("chg_sent"))
   elseif not M._is_host and n("chg_kept") + n("chg_rejected") + n("chg_unknown")
       + n("chg_overflow") > 0 then
@@ -1822,7 +1489,7 @@ local function log_level_tally(reason, store)
       .. "kept=%d rejected=%d unknown=%d overflow=%d rearm refused=%d", tostring(reason),
       n("chg_applied"), n("chg_timed_out"), M._charge_pending_n or 0, n("chg_kept"),
       n("chg_rejected"), n("chg_unknown"), n("chg_overflow"), n("chg_rearm_refused"))
-    if n("chg_brd_kept") > 0 then   -- TASK-559
+    if n("chg_brd_kept") > 0 then
       log.info("[CHARGE] client level end (%s): shroom_breeder stands applied=%d of kept=%d",
         tostring(reason), n("chg_brd_applied"), n("chg_brd_kept"))
     end
@@ -1847,7 +1514,7 @@ local function log_level_tally(reason, store)
     log.info("[SHOCK_AND_AWE] client level end (%s): host stuns applied=%d, own rolls refused=%d",
       tostring(reason), n("tpm_applied:" .. saa), n("tpm_own_refused:" .. saa))
   end
-  -- TASK-483: per template, so each route has its own count (host sent;
+  -- Per template, so each route has its own count (host sent;
   -- client applied/own refused). Only templates seen this level.
   local per = {}
   for name in pairs(M.TPM_TEMPLATES) do
@@ -1861,15 +1528,15 @@ local function log_level_tally(reason, store)
     log.info("[TPM] %s level end (%s): %s %s", role, tostring(reason),
       M._is_host and "sent" or "applied/own_refused", count_parts(per))
   end
-  if M._is_host and n("tpm_renewed") > 0 then   -- TASK-523: of those sent, timer restarts
+  if M._is_host and n("tpm_renewed") > 0 then   -- of those sent, timer restarts
     log.info("[TPM] host level end (%s): renewals sent=%d", tostring(reason), n("tpm_renewed"))
   end
-  if not M._is_host and n("tko_pinned") + n("tko") + n("tko_air") > 0 then   -- TASK-521
+  if not M._is_host and n("tko_pinned") + n("tko") + n("tko_air") > 0 then
     log.info("[TAKEOFF] client level end (%s): copies with own take-off off=%d, host "
       .. "take-offs=%d (refused in the air %d)", tostring(reason), n("tko_pinned"), n("tko"),
       n("tko_air"))
   end
-  if M._is_host and n("jmp_sent") > 0 then   -- TASK-499
+  if M._is_host and n("jmp_sent") > 0 then
     log.info("[JUMP] host level end (%s): boss jumps sent=%d (with tower shot %d)",
       tostring(reason), n("jmp_sent"), n("jmp_sent_ds"))
   elseif not M._is_host and n("jmp_pinned") + n("jmp_kept") > 0 then
@@ -1911,7 +1578,7 @@ local function log_level_tally(reason, store)
     log.info("[PROJ_PAYLOAD] client level end (%s): payload copies host's=%d fallback=%d "
       .. "skipped=%d", tostring(reason), n("pload_set"), n("pload_fallback"), n("pload_skipped"))
   end
-  if not M._is_host and n("pstr_made") + n("pstr_dropped") > 0 then   -- TASK-417
+  if not M._is_host and n("pstr_made") + n("pstr_dropped") > 0 then
     log.info("[PROJ_PAYLOAD] client level end (%s): string payloads made=%d dropped=%d",
       tostring(reason), n("pstr_made"), n("pstr_dropped"))
   end
@@ -1923,13 +1590,13 @@ local function log_level_tally(reason, store)
       .. "mods dropped=%d", tostring(reason), n("rag_applied"), n("rag_failed"),
       n("rag_own_dropped"))
   end
-  if M._is_host and n("tw_sent") > 0 then   -- TASK-489
+  if M._is_host and n("tw_sent") > 0 then
     log.info("[TWISTER] host level end (%s): pick-ups sent=%d", tostring(reason), n("tw_sent"))
   elseif not M._is_host and n("tw_applied") + n("tw_failed") > 0 then
     log.info("[TWISTER] client level end (%s): pick-ups applied=%d failed=%d",
       tostring(reason), n("tw_applied"), n("tw_failed"))
   end
-  if not M._is_host and n("spd_ran") + n("spd_skipped") + n("spd_err") > 0 then   -- TASK-493
+  if not M._is_host and n("spd_ran") + n("spd_skipped") + n("spd_err") > 0 then
     log.info("[SPEED_ON_DAMAGE] client level end (%s): ran=%d skipped=%d err=%d",
       tostring(reason), n("spd_ran"), n("spd_skipped"), n("spd_err"))
   end
@@ -1937,7 +1604,7 @@ local function log_level_tally(reason, store)
       + n("pop_capture_err") > 0 then
     log.info("[DAMAGE_POP] host level end (%s): pops sent=%d unsent=%d unkeyed=%d err=%d, "
       .. "death types sent=%d", tostring(reason), n("pop_sent"), n("pop_unsent"),
-      n("pop_unkeyed"), n("pop_capture_err"), n("dt_sent"))   -- TASK-414
+      n("pop_unkeyed"), n("pop_capture_err"), n("dt_sent"))
   elseif not M._is_host and n("pop_shown") + n("pop_gone") + n("pop_bad") + n("pop_cap")
       + n("pop_apply_err") + n("dt_applied") > 0 then
     log.info("[DAMAGE_POP] client level end (%s): pops shown=%d on_time=%d late=%d early=%d "
@@ -1945,7 +1612,7 @@ local function log_level_tally(reason, store)
       n("pop_shown"), n("pop_on_time"), n("pop_late"), n("pop_early"), n("pop_gone"),
       n("pop_bad"), n("pop_cap"), n("pop_apply_err"), n("dt_applied"))
   end
-  local sp = M._is_host and "sp_sent_" or "sp_shown_"   -- TASK-418
+  local sp = M._is_host and "sp_sent_" or "sp_shown_"
   local sp_total = n(sp .. "attack2") + n(sp .. "holystrike") + n(sp .. "decal")
     + n(sp .. "healing") + n(sp .. "twister") + n(sp .. "axe") + n(sp .. "blood")
   if sp_total + n("special_timed_skipped") + n("special_ranged_skipped") > 0 then
@@ -1959,19 +1626,19 @@ local function log_level_tally(reason, store)
       n("special_ranged_skipped"), n("special_sound"), n("special_signal"),
       n("special_gated"))
   end
-  if not M._is_host and n("copy_swing_held") > 0 then   -- TASK-497
+  if not M._is_host and n("copy_swing_held") > 0 then
     log.info("[COPY_SWING] client level end (%s): own swings held by host anims=%d",
       tostring(reason), n("copy_swing_held"))
   end
-  if M._is_host and n("move_anim_kept") > 0 then   -- TASK-577
+  if M._is_host and n("move_anim_kept") > 0 then
     log.info("[HERO_MOVE] host level end (%s): hero move anims not sent=%d",
       tostring(reason), n("move_anim_kept"))
   end
   if not M._is_host and n("swing_own") + n("swing_stand") + n("swing_share") > 0 then
-    log.info("[HOST_SWING] client level end (%s): host swings taken=%d stood=%d "   -- TASK-533
+    log.info("[HOST_SWING] client level end (%s): host swings taken=%d stood=%d "
       .. "share=%d", tostring(reason), n("swing_own"), n("swing_stand"), n("swing_share"))
   end
-  if M._is_host and n("dance_tid_sent") + n("dance_tid_none") > 0 then   -- TASK-419
+  if M._is_host and n("dance_tid_sent") + n("dance_tid_none") > 0 then
     log.info("[BLADE_DANCE] host level end (%s): hits sent with target=%d without=%d",
       tostring(reason), n("dance_tid_sent"), n("dance_tid_none"))
   elseif not M._is_host and n("dance_hit") + n("dance_end_in") + n("dance_cap") > 0 then
@@ -1986,7 +1653,7 @@ local function log_level_tally(reason, store)
     log.info("[ATTACK_HOLD] client level end (%s): sorcerer=%d ranger=%d resumes_held=%d",
       tostring(reason), t.hold_sorcerer, t.hold_ranger, t.hold_resumes)
   end
-  local lim = {}   -- TASK-541: host events past an honest limit (0 in honest play)
+  local lim = {}   -- host events past an honest limit (0 in honest play)
   for _, k in ipairs(M.LIMIT_KEYS) do
     if n(k) > 0 then lim[k:sub(5)] = n(k) end
   end
@@ -1996,13 +1663,12 @@ local function log_level_tally(reason, store)
 end
 
 -- Client: target_sync's main_script wrapper resumed a script whose attacks
--- are held (TASK-140), for the [ATTACK_HOLD] line.
+-- are held, for the [ATTACK_HOLD] line.
 function M.note_held_resume()
   M._tally.hold_resumes = M._tally.hold_resumes + 1
 end
 
--- Client: the host's barrack revive verdicts (TASK-245, "Barrack soldier
--- revive" below), here so game-start's restart branch can clear them.
+-- Client: the host's barrack revive verdicts ("Barrack soldier revive" below), here so game-start's restart branch can clear them.
 -- Per slot a short list in k order; a death takes the first one after its
 -- host death tick and drops it with every older one. One a slot is enough
 -- unless the host leads by more than the time between two deaths there.
@@ -2037,30 +1703,30 @@ local function register_cast_signals()
     pcall(log_level_tally, "defeat", store)
   end)
   -- game:restart keeps the store and never reaches M.init; it sets
-  -- store.restarted and emits game-start (all/game.lua:185-200; game:init's
-  -- emit at :163 has a new store without the flag). The attempt that ends
-  -- here writes its lines if it has not yet, and the retry counts afresh.
+  -- store.restarted and emits game-start (game:init's emit has a new store
+  -- without the flag). The ending attempt writes its lines; the retry
+  -- counts afresh.
   signal.register("game-start", function(store)
     if type(store) == "table" and store.restarted then
       pcall(log_level_tally, "restart")
       M._tally = new_level_tally()
-      M._hero_hit_seen = {}   -- HERO HIT info lines again (TASK-346)
-      M._hero_hit_cn = 0      -- and the client's budget (TASK-478)
-      -- J.T.'s dying counts too (TASK-120): a defeat's line must not
-      -- swallow the retry's, and fallback/ended must not add up.
+      M._hero_hit_seen = {}   -- HERO HIT info lines again
+      M._hero_hit_cn = 0      -- and the client's budget
+      -- J.T.'s dying counts too: a defeat's line must not swallow the
+      -- retry's, and fallback/ended must not add up.
       pcall(log_jt_total, "restart")
       M._jt_stats = new_jt_stats()
-      -- Enemy-cast and boss-signal counts and their info budgets too
-      -- (TASK-136). Only this side's own game:restart (a menu click) gets
-      -- here, never a peer packet, so the budgets stay bounded (S118-1).
+      -- Enemy-cast and boss-signal counts and their info budgets too. Only
+      -- this side's own game:restart (a menu click) gets here, never a peer
+      -- packet, so the budgets stay bounded.
       pcall(log_cast_total, "restart")
       pcall(log_boss_total, "restart")
-      pcall(function()   -- Frontiers bosses (WARDEN-127); HR comes later in the file
+      pcall(function()   -- Frontiers bosses; HR comes later in the file
         local bm = package.loaded["mod.net.boss_mirror"]
         if bm then bm.reset(M, "restart") end
       end)
-      -- Host mods and hero visuals (WARDEN-134): the restart rebuilds the
-      -- templates, so their wraps go on again, with new counts.
+      -- Host mods and hero visuals: the restart rebuilds the templates, so
+      -- their wraps go on again, with new counts.
       pcall(function()
         local vm = package.loaded["mod.net.visual_mirror"]
         if vm then
@@ -2068,7 +1734,7 @@ local function register_cast_signals()
           vm.install(package.loaded["entity_db"])
         end
       end)
-      -- Power seals (TASK-299, WARDEN-158): the retry's ticks and ts start
+      -- Power seals: the retry's ticks and ts start
       -- at 0 again and its GUI is new, so no seal or held one carries over.
       pcall(function()
         local ps = package.loaded["mod.net.power_seal"]
@@ -2078,31 +1744,31 @@ local function register_cast_signals()
       M._boss_stats = new_boss_stats()
       M._mute_log_n = 0
       M._boss_log_n = 0
-      -- Frontiers level phases (TASK-172): the last attempt's enemies are
-      -- gone; held host phases go when the tick goes back.
+      -- Frontiers level phases: the last attempt's enemies are gone; held
+      -- host phases go when the tick goes back.
       M._phase_stats = new_phase_stats()
       M._phase_tracked = {}
-      M._slot_watch, M._slot_copies, M._slot_copies_n = {}, {}, 0   -- TASK-304
+      M._slot_watch, M._slot_copies, M._slot_copies_n = {}, {}, 0
       M._phase_waiters = {}
       M._copy_sources = {}
-      M._est_tracked = {}   -- sleepers and holds (TASK-272): the last attempt's
-      pcall(M.plant_block_reset)   -- plant blocks (TASK-280)
+      M._est_tracked = {}   -- sleepers and holds: the last attempt's
+      pcall(M.plant_block_reset)   -- plant blocks
       -- The last attempt's revive verdicts and blinks: its ticks are not the retry's.
       clear_revive_verdicts()
       M._blink_pending, M._blink_pending_n = {}, 0
-      M._charge_pending, M._charge_pending_n = {}, 0   -- TASK-549
+      M._charge_pending, M._charge_pending_n = {}, 0
       M._blk_miss_log_n = 0     -- [BLINK] miss and [PIXIE] reject lines too
       M._px_rej_log_n = 0
       M._pixie_picks, M._pixie_pick_n = {}, 0
       M._tower_picks, M._tower_pick_n = {}, 0
       M._late_death_log_n = 0   -- [DEATH_TICK] late death lines: a new attempt's
-      -- The restart's E:load made new script_utils and templates (TASK-292).
+      -- The restart's E:load made new script_utils and templates.
       pcall(M.rewrap_after_restart)
     end
   end)
 end
 
--- Held ranged holds (TASK-116, "Ranged holds" below).
+-- Held ranged holds ("Ranged holds" below).
 M.MAX_HELD_RNG = 1024   -- held for a later tick; when full, applied on arrival
 M._rng_held = {}        -- client: held rng events, in arrival (host tick) order
 M._rng_head = 1
@@ -2110,7 +1776,7 @@ M._rng_tail = 0
 M._rng_last_tick = nil  -- client tick seen at the last release (restart check)
 
 local function reset_rng_hold()
-  M._rng_holders = {}   -- host: [id] = enemy with a hold sent and not cleared (TASK-261)
+  M._rng_holders = {}   -- host: [id] = enemy with a hold sent and not cleared
   M._rng_held = {}
   M._rng_head = 1
   M._rng_tail = 0
@@ -2123,9 +1789,9 @@ local function reset_casts()
   M._cast_tick = nil
   M._cast_tick_n = 0
   M._cast_last_tick = nil
-  M._stun_watch, M._stun_watch_n = {}, 0   -- TASK-558
+  M._stun_watch, M._stun_watch_n = {}, 0
   M._hammer_fx, M._hammer_fx_n = {}, 0
-  M._hammer_shakes, M._hammer_shake_i = {}, 0   -- TASK-569
+  M._hammer_shakes, M._hammer_shake_i = {}, 0
   reset_rng_hold()
   M._boss_stats = new_boss_stats()
   M._boss_held = {}
@@ -2147,20 +1813,17 @@ local function reset_casts()
   M._est_holds = {}
   M._est_hold_n = 0
   M._est_last_tick = nil
-  M.plant_block_reset()   -- plant blocks (TASK-280)
+  M.plant_block_reset()   -- plant blocks
 end
 
 --------------------------------------------------------------------------------
 -- Host: Hook U.animation_start to capture attack animations
 --------------------------------------------------------------------------------
 
--- An aura playing an animation on the tower that owns it (TASK-421): the
--- ranger's thorn aura starts the druid's "shoot" on its owner, sprite 5
--- (aura_ranger_thorn.update, kr1/game_scripts.lua:7243; owner_animation and
--- owner_sid at game_templates.lua:9096-9097). The client's aura never casts
--- (its finder is nil), so the host sends it as the tower's own anim.
--- Listed auras only (WARDEN-295): KRF and KRO auras may play theirs on the
--- client too.
+-- An aura playing an animation on the tower that owns it: the ranger's thorn
+-- aura starts the druid's "shoot" on its owner. The client's aura never casts
+-- (its finder is nil), so the host sends it as the tower's own anim. Listed
+-- auras only: KRF and KRO auras may play theirs on the client too.
 M.OWNER_AURA_ANIMS = {aura_ranger_thorn = true}
 
 function M.owner_aura_anim(caller, entity)
@@ -2170,20 +1833,12 @@ function M.owner_aura_anim(caller, entity)
     and entity.id ~= nil and caller.aura.source_id == entity.id
 end
 
--- A player hero's own rally move is not sent (TASK-577). A hero_path sets
--- nav_rally.new at the same net tick on both sides (command_exec.lua
--- hero_path), and SU.y_hero_new_rally then plays the hero's transfer or
--- teleport animations (all/script_utils.lua:587, :614, :632, :661; the kr2
--- priest's own copy at kr2 game_scripts.lua:13931-13937), on the copy too.
--- Sent as well, one move showed twice: durax's lethalPrismStart as the
--- copy's own start and as a [HERO_ANIM] replay up to 113 ticks apart
--- (TASK-465/20261219-211024: own t34363, replay t34476 after the host's
--- cast ended), plus the replay's 1 s freeze on the moving copy. Durax's cast
--- plays the same names (kr3 GT:8853-8857 and timed_attacks.list[1]), so a
--- name one of the hero's attacks also uses counts as a move only while
--- SU.y_hero_new_rally is on the stack; the cast is sent as before. A hero
--- with no hero_path yet (a durax clone, whose rally the host's script set)
--- still sends its move.
+-- A player hero's own rally move is not sent: hero_path sets nav_rally.new
+-- on both sides at one net tick and SU.y_hero_new_rally plays the transfer
+-- or teleport anims on the copy too; a replay would show the move twice and
+-- freeze the moving copy. A name one of the hero's attacks also uses (durax)
+-- counts as a move only while y_hero_new_rally is on the stack. A hero with
+-- no hero_path yet (a durax clone) still sends its move.
 M.MOVE_STACK_MAX = 8   -- stack levels searched (hook at 3, y_hero_new_rally at 5)
 
 function M.move_listed(e, name)
@@ -2254,17 +1909,15 @@ local function install_animation_hook()
     if not M._is_host or not M._mp_active then return end
 
     -- Only capture from entities running their main_script (combat context),
-    -- or an aura animating its owner tower (TASK-421)
+    -- or an aura animating its owner tower
     local caller = rawget(_G, "_mp_current_script_entity")
     if not caller or (caller.id ~= (entity and entity.id)
         and not M.owner_aura_anim(caller, entity)) then return end
 
     -- Blacklist non-combat animations (more robust than whitelisting combat names)
     if not name then return end
-    -- "death" anywhere, except Oni's skill "deathStrike" (TASK-081): of the
-    -- game's animations whose name holds "death" (death, death_end, deathEnd,
-    -- deathLoop, deathStrike; kr1/data/game_animations.lua) it is the only
-    -- one that is not a death.
+    -- "death" anywhere, except Oni's skill "deathStrike": the only game
+    -- animation holding "death" that is not a death.
     local skip = name:find("idle") or (name:find("death") and name ~= "deathStrike")
         or name:find("dying")
         or name:find("walk") or name:find("running") or name:find("run")
@@ -2272,13 +1925,13 @@ local function install_animation_hook()
         or name:find("spawn") or name:find("build")
     if skip then return end
 
-    -- A player hero's own rally move: the copy plays it itself (TASK-577).
+    -- A player hero's own rally move: the copy plays it itself.
     if entity.hero and M.own_move_anim(entity, name) then
       M._tally.move_anim_kept = (M._tally.move_anim_kept or 0) + 1
       return
     end
 
-    -- An allowlisted enemy cast goes as its own event (TASK-093); any other
+    -- An allowlisted enemy cast goes as its own event; any other
     -- enemy animation is stopped by the filter below, as before.
     if entity.enemy and cast_hold_s(entity.template_name, name) then
       pcall(capture_enemy_cast, entity, name)
@@ -2286,13 +1939,13 @@ local function install_animation_hook()
     end
 
     -- A pixie decal (it has a soldier component) plays the host's pick in
-    -- its own script on the client (TASK-251 gap 5b); a replay froze it 1 s
-    -- an anim, so it fell behind and its next picks timed out (run 2).
+    -- its own script on the client; a replay froze it 1 s an anim, so it
+    -- fell behind and its next picks timed out.
     if M.OWN_PICK_ANIMS[entity.template_name] then return end
 
     -- Only capture from combat entities (towers, heroes, soldiers, reinforcements)
     -- Check _mp_is_reinforcement tag (set at creation time, survives ECS processing)
-    -- and units a tower lists with no soldier component (TASK-413, the mecha).
+    -- and units a tower lists with no soldier component (the mecha).
     if not (entity.tower or entity.hero or entity.soldier
         or entity.reinforcement or entity._mp_is_reinforcement
         or M.listed_unit_slot(entity) ~= nil) then return end
@@ -2308,25 +1961,25 @@ local function install_animation_hook()
       idx = idx,  -- Sprite index (towers use specific sprite for shooter)
     }
     -- The host tick of this main_script pass: the client plays it at its
-    -- own pass of that tick (TASK-235).
+    -- own pass of that tick.
     local st = M._lockstep and M._lockstep.store
     if st and type(st.tick) == "number" then ev.k = st.tick end
-    -- Ignus's surge: where the dash will end (TASK-083, host_dash_end).
+    -- Ignus's surge: where the dash will end (host_dash_end).
     if entity.hero and dash_anim(entity, name) then
       local ok, mx, my = pcall(host_dash_end, entity)
       if ok and mx ~= nil then ev.mx, ev.my = mx, my end
-    elseif M.lunge_frames(entity, name) then   -- TASK-533
+    elseif M.lunge_frames(entity, name) then
       local ok, mx, my = pcall(M.host_lunge_end, entity, st)
       if ok and mx ~= nil then ev.mx, ev.my = mx, my end
     end
-    -- A blade dance hit: the enemy it stunned (TASK-419, M.dance_target).
+    -- A blade dance hit: the enemy it stunned (M.dance_target).
     if M.DANCE_HITS[name] and M.DANCE_TEMPLATES[entity.template_name] then
       ev.tid = M.dance_target(entity)
     end
-    -- A dwaarp stomp with lava (TASK-524, M.stomp_lava).
+    -- A dwaarp stomp with lava (M.stomp_lava).
     if name == "shoot" and M.stomp_lava(entity) then ev.lv = true end
     push_event(ev)
-    local sp = M.special_name(entity, name)   -- TASK-418
+    local sp = M.special_name(entity, name)
     if sp then M.special_count("sp_sent_" .. sp) end
   end
 
@@ -2352,154 +2005,93 @@ end
 -- We don't hook queue_insert_entity ourselves — host_authority calls us.
 --------------------------------------------------------------------------------
 
--- Elora's ice storm spike (TASK-100). Her script picks, per spike and before
--- queue_insert, a variant 1 or 2 for the crystal's prefix and the decal's
--- name, a flip and a delay (kr1/game_scripts.lua:2381-2385); the bare
--- template's names (elora_ice_spike__start, hero_frost_spikes_decal) do not
--- exist, so a copy without them draws nothing. Its proj event alone carries
--- si (variant), fl (flip_x) and sdl (delay; `dl` is the bullet level).
--- The delay starts at 0 and grows by U.frandom(0.05, 0.1) per spike
--- (:2390, all/utils.lua:19-21), at most count 8 spikes (GT:4164-4168): the
--- last is below 7 * 0.1 s.
+-- Elora's ice storm spike. Her script picks, per spike before queue_insert,
+-- a variant 1 or 2 for the prefix and decal name, a flip and a delay; the
+-- bare template's names don't exist, so a copy without them draws nothing.
+-- Its proj event carries si (variant), fl (flip_x) and sdl (delay; `dl` is
+-- the bullet level). At most 8 spikes, each delay +0.05..0.1 s.
 M.ICE_SPIKE_TEMPLATE = "elora_ice_spike"
 M.ICE_SPIKE_MAX_DELAY = 0.7 + 1e-9
--- Dracolich's spine rain (KRF, TASK-359), the same three fields. Before
--- queue_insert his script appends math.random(1, 3) to the spine's prefix,
--- sets flip_x and a delay that grows by fts(U.frandom(1, 3)) per spine
--- (2026 kr2/game_scripts.lua:16199-16210), at most count 10 spines
--- (kr2/game_templates.lua:7393-7397): the last is at most 9 * 0.1 s. The
--- bare prefix has no animations (no dracolich_spine_start / _end), so a
--- copy without the digit threw at its "end" play (all/utils.lua:234,
--- U.animation_finished) and was never removed.
+-- Dracolich's spine rain (KRF), the same three fields: a 1-3 prefix digit,
+-- flip and a growing delay (at most 10 spines). The bare prefix has no
+-- animations, so a copy without the digit threw at its "end" play and was
+-- never removed.
 M.SPINE_TEMPLATE = "dracolich_spine"
 M.SPINE_MAX_IDX = 3
 M.SPINE_MAX_DELAY = 0.9 + 1e-9
--- The shot's place in its volley (TASK-219): set before queue_insert by the
--- shooter (all/scripts.lua:1726 tower_mage, all/script_utils.lua:1159
--- ranged attacks, kr3 tower_high_elven, hero_faustus, plant_magic_blossom;
--- 0 from mod_phoenix_purification). KRO's bolt_elves.update, shot_wilbur
--- and missile_wilbur do arithmetic on it with no nil check, so a copy
--- without it threw in its first tick and stayed drawn (main_script
--- runs = 1). Its proj event carries it as shx, a whole number up to the cap.
+-- The shot's place in its volley, set by the shooter before queue_insert.
+-- Some KRO bullets do arithmetic on it with no nil check, so a copy without
+-- it threw in its first tick and stayed drawn. Sent as shx, a whole number
+-- up to the cap.
 M.MAX_SHOT_INDEX = 64
--- The modifier a bullet copy inserts when it hits (TASK-264). KRO and KRF
--- hero level_ups write skill values into templates only with `initial` and
--- a skill level above 0 (kr3 scripts.hero_arivan.level_up: icy_prison sets
--- E:get_template(b.bullet.mod).modifier.duration; kr2 hero_van_helsing the
--- same for mod_van_helsing_silence). The client's hero copies are inserted
--- with no skills and level up through SU.hero_level_up, never `initial`, so
--- there those templates keep their registered duration, nil: Arivan's
--- mod_arivan_freeze tween key "this.modifier.duration-0.5" threw in
--- sys.tween:on_insert when the client's bolt copy hit (TASK-261 run
--- 20261216-175233). Each proj a hero's script makes carries bm (the mod's
--- name) and mdu (the host's mod template duration); the client writes mdu
--- into that template before queuing the copy, as the host's level_up did.
--- bm alone: a maker renamed the mod. KRO's faerie dragon appends its
--- improve_shot level (b.bullet.mod .. "_l" .. level), and only the _l
--- templates have a duration; with mod_faerie_dragon's nil, mod_freeze.update
--- threw at its duration compare and left the enemy copy stunned and hidden.
-M.MAX_PROJ_MOD_DURATION = 30   -- s; hero skill durations top at 15 (kr2 silence_duration)
--- Rag's raggify (TASK-265). mod_rag_raggified (kr3 scripts.mod_rag_raggified
--- .update) takes its target out of the game in its first resume: other mods
--- and auras off, queue_remove, health.dead, limbo, an fx, and a soldier_rag
--- doll; when the doll times out with hp left, the same enemy is queued again.
--- A client copy of ray_rag inserted it on the client's own enemy copy at the
--- copy's own hit, so the client removed enemies by itself. Now the copy
--- carries no such mod (HOST_ONLY_BULLET_MODS), and the host's die event for
--- a raggified enemy (F_RAGGIFY in its vis.bans) carries rg = true. The
--- client then runs the game's own raggify on its copy in its health pass of
--- that tick, in place of hp = -9999 (a death animation and a corpse under an
--- id the host may queue again); its doll is blocked like every client
--- reinforcement, and the host's doll comes as a host spawn.
+-- The modifier a bullet copy inserts when it hits. KRO/KRF hero level_ups
+-- write skill durations into mod templates only with `initial`, which client
+-- hero copies never run, so the client's template keeps nil and the mod
+-- throws on hit. Each hero proj carries bm (the mod's name) and mdu (the
+-- host's template duration); the client writes mdu into that template before
+-- queuing the copy. bm alone: a maker renamed the mod (KRO faerie dragon's
+-- "_l" level suffix).
+M.MAX_PROJ_MOD_DURATION = 30   -- s; hero skill durations top at 15
+-- Rag's raggify takes its target out of the game (queue_remove, limbo, a
+-- doll that may requeue it). A client bullet copy carries no such mod
+-- (HOST_ONLY_BULLET_MODS); the host's die event for a raggified enemy
+-- carries rg = true and the client runs the game's own raggify in its health
+-- pass of that tick instead of hp = -9999. The client's doll is blocked; the
+-- host's doll comes as a host spawn.
 M.RAG_MOD = "mod_rag_raggified"
 M.HOST_ONLY_BULLET_MODS = {mod_rag_raggified = true}
--- Mods a tower writes on a bullet whose template has none, at shot time
--- (TASK-415): [bullet template] = the one mod it may carry. The ranger's
--- poison (tower_ranger.update shot_bullet, kr1/game_scripts.lua:102: b.mod =
--- pow_p.level > 0 and pow_p.mod; arrow_ranger has no mod, GT:8390-8392). The
--- host sends it as bm; the copy then inserts it at its hit like its own mod.
+-- Mods a tower writes on a bullet whose template has none, at shot time:
+-- [bullet template] = the one mod it may carry (the ranger's poison). The
+-- host sends it as bm; the copy inserts it at its hit like its own mod.
 M.SHOT_TIME_MODS = {arrow_ranger = "mod_ranger_poison"}
 -- Bullet fields a KRF/KRO hero level_up writes into the template only with
--- `initial` (TASK-274), which the client's hero copies never run: the client
--- copy of the bullet keeps the registered nil, and its script throws on it
--- (KRF L13: 185 x "kr2/game_scripts.lua:11735: attempt to compare number
--- with nil" at ray_wizard_chain.update's `this.bounces > 0`, after its mod
--- insert; the copy then stays drawn). `fixed`: the copy spawns nothing of
--- its own. ray_wizard_chain: each bounce is a new bullet (r, kr2
--- ray_wizard_chain.update), sent by the host as its own proj.
--- shield_elves_denas retargets the same bullet; the host sends each rebound
--- as its own proj (target_sync.BOUNCE_BULLETS, TASK-275). bullet_liquid_fire_faustus: its flame auras pick
--- enemies with table.filter (not a hooked finder) and their mod has nil
--- damage, so the copy makes none; the host's flames and burns come as vmr
--- events (net/visual_mirror.lua, TASK-275).
--- `max`: the host's count goes as cn, a whole number 0..max (the skill's
--- top value); wildfirebarrage_dragon spawns only fx and decals, and its
--- damage uses the hooked find_enemies_in_range (nil on the client).
+-- `initial` (never run by client hero copies); the copy's script throws on
+-- the registered nil. `fixed`: the copy spawns nothing of its own (bounces,
+-- rebounds and flames come from the host as their own proj or vmr events).
+-- `max`: the host's count goes as cn, a whole number 0..max (the skill's top
+-- value); wildfirebarrage_dragon only spawns fx and decals here.
 M.PROJ_COPY_FIELDS = {
   ray_wizard_chain = {field = "bounces", fixed = 0},          -- kr2 hero_wizard chainspell
   shield_elves_denas = {field = "max_rebounds", fixed = 0},    -- kr3 hero_elves_denas
   wildfirebarrage_dragon = {field = "explosions", max = 12},   -- kr2 hero_dragon {4, 8, 12}
   bullet_liquid_fire_faustus = {field = "flames_count", fixed = 0},  -- kr3 hero_faustus
 }
--- Bullet payloads with an initial-only template field (TASK-276), the same
--- class one step further: the client's copy of KRF fierymist_dragon makes
--- its hit_payload aura_fierymist_dragon itself (kr2 fierymist_dragon.update),
--- whose aura.duration only hero_dragon.level_up(initial) writes (fierymist
--- {3, 4, 5}). nil crashed the client (KRF L18: all/scripts.lua:3723,
--- aura_apply_mod.insert's actual_duration). The host's duration goes as pd
--- (min <= pd <= max, the game's {3, 4, 5}; fallback when absent; a pd of
--- 0.2 or less would leave the fx tweens unfinished for good, S276-1) and
--- the client writes it into its own template, for the aura and the 14
--- fx_aura_fierymist_dragon tweens
--- (their keys read this.duration = aura.aura.duration). The client's aura
--- would pick enemies with table.filter (all/scripts.lua aura_apply_mod) and
--- slow them with mod_slow_fierymist (slow.factor nil here too), so its
--- template also gets aura.cycles = 0: it ends at its first update, with no
--- scan and no slow of its own; the host's slows come as vmr events
--- (net/visual_mirror.lua, TASK-275).
+-- Bullet payloads with an initial-only template field: the copy of KRF
+-- fierymist_dragon makes its aura itself, whose duration only the hero's
+-- initial level_up writes (nil crashed the client). The host's duration goes
+-- as pd (min <= pd <= max; fallback when absent; 0.2 or less would leave the
+-- fx tweens unfinished) and the client writes it into its own template. The
+-- template also gets aura.cycles = 0, so the client's aura scans and slows
+-- nothing; the host's slows come as vmr events.
 M.PROJ_PAYLOADS = {
   fierymist_dragon = {tmpl = "aura_fierymist_dragon", min = 3, max = 5, fallback = 3},
 }
--- Bolts whose template payload is a template name (TASK-417): KRO's
--- bullet_razor_edge (kr3 game_templates bullet.payload = "aura_razor_edge");
--- tower_bastion.update makes the aura and puts it on its bullet before the
--- queue. The client's copy kept the string and threw at its hit (all/scripts
--- bolt.update `hp.pos.x`, proven on KRO's real bytecode: scripts.lua:3057),
--- so it never left and no blade showed. The copy makes the listed aura as
--- the tower does (level, flip as fl), with no victims of its own (it never
--- scans and rolls no damage); the host's damage comes as hp. Other string
--- payloads are left alone: arrow.update makes its payload from the name
--- (all/scripts.lua arrow.update, KRO arrow_arcane_burst's aura_arcane_burst).
+-- Bolts whose template payload is a template name (KRO bullet_razor_edge):
+-- the tower makes the aura before the queue, so a copy keeping the string
+-- threw at its hit. The copy makes the listed aura as the tower does (level,
+-- flip as fl) with no victims of its own; the host's damage comes as hp.
+-- Other string payloads are left alone (arrow.update makes them by name).
 M.PROJ_STR_PAYLOADS = {bullet_razor_edge = "aura_razor_edge"}
 M.PROJ_STR_LEVEL_MAX = 10   -- an aura level from dl (bastion razor_edge max_level 2)
 -- Bullets whose script finishes hit_fx from the target's size before the
--- insert (TASK-304): the template's is a stem with no template behind it.
--- KRO decal_pixie.update: `hit_fx .. (target.unit.size >= UNIT_SIZE_MEDIUM
--- and "big" or "small")`. The client's copy got the stem and threw at its
--- hit (all/scripts.lua:2058, arrow.update, 35 x on KRO L11).
+-- insert: the template's is a stem with no template behind it (KRO pixie
+-- appends "big"/"small"), so a copy with the stem threw at its hit.
 M.PROJ_SIZE_FX = {bullet_pixie_instakill = true, bullet_pixie_poison = true}
-M.UNIT_SIZE_MEDIUM = 2   -- all/constants.lua:254
--- A tower's loaded bullet (TASK-304): made at load with a `%i` sprite
--- prefix the tower fills with the storage slot, then aimed later by the
--- tower writing bullet.target_id/to, with no new insert (KRO
--- tower_druid.update load_bullet and its throw). Value: the top slot
--- (tower_druid max_loaded_bullets 3). The host sends the slot as pf with
--- the load, then the aim (tid) or the removal (rm) as a proj of the same
--- template, sid and pf; the client keeps its copy under "sid:pf".
+M.UNIT_SIZE_MEDIUM = 2   -- all/constants.lua
+-- A tower's loaded bullet: made at load with a `%i` sprite prefix filled
+-- with the storage slot, then aimed later by writing bullet.target_id/to
+-- with no new insert (KRO druid). Value: the top slot. The host sends the
+-- slot as pf with the load, then the aim (tid) or removal (rm) as a proj of
+-- the same template, sid and pf; the client keeps its copy under "sid:pf".
 M.PROJ_SLOT_PREFIX = {rock_druid = 3}
--- A tower's stored bullet (TASK-624): made with no target, bullet.store =
--- true and `to` at a storage slot, kept in the tower's _stored_bullets, then
--- aimed later by the tower writing target_id/to with no insert (KRF
--- tower_archmage.update, kr2 game_scripts.lua:3291-3320). It rides the
--- loaded-bullet path: pf = its index in _stored_bullets (value: the top,
--- archmage max_stored_bullets 3), sid = its tower's host id (the bolt has no
--- source of its own). The client's load copy keeps store = true, so
--- bolt.update waits at its slot for the aim (all/scripts.lua:3186-3195).
+-- A tower's stored bullet (KRF archmage): made with no target and
+-- bullet.store = true, kept in _stored_bullets, aimed later with no insert.
+-- It rides the loaded-bullet path: pf = its index in _stored_bullets, sid =
+-- its tower's host id. The client's copy keeps store = true and waits.
 M.PROJ_STORE_SLOTS = {bolt_archmage = 3}
--- Client (TASK-624 r2, S624-2): the target_id a stored copy gets when its
--- aim names no host copy here. No entity has it, so bolt.update leaves its
--- wait, flies to the aim's `to`, plays its hit fx there and removes itself,
--- as the host's bolt does when its target is gone (all/scripts.lua:3186-3256).
+-- Client: the target_id a stored copy gets when its aim names no host copy
+-- here. No entity has it, so the bolt flies to `to`, plays its hit fx and
+-- removes itself, as the host's does when its target is gone.
 M.PROJ_TARGET_NONE = -1
 M.SLOT_WATCH_MAX = 32          -- host: loaded bullets watched; a new one when full: not sent
 M.SLOT_COPY_MAX = 32           -- client: loaded copies kept; a new one when full: dropped
@@ -2529,7 +2121,7 @@ function M.slot_of(entity, max)
   return nil
 end
 
--- Host (TASK-624): a stored bullet's slot and its tower's id, or nil. Only
+-- Host: a stored bullet's slot and its tower's id, or nil. Only
 -- one queued from that tower's own script pass (target_sync names it in
 -- _mp_current_script_entity; the capture runs at queue_insert).
 function M.store_slot_of(entity, max)
@@ -2547,8 +2139,8 @@ end
 
 function M.capture_projectile(entity, store)
   if not M._is_host or not M._mp_active then return end
-  -- A table: denas_catapult_controller's `bullet` is a template name
-  -- (game_templates.lua:547); it is mirrored as fx instead (TASK-075).
+  -- A table: denas_catapult_controller's `bullet` is a template name; it is
+  -- mirrored as fx instead.
   if not entity or type(entity.bullet) ~= "table" then return end
 
   local b = entity.bullet
@@ -2561,9 +2153,8 @@ function M.capture_projectile(entity, store)
     ty = b.to and math.floor(b.to.y) or 0,
     bfx = b.from and math.floor(b.from.x) or nil,
     bfy = b.from and math.floor(b.from.y) or nil,
-    -- A number only (TASK-421): Greenmuck's bomb sets the soldier entity
-    -- itself (kr1/game_scripts.lua:5810); the game never
-    -- finds it (all/scripts.lua:2528) and the client dropped the event.
+    -- A number only: Greenmuck's bomb sets the soldier entity itself, which
+    -- the game never finds.
     tid = type(b.target_id) == "number" and b.target_id or nil,
     sid = b.source_id,
     ft = b.flight_time,
@@ -2575,12 +2166,12 @@ function M.capture_projectile(entity, store)
     shx = b.shot_index,
   }
   ev.bm, ev.mdu = M.proj_mod_fields(entity, package.loaded["entity_db"])
-  local cf = M.PROJ_COPY_FIELDS[entity.template_name]   -- TASK-274
+  local cf = M.PROJ_COPY_FIELDS[entity.template_name]
   if cf and cf.max and M.proj_count_ok(entity[cf.field], cf) then
     ev.cn = entity[cf.field]
     M._tally.pcopy_sent = (M._tally.pcopy_sent or 0) + 1
   end
-  local pp = M.PROJ_PAYLOADS[entity.template_name]          -- TASK-276
+  local pp = M.PROJ_PAYLOADS[entity.template_name]
   if pp then
     local pa = M.payload_aura(package.loaded["entity_db"], pp)
     if pa and M.proj_payload_du_ok(pa.duration, pp) then
@@ -2588,23 +2179,22 @@ function M.capture_projectile(entity, store)
       M._tally.pload_sent = (M._tally.pload_sent or 0) + 1
     end
   end
-  if M.PROJ_STR_PAYLOADS[entity.template_name] then   -- TASK-417: the tower's flip
+  if M.PROJ_STR_PAYLOADS[entity.template_name] then   -- the tower's flip
     local s = type(entity.render) == "table" and type(entity.render.sprites) == "table"
       and entity.render.sprites[1]
     ev.fl = type(s) == "table" and s.flip_x == true
   end
-  if ev.tmpl == M.AXE_TEMPLATE then M.special_count("sp_sent_axe") end   -- TASK-418
+  if ev.tmpl == M.AXE_TEMPLATE then M.special_count("sp_sent_axe") end
   if ev.bm ~= nil then
     M._tally.pmod_sent = (M._tally.pmod_sent or 0) + 1
     if ev.mdu ~= nil then M._tally.pmod_sent_du = (M._tally.pmod_sent_du or 0) + 1 end
   end
   -- The host tick it was queued in: the client queues its copy in its own
-  -- tick k, so both are inserted at k + 1 (TASK-235).
+  -- tick k, so both are inserted at k + 1.
   local st = store or (M._lockstep and M._lockstep.store)
   if st and type(st.tick) == "number" then ev.k = st.tick end
-  -- TASK-526: se = the enemy that shot it, when a ranged hold was sent for
-  -- it. An enemy's shot has no source_id (y_enemy_do_ranged_attack, 2026
-  -- all/script_utils.lua:2827-2865), but it is queued in that enemy's own
+  -- se = the enemy that shot it, when a ranged hold was sent for it. An
+  -- enemy's shot has no source_id, but it is queued in that enemy's own
   -- main_script pass, where target_sync names the script's entity.
   local sc = rawget(_G, "_mp_current_script_entity")
   if type(sc) == "table" and M._rng_holders and M._rng_holders[sc.id] == sc then
@@ -2618,7 +2208,7 @@ function M.capture_projectile(entity, store)
     ev.fl = type(s) == "table" and s.flip_x == true
     ev.sdl = entity.delay
   elseif entity.template_name == M.SPINE_TEMPLATE then
-    -- The digit read back from the prefix (TASK-359); none: event_ok drops it.
+    -- The digit read back from the prefix; none: event_ok drops it.
     local s = type(entity.render) == "table" and type(entity.render.sprites) == "table"
       and entity.render.sprites[1]
     local digit = type(s) == "table" and type(s.prefix) == "string"
@@ -2627,10 +2217,9 @@ function M.capture_projectile(entity, store)
     ev.fl = type(s) == "table" and s.flip_x == true
     ev.sdl = entity.delay
   end
-  -- A bullet aimed at a barrack soldier (TASK-116): that soldier's id is
-  -- this machine's own, and the game's arrow insert refuses a target id that
-  -- is not in the store (all/scripts.lua:2081-2087), so the client never
-  -- showed these. bh/bs name it by holder and slot, as hp events do.
+  -- A bullet aimed at a barrack soldier: that soldier's id is this machine's
+  -- own, and the arrow insert refuses an unknown target id. bh/bs name it by
+  -- holder and slot, as hp events do.
   local tgt = st and st.entities and b.target_id ~= nil and st.entities[b.target_id] or nil
   if type(tgt) == "table" and type(tgt.soldier) == "table" and tgt.soldier.tower_id ~= nil
       and not tgt.hero then
@@ -2640,11 +2229,9 @@ function M.capture_projectile(entity, store)
       M._tally.proj_slot_sent = M._tally.proj_slot_sent + 1
     end
   end
-  -- Shot by a barrack soldier (TASK-494): sid is this machine's own id, and
-  -- a bullet script that reads its source threw on the client (KRO
-  -- fireball.update's emit_decal takes b.source_id, all/scripts.lua:3710;
-  -- decal_emit_breath_baby_ashbite.update polls that soldier, kr3
-  -- game_scripts.lua:22022-22053). sh/ss name it by holder and slot.
+  -- Shot by a barrack soldier: sid is this machine's own id, and a bullet
+  -- script that reads its source threw on the client. sh/ss name it by
+  -- holder and slot.
   local src = st and st.entities and b.source_id ~= nil and st.entities[b.source_id] or nil
   if type(src) == "table" then
     local sh, ss = barrack_slot(src, st)
@@ -2653,8 +2240,8 @@ function M.capture_projectile(entity, store)
       M._tally.proj_src_sent = (M._tally.proj_src_sent or 0) + 1
     end
   end
-  local smax = M.PROJ_SLOT_PREFIX[entity.template_name]   -- TASK-304
-  local tmax = M.PROJ_STORE_SLOTS[entity.template_name]    -- TASK-624
+  local smax = M.PROJ_SLOT_PREFIX[entity.template_name]
+  local tmax = M.PROJ_STORE_SLOTS[entity.template_name]
   local spf, stw
   if tmax then spf, stw = M.store_slot_of(entity, tmax) end
   if spf then ev.sid = stw end
@@ -2689,7 +2276,7 @@ function M.slot_watch_tick(store)
       table.remove(w, i)
       local ev = x.ev
       ev.k = tick - 1
-      -- A number aim only (S421-1); any other goes as the removal.
+      -- A number aim only; any other goes as the removal.
       if type(b.target_id) == "number" and here and type(b.to) == "table" then
         ev.tid = b.target_id
         ev.tx, ev.ty = math.floor(b.to.x), math.floor(b.to.y)
@@ -2720,18 +2307,18 @@ function M.snapshot_hp(store)
     if entity.health and not entity.health.dead then
       M._prev_hp[id] = entity.health.hp
     elseif entity.health and not entity.hero and type(entity.soldier) == "table" then
-      -- A dead soldier: revived this tick by another script? (TASK-251; one
-      -- in no barrack slot is only counted, srv_unslotted)
+      -- A dead soldier: revived this tick by another script? (one in no
+      -- barrack slot is only counted, srv_unslotted)
       M._dead_slots[#M._dead_slots + 1] = entity
     end
   end
-  -- A read-mode boss signal (TASK-174), at this same main_script start.
+  -- A read-mode boss signal, at this same main_script start.
   if boss_read_start then pcall(boss_read_start, store) end
-  if #M._slot_watch > 0 then pcall(M.slot_watch_tick, store) end   -- TASK-304
+  if #M._slot_watch > 0 then pcall(M.slot_watch_tick, store) end
 end
 
 --------------------------------------------------------------------------------
--- Client: gold guard (TASK-021)
+-- Client: gold guard
 --
 -- The host is the only writer of gold. It sends absolute
 -- store.player_gold (host_corrections "gold" events and host_state). The
@@ -2740,34 +2327,22 @@ end
 --   wave_spawn    — player_gold += early_wave_reward on an early wave call
 --   goal_line     — player_gold += e.enemy.gold when an enemy leaks
 --   tower_upgrade — player_gold -= build cost, += sell refund
--- The host runs ahead of the client, so its value (which already includes the
--- change) often lands before the client's own system runs, and the local
--- change stacks on top of it (TASK-021 round 2: sell 179 -> 341, build
--- 5 -> -65). So on the client, gold is put back to its value from before each
--- of these systems ran. tower.spent is still tracked locally, so later sell
--- refunds on the host are unaffected.
+-- The host runs ahead, so its value (already including the change) often
+-- lands before the client's own system runs and the local change would
+-- stack on top. So on the client, gold is put back to its value from before
+-- each of these systems ran. tower.spent is still tracked locally, so later
+-- sell refunds on the host are unaffected.
 --
--- Lives (TASK-115): goal_line also takes e.enemy.lives_cost from store.lives
--- (all/systems.lua:1432). The client's enemy copy reaches the exit at a
--- different tick from the host's, so it took the life a second time after
--- host_state had already brought the host's drop, and at 1 life the client
--- lost the level alone (session 7, level 4, tick 30112). So on the client
--- goal_line's lives are put back too; lives come only from the host (stamped
--- lives corrections and host_state, host_authority.lua). The game checks
--- defeat in the level system, which runs before goal_line in every tick
--- (all/game.lua:44 and :54, in order by simulation.lua:48-74 and :117-119),
--- so a life put back at the end of goal_line is never seen by it.
+-- Lives: goal_line also takes lives_cost. The client's enemy copy reaches the
+-- exit at a different tick, so it would take the life twice and could lose
+-- the level alone. On the client goal_line's lives are put back too; lives
+-- come only from the host. The level system checks defeat before goal_line
+-- each tick, so a life put back at the end of goal_line is never seen.
 --
--- Mercenary camps (TASK-112): the camp's own script charges the soldier's
--- unit.price when it makes one (all/scripts.lua:2017-2019), inside the
--- main_script system. main_script itself is not wrapped here: target_sync
--- wraps it and restores its own saved original at reset, before this file's
--- reset, which would drop a wrapper put over it or leave a stale one. In
--- every tick main_script is the only system between wave_spawn and timed
--- (all/game.lua:45-48, mod_lifecycle has no on_update, simulation.lua:72-74
--- and :117-119), so gold is read at the end of wave_spawn and put back at the
--- start of timed. Any gold change in between is a client script's own copy
--- of something the host does and reports itself.
+-- Mercenary camps charge unit.price inside main_script. main_script is not
+-- wrapped here (target_sync owns that wrapper and restores it at reset). It
+-- is the only system between wave_spawn and timed, so gold is read at the
+-- end of wave_spawn and put back at the start of timed.
 --------------------------------------------------------------------------------
 
 -- Systems wrapped only for the gold guard (health has its own hook below).
@@ -2829,7 +2404,7 @@ local function restore_client_gold(store, gold_before, source)
   M._gold_suppressed = M._gold_suppressed + added
   M._gold_suppressed_count = M._gold_suppressed_count + 1
   -- Kill rewards can come many per second, so they stay at debug level. A
-  -- camp charges once per relayed buy (security S112-3): info only on this
+  -- camp charges once per relayed buy: info only on this
   -- level's 1st, 10th, 100th and 1000th such drop (count cleared in M.init).
   if source == "health" then
     log.debug("[GOLD_GUARD] dropped local %+d from %s (gold stays %d)",
@@ -2885,8 +2460,8 @@ local function install_gold_guards(simulation)
   return wrapped
 end
 
--- Client (TASK-239): the copy-kill bracket opens at the start of the level
--- system, the first in the tick (all/game.lua:43-62), so the level script's
+-- Client: the copy-kill bracket opens at the start of the level system,
+-- the first in the tick, so the level script's
 -- own kills are inside it. Original kept on the game's system object.
 local COPY_KILL_OPEN_SYSTEM = "level"
 
@@ -2899,7 +2474,7 @@ local function install_copy_kill_open(simulation)
       sys._mp_copy_kill_original = original
       sys.on_update = function(self, dt, ts, store)
         pcall(M.copy_kill_open, store)
-        pcall(M.bm_before_scripts, store)   -- Frontiers boss teleports (TASK-275)
+        pcall(M.bm_before_scripts, store)   -- Frontiers boss teleports
         return original(self, dt, ts, store)
       end
       return true
@@ -2930,24 +2505,15 @@ local function remove_gold_guards(simulation)
 end
 
 --------------------------------------------------------------------------------
--- Client: death tick sync (TASK-026)
+-- Client: death tick sync
 --
--- The game removes a dead entity when store.tick_ts > delete_after, and
--- delete_after = death_ts + dead_lifetime is set in the health pass where it
--- first sees hp <= 0 (decompiled all/systems.lua:1068-1072, removal :1109).
--- So the removal tick is the death tick plus a fixed lifetime, and the dead
--- body stays where the enemy stood on its death tick.
+-- The game removes a dead entity when store.tick_ts > delete_after, set from
+-- death_ts in the health pass that first sees hp <= 0, and the body stays
+-- where the enemy stood on its death tick. Applied on arrival, host deaths
+-- (dmg/die, host_corrections kill, host_state d=true) would land at another
+-- client tick: the body off by a few px (a hash cell) and removed early.
 --
--- The host runs a few ticks ahead of the client. Every host death writer used
--- to land on arrival, i.e. at an earlier client tick than the host's death:
---   - combat_events dmg (hp=0) / die      (this file, ~30 Hz)
---   - host_corrections kill               (host_authority.apply_corrections)
---   - host_state d=true                   (command_exec host_state, 150 ms)
--- The client enemy then died at a different tick: its body lay up to a few px
--- behind the host's (one 8 px cell off in the hash) and was removed earlier
--- (TASK-022 / TASK-021 breakdowns, all hp=dead goblins).
---
--- Now each hp event carries k = host store.tick of the health pass that made
+-- So each hp event carries k = host store.tick of the health pass that made
 -- it. The client holds it and applies it at the start of its own health pass
 -- of tick k, so the game's own death pipeline marks the enemy dead at the
 -- same tick, at the same spot, with the same delete_after. An enemy whose HP
@@ -2962,18 +2528,17 @@ end
 --   now - K_WINDOW_BEHIND <= k <= min(host_seen, now + K_ABS_AHEAD) + K_HOST_MARGIN
 -- host_seen is the newest host tick the client has been told about (the
 -- `ht` of combat_events batches, host_spawns ticks). Over Steam the host can
--- lead by hundreds of ticks (TASK-034 vm run: 300 at tick 2700, growing;
--- TASK-035), so the ahead side follows the host's real lead instead of a
+-- lead by hundreds of ticks, so the ahead side follows the host's real lead instead of a
 -- fixed distance from the client tick. K_ABS_AHEAD is the sanity cap: no
 -- stamp, and no host_seen, is trusted further ahead than that.
 M.K_WINDOW_BEHIND = 900         -- client up to 30 s ahead of the host
 M.K_ABS_AHEAD = 9000            -- host lead up to 5 min is held to its tick
 M.K_HOST_MARGIN = 60            -- kill corrections can arrive before the batch that raises host_seen
 M.MAX_HELD_HP_EVENTS = 8192     -- held host hp events; when full, new ones apply on arrival
--- Of those, held anim/proj events (TASK-235): when full, played on arrival,
--- so hp events always keep the other half.
+-- Of those, held anim/proj events: when full, played on arrival, so hp
+-- events always keep the other half.
 M.MAX_HELD_VIS_EVENTS = 4096
-M.MAX_DEATH_TICKS = 512         -- pending host death ticks at once (S-1 cap)
+M.MAX_DEATH_TICKS = 512         -- pending host death ticks at once
 -- A death note is dropped once its tick has passed by NOTE_GRACE with no
 -- such entity here (host-local ids, e.g. barracks soldiers), and in any
 -- case once it is older than the widest trusted lead plus 30 s.
@@ -2981,7 +2546,7 @@ M.DEATH_NOTE_GRACE = 30
 M.DEATH_NOTE_MAX_AGE = M.K_ABS_AHEAD + M.K_HOST_MARGIN + 900
 M.DEATH_WAIT_MAX_TICKS = 90     -- early hp<=0 with no host death tick: dies after 3 s
 M.DEATH_STATS_EVERY = 300       -- stats line every N client ticks (10 s)
-M.LATE_DEATH_LOG_MAX = 10      -- [DEATH_TICK] late death info lines per level (TASK-251)
+M.LATE_DEATH_LOG_MAX = 10      -- [DEATH_TICK] late death info lines per level
 M.BAD_EVENT_LOG_MAX = 3         -- bad host hp values logged per level
 M._bad_events = 0               -- anim/proj events dropped for a bad field (per level)
 
@@ -3005,7 +2570,7 @@ local function new_death_stats()
 end
 M._death_stats = new_death_stats()
 
--- Host anim/proj timing on the client (TASK-235): on_time = played in the
+-- Host anim/proj timing on the client: on_time = played in the
 -- client's pass of its host tick k, late = k already passed on arrival
 -- (played then), early = played before k (no hook, untrusted k, full hold).
 local function new_vis_counts()
@@ -3017,7 +2582,7 @@ local function new_vis_stats()
 end
 M._vis_stats = new_vis_stats()
 M._held_vis_n = 0     -- anim/proj events in _held_hp (also counted in _held_n)
-M._held_roll_n = 0    -- tpm/srv events in _held_hp (also counted in _held_n, S251-3)
+M._held_roll_n = 0    -- tpm/srv events in _held_hp (also counted in _held_n)
 
 local function death_sync_active(store)
   return not M._is_host and M._mp_active and M._health_system_hooked
@@ -3025,12 +2590,10 @@ local function death_sync_active(store)
 end
 
 --------------------------------------------------------------------------------
--- Client copies never kill host enemies (TASK-239)
+-- Client copies never kill host enemies
 --
--- Scripts on the client write hp <= 0 on host copies on their own: the
--- copy's own script (Origins boomshroom on its blocker, banshee kamikaze,
--- zealot after its summon) and the level script (L11 kills idle zealots
--- through table.filter on store.entities). Each tick the client notes the
+-- Scripts on the client write hp <= 0 on host copies on their own (the
+-- copy's own script, or a level script). Each tick the client notes the
 -- hp of every live host copy at the start of its level system and, after
 -- its main_script pass, puts back the hp of any copy taken to <= 0 there
 -- that the host has not killed (_mp_host_dead): only host events and host
@@ -3045,7 +2608,7 @@ M._copy_kill_n = 0            -- muted writes this level
 M._copy_kill_by = {}          -- [template] = muted writes
 M._copy_kill_log_n = 0
 M._held_alive_log_n = 0
-M._late_death_log_n = 0       -- [DEATH_TICK] late death lines (TASK-251)
+M._late_death_log_n = 0       -- [DEATH_TICK] late death lines
 
 -- Client, start of the level system (or of main_script when the level
 -- wrapper is missing): note the hp of every live host copy.
@@ -3077,7 +2640,7 @@ function M.copy_kill_close(store)
         and type(h.hp) == "number" and not (h.hp > 0) then
       local was = h.hp
       h.hp = hp
-      -- Fallback (S239-1): the death gate's wait starts at the first muted
+      -- Fallback: the death gate's wait starts at the first muted
       -- write, so with no host death tick DEATH_WAIT_MAX_TICKS later the
       -- gate lets the copy die, a one-shot writer's too.
       M._gate_since[e.id] = M._gate_since[e.id] or now
@@ -3133,7 +2696,7 @@ end
 -- A host tick stamp is trusted only inside the window described above.
 local function k_in_window(k, now)
   -- Whole ticks only: the release loop walks whole ticks, so a fractional
-  -- bucket would never be released (security R3-1). NaN fails here too.
+  -- bucket would never be released. NaN fails here too.
   if type(k) ~= "number" or k ~= math.floor(k) then return false end
   local seen = M._host_seen
   if seen == nil or seen < now then seen = now end
@@ -3164,17 +2727,17 @@ local function note_host_death(id, tick, now)
   return true
 end
 
--- Target of an hp event: by host id, or for a barrack soldier (bh/bs,
--- TASK-064) this side's live soldier in that slot. A slot with no live
+-- Target of an hp event: by host id, or for a barrack soldier (bh/bs) this
+-- side's live soldier in that slot. A slot with no live
 -- soldier here (not spawned yet, dead, already a new one being let out of
 -- the door) is skipped and counted.
 local function hp_event_target(ev, store)
   if not is_slot_event(ev) then
     local id = ev.t == "die" and ev.eid or ev.tid
     local e = store.entities[id]
-    -- S478-2/S487-1 (TASK-487 r2): an honest host id passes 99999 in long
-    -- levels, where client-local ids live too, so one past it is taken only
-    -- when this side's entity there is a host copy (M.host_copy_at, TASK-490).
+    -- An honest host id passes 99999 in long levels, where client-local ids
+    -- live too, so one past it is taken only when this side's entity there
+    -- is a host copy (M.host_copy_at).
     if e ~= nil and type(id) == "number" and M.host_copy_at(store, id) == nil then
       local n = (M._tally.hp_local_refused or 0) + 1
       M._tally.hp_local_refused = n
@@ -3191,17 +2754,17 @@ local function hp_event_target(ev, store)
     st.soldier_hp = st.soldier_hp + 1
   else
     st.soldier_skipped = st.soldier_skipped + 1
-    -- Named at info, a few a level (TASK-262: the templar count gap).
+    -- Named at info, a few a level.
     local out = st.soldier_skipped <= M.SOLDIER_SKIP_LOG_MAX and log.info or log.debug
     out("[SOLDIER_SYNC] %s for h:%s:%s skipped: no live soldier in that slot "
       .. "(host tick %s, now %s)", tostring(ev.t), tostring(ev.bh), tostring(ev.bs),
-      type(ev.k) == "number" and ev.k or type(ev.k), tostring(store.tick))   -- S262R-1
+      type(ev.k) == "number" and ev.k or type(ev.k), tostring(store.tick))
   end
   return s
 end
 
 -- Client: one death line and count for a barrack soldier the host killed,
--- whether by a dmg to hp <= 0 or a die (TASK-097); the caller makes sure a
+-- whether by a dmg to hp <= 0 or a die; the caller makes sure a
 -- death is noted once.
 local function soldier_died_here(ev, entity, store)
   local st = M._death_stats
@@ -3216,20 +2779,12 @@ local function soldier_died_here(ev, entity, store)
 end
 
 --------------------------------------------------------------------------------
--- Barrack soldier revive (TASK-245)
+-- Barrack soldier revive
 --
--- Origins' barrack upgrade barrack_el_cheat_death (kr3/upgrades.lua) clears
--- revive.disabled on soldier_barrack_1-3, soldier_blade, soldier_forest and
--- soldier_drow (chance 0.1, health_recover 1, no revive animation). A dead
--- soldier's script calls SU.y_soldier_revive on its next pass (all/scripts.lua:
--- 1337; kr3/game_scripts.lua blade, forest and drow updates), which rolls
--- math.random() < revive.chance and on a hit sets dead = false and hp to
--- hp_max (all/script_utils.lua y_soldier_revive). Both sides rolled their own.
--- A client hit with a host miss left a soldier alive here that the host had
--- lost (the host sends nothing for its corpse), and it went on blocking
--- enemies, so the two sides fought different battles; a host hit with a
--- client miss sent the revived soldier's hp events to a dead slot here
--- (soldier_skipped). TASK-243 KRO L11 run: h:13:1-3 dead on the host, 50 here.
+-- Origins' cheat-death upgrade lets dead barrack soldiers revive on a
+-- math.random() roll in SU.y_soldier_revive. Rolled on both sides, a
+-- mismatch left a soldier alive on one side only, so the sides fought
+-- different battles.
 -- Host: after its own roll, for a barrack soldier with revive on, `rev`
 -- {bh, bs, ok, k = the tick of the roll}. Client: never rolls. Its dead
 -- soldier waits (yields) in y_soldier_revive for the host's verdict on its
@@ -3244,8 +2799,7 @@ local function revive_key(bh, bs)
   return tostring(bh) .. ":" .. tostring(bs)
 end
 
--- The script_utils table the game's scripts call through (`local SU =
--- require("script_utils")`, all/scripts.lua:15).
+-- The script_utils table the game's scripts call through.
 local function scripts_su()
   return package.loaded["script_utils"] or package.loaded["all.script_utils"]
 end
@@ -3271,12 +2825,9 @@ function M.host_rev_verdict(this, bh, bs, ok, k)
   end
 end
 
--- A yes with a revive animation (the Frontiers templar's holy grail,
--- revive.animation, hit_time fts(10)) returns from the game's only after
--- it (all/script_utils.lua:1009-1032); its verdict goes from
--- HR.capture_slot_revives at the end of tick k instead (TASK-262: sent
--- after the animation, the client's revive started that much late and the
--- host's soldier died again before it).
+-- A yes with a revive animation (the Frontiers templar) returns from the
+-- game's only after it; its verdict goes from HR.capture_slot_revives at the
+-- end of tick k instead, so the client's revive does not start late.
 local function host_revive(orig, store, this)
   local bh, bs = barrack_slot(this, store)
   local k = store.tick
@@ -3342,9 +2893,8 @@ local function client_revive(orig, store, this)
   local r = this.revive
   local chance = r.chance
   r.chance = M.REVIVE_FORCE_CHANCE
-  -- Alive from the game's first step (dead = false, all/script_utils.lua:988),
-  -- so a host death inside its revive animation is a new one: counted, its k
-  -- kept (TASK-262, the templar SOLDIER_SYNC gap).
+  -- Alive from the game's first step (dead = false), so a host death inside
+  -- its revive animation is a new one: counted, its k kept.
   local was_dead, was_k = this._mp_host_dead, this._mp_host_death_k
   this._mp_host_dead, this._mp_host_death_k = nil, nil
   local ok = orig(store, this)
@@ -3355,7 +2905,7 @@ local function client_revive(orig, store, this)
       tostring(bh), tostring(bs), tostring(this.template_name), tostring(store.tick),
       tostring(v.k))
     -- The host killed it in the animation: neither the revive's hp nor the
-    -- regen after it (all/scripts.lua:1336, 1431) may keep it alive here.
+    -- regen after it may keep it alive here.
     if this._mp_host_dead and type(this.health) == "table" then
       this.health.hp = -9999
     end
@@ -3370,7 +2920,7 @@ local function client_revive(orig, store, this)
   return ok
 end
 
--- Client, map full (S245-2): drop every verdict REVIVE_STALE_TICKS or more
+-- Client, map full: drop every verdict REVIVE_STALE_TICKS or more
 -- behind this client's tick (its death has rolled here and its wait is
 -- over), at most once a client tick, so junk slots go as the client passes
 -- their k.
@@ -3425,38 +2975,26 @@ local function apply_revive_verdict(ev, store)
 end
 
 --------------------------------------------------------------------------------
--- Revives outside SU.y_soldier_revive (TASK-251 gap 2)
+-- Revives outside SU.y_soldier_revive
 --
--- Lilith (Origins hero_lilith.update, kr3/game_scripts.lua:7284-7318) rolls
--- her own revive inline at the top of her loop once dead: chance_pass from
--- math.random(), then `not revive.disabled and ... and chance_pass` revives
--- her (dead = false, hp = hp_max) or SU.y_hero_death_and_respawn runs. Each
--- side rolled its own. Host: the roll's outcome goes as `hrv` {tn, ok, k}:
--- no when her y_hero_death_and_respawn starts, yes when her script took her
--- from dead to alive without it (target_sync calls hero_revive_after).
--- Client: her copy's script is not resumed while she is dead and no verdict
--- after her death is here (at most REVIVE_WAIT_MAX_TICKS, then no); with
--- one, the game's own roll is made to pass (yes) or revive.disabled is set
--- (no) until the roll is done, and put back after. Verdicts are kept as the
--- barrack ones (TASK-245), under "hero:<template>".
--- The Frontiers priest's holy light (kr2/game_scripts.lua:13982-14035)
--- revives dead soldiers it finds with table.filter on its own rolls. Client:
--- the priest copy's revive_chance is 0 before each resume (level_up sets it,
--- :13811), and its holy light's clock is held (a.ts = tick_ts, TASK-573): the
--- cast (:13967, cooldown only) never starts on the copy, which shows the
--- host's as [HERO_ANIM]. The host's heals come as heal events (soldiers by
--- slot, M.snapshot_hp before main_script) and hero host_buffs (host_authority
--- HOST_ONLY_HERO_MODIFIERS).
--- Host: a barrack soldier dead at the start of main_script and
--- alive after the health pass, not through SU.y_soldier_revive, goes as
--- `srv` {bh, bs, hp, k}; the client makes the priest's writes (:14022-14035)
--- on its own corpse in that slot in its health pass of tick k.
+-- Lilith (Origins) rolls her own revive inline once dead. Host: the outcome
+-- goes as `hrv` {tn, ok, k}: no when her y_hero_death_and_respawn starts, yes
+-- when her script revived her without it. Client: her copy's script is not
+-- resumed while dead with no verdict (at most REVIVE_WAIT_MAX_TICKS, then
+-- no); with one, the game's roll is forced to pass (yes) or revive.disabled
+-- is set (no) until done. Verdicts are kept under "hero:<template>".
+-- The Frontiers priest's holy light revives soldiers on its own rolls.
+-- Client: the copy's revive_chance is 0 and its cast clock is held, so it
+-- never casts; the host's heals come as heal events and hero host_buffs.
+-- Host: a barrack soldier dead at main_script start and alive after the
+-- health pass, not via SU.y_soldier_revive, goes as `srv` {bh, bs, hp, k};
+-- the client makes the priest's writes on its corpse in that slot at tick k.
 --------------------------------------------------------------------------------
 
 local HR = {}   -- this section's helpers (the chunk's 200-local limit)
 
 -- Queue a client copy of host data through host_authority, which drops it
--- while its insert hook is off (Security L-9, TASK-053). Without that module
+-- while its insert hook is off. Without that module
 -- (stubs) the old queues. True when queued.
 function HR.queue_host_copy(simulation, e)
   local ha = package.loaded["mod.net.host_authority"]
@@ -3470,18 +3008,18 @@ function HR.queue_host_copy(simulation, e)
   return true
 end
 
--- Frontiers boss visuals (TASK-275): net/boss_mirror.lua, state on M._bm.
+-- Frontiers boss visuals: net/boss_mirror.lua, state on M._bm.
 function HR.bm()
   return package.loaded["mod.net.boss_mirror"] or require("mod.net.boss_mirror")
 end
 
--- Host modifiers and hero visuals the client shows (TASK-275):
+-- Host modifiers and hero visuals the client shows:
 -- net/visual_mirror.lua, state on M._vm.
 function HR.vm()
   return package.loaded["mod.net.visual_mirror"] or require("mod.net.visual_mirror")
 end
 
--- A boss's power seal for every player (TASK-299): net/power_seal.lua.
+-- A boss's power seal for every player: net/power_seal.lua.
 function HR.ps()
   return package.loaded["mod.net.power_seal"] or require("mod.net.power_seal")
 end
@@ -3609,7 +3147,7 @@ end
 
 -- Host, after the health pass: those alive again, not by SU.y_soldier_revive
 -- (its own `rev` went this tick, or goes now: a yes still in its revive
--- animation, TASK-262).
+-- animation).
 function HR.capture_slot_revives(store)
   local list = M._dead_slots
   M._dead_slots = {}
@@ -3639,8 +3177,8 @@ function HR.capture_slot_revives(store)
   end
 end
 
--- Client: this side's barracks by holder, built once a tick (S251-3: a
--- bucket of srv scans store.entities once, not once an event).
+-- Client: this side's barracks by holder, built once a tick (a bucket of
+-- srv scans store.entities once, not once an event).
 function HR.barrack_map(store)
   if M._srv_map_tick ~= store.tick or M._srv_map_store ~= store or not M._srv_map then
     local map = {}
@@ -3669,8 +3207,7 @@ function HR.find_slot_corpse(store, bh, bs)
   return nil
 end
 
--- Client: the priest's writes (kr2/game_scripts.lua:14022-14035) on the
--- corpse in that slot; held to tick k (t), or on arrival (t nil).
+-- Client: the priest's writes on the corpse in that slot; held to tick k (t), or on arrival (t nil).
 function M.apply_srv(ev, store, t)
   if t ~= nil then HR.tally_count(t == ev.k and "srv_on_time" or "srv_late") end
   local s = HR.find_slot_corpse(store, ev.bh, ev.bs)
@@ -3709,7 +3246,7 @@ function HR.hold_srv(ev, store)
     HR.tally_count("srv_early")
     return false
   end
-  local held = M.held_copy(ev)   -- TASK-364
+  local held = M.held_copy(ev)
   if not held then
     M.held_bad(ev)
     return false
@@ -3774,23 +3311,14 @@ local function remove_revive_hook()
 end
 
 --------------------------------------------------------------------------------
--- TASK-656: an enemy copy's fight starts when the host's blocker stood at its
--- slot, not when this side's blocker copy gets there (L22 Run 3). KRF
--- enemy_mixed_cliff (all/scripts.lua:841) and enemy_darter (kr2 game_scripts
--- :1170) call SU.y_wait_for_blocker through the table; KR1's
--- y_enemy_mixed_walk_melee_ranged calls the file-local (:3201): not covered.
--- 8 KR1 scripts also call it through the table (game_scripts :4556/4920/5080/
--- 5830/5998/6144/6289/6440: enemy_demon_gulaemon, eb_juggernaut, eb_jt,
--- eb_greenmuck, eb_ulgukhai, eb_moloch, eb_myconid, eb_blackburn), so their
--- copies' waits end early too; harmless (no damage here), see tmpl eb_* in
--- the [SWING_LAG] client level end line.
--- The wrap is the game's loop (all/script_utils.lua:2791-2810; kr3 :2804 the
--- same) plus one exit: target_sync kept the host's `ba` for this blocker,
--- stamped at or after this wait began (a darter's blink end starts a new
--- wait, so a word from before the blink never ends it), at most
+-- An enemy copy's fight starts when the host's blocker stood at its slot,
+-- not when this side's blocker copy gets there. Covers scripts that call
+-- SU.y_wait_for_blocker through the table (KR1's mixed walk uses a file
+-- local and is not covered; KR1 bosses that do are harmless: no damage here).
+-- The wrap is the game's loop plus one exit: target_sync kept the host's
+-- `ba` for this blocker, stamped at or after this wait began, at most
 -- HOST_ARRIVED_AGE ticks old, the blocker copy within HOST_ARRIVED_PX. No
--- finder, no position write; the swing does no damage here (the client
--- health hook clears damage_queue).
+-- finder, no position write; the client health hook clears damage_queue.
 --------------------------------------------------------------------------------
 M.HOST_ARRIVED_PX = 48    -- melee_slot 18 px + the blocker copy's lag walk
 M.HOST_ARRIVED_AGE = 60   -- ticks, as target_sync's
@@ -3858,12 +3386,9 @@ function M.remove_wait_blocker_hook()
 end
 
 --------------------------------------------------------------------------------
--- TASK-655 (W11, KRF L22/L13 myrmidon: client heal +125 then the host's hp
--- correction as a damage row): mod_myrmidon_lifesteal is a
--- mod_simple_lifesteal, whose insert heals its source (all/scripts.lua
--- :5675-5681). A host copy's hp is the host's word (events and corrections),
--- so on the client that heal is skipped; the insert returns false as the
--- game's does, so the mod is never kept either way.
+-- mod_myrmidon_lifesteal's insert heals its source. A host copy's hp is the
+-- host's word, so on the client that heal is skipped; the insert returns
+-- false as the game's does, so the mod is never kept either way.
 --------------------------------------------------------------------------------
 M.LIFESTEAL_TEMPLATES = {mod_myrmidon_lifesteal = true}
 
@@ -3915,44 +3440,29 @@ function M.remove_lifesteal_hook()
 end
 
 --------------------------------------------------------------------------------
--- Barrack specials come from the host (TASK-418)
+-- Barrack specials come from the host
 --
--- Each machine's barrack runs its own soldiers (scripts.soldier_barrack
--- .update, all/scripts.lua:1340-1420), so a client copy rolled its own
--- specials: the paladin's attack2 (chance 0.5) and holy strike (0.1, with
--- decal_paladin_holystrike) and the barbarian's twister (0.1 + 0.05 a level)
--- in soldier_pick_melee_attack (all/script_utils.lua:2062-2100), the
--- paladin's healing (mod_healing_paladin, timed action, :1397-1415) and the
--- barbarian's thrown axes (y_soldier_ranged_attacks; the axe itself was
--- already the host's proj, the client's own bullet is blocked).
--- game_templates.lua:1974-2097. On the client a listed soldier copy now:
---   * never wins a chance roll for a melee attack with chance < 1: its
---     fn_chance says no (the game's pick, :2088, tries fn_chance first), so
---     it only swings its plain attack 1;
+-- Each machine's barrack runs its own soldiers, so a client copy rolled its
+-- own specials (paladin attack2/holy strike/healing, barbarian twister/axes,
+-- KRF templar blood strike). On the client a listed soldier copy now:
+--   * never wins a chance roll for a melee attack with chance < 1 (its
+--     fn_chance says no), so it only swings its plain attack 1;
 --   * runs no timed action (healing) and no ranged attack (axes).
--- The host's specials arrive as before: its anims per slot (attack2,
--- holystrike, twister, healing, the throw; anim capture keys a barrack
--- soldier h:<holder>:<slot>), its axe as a proj, its heal as a heal event,
--- and its holy strike decal as a MIRROR copy (decal_paladin_holystrike).
--- mod_healing_paladin has no render (game_templates.lua:9888-9903): the
--- heal is the only thing it does, and that comes as the host's hp.
+-- The host's specials arrive as its anims per slot, its axe as a proj, its
+-- heal as a heal event, its holy strike decal as a MIRROR copy, and the
+-- templar's mod_blood as host_buff.
 --------------------------------------------------------------------------------
--- TASK-487: the KRF templar (a ported tower in any game) the same way: its
--- blood strike, melee attack 2 (chance 0.1, mod "mod_blood"; kr2
--- game_templates.lua:2182-2194), was the copy's own roll and own bleed. The
--- host's comes as its "blood" anim, its sound_hit (below) and its mod_blood
--- as host_buff (host_authority ENEMY_MODIFIERS).
 M.HOST_SPECIALS = { soldier_paladin = true, soldier_barbarian = true,
   soldier_templar = true }
 M.HOLYSTRIKE_DECAL = "decal_paladin_holystrike"
 M.AXE_TEMPLATE = "axe_barbarian"
 -- Counted anims per template (level-end [BARRACK_SPECIAL] lines). The
 -- barbarian's "attack2" is its dual-axe plain swing (on_power_upgrade
--- renames attack -> attack2, twister -> twister2; kr1/game_scripts.lua:1090).
+-- renames attack -> attack2, twister -> twister2).
 M.SPECIAL_ANIMS = {
   soldier_paladin = {attack2 = "attack2", holystrike = "holystrike", healing = "healing"},
   soldier_barbarian = {twister = "twister", twister2 = "twister"},
-  soldier_templar = {blood = "blood"},   -- TASK-487
+  soldier_templar = {blood = "blood"},
 }
 
 -- The counted special a soldier's anim name is, or nil. On M (not HR):
@@ -3992,27 +3502,15 @@ end
 
 -- Client: what the game does with a special this copy no longer starts
 -- itself, done when the host's anim for it is replayed:
---   sound   a timed action's (y_soldier_do_timed_action queues action.sound
---           at its anim start, all/script_utils.lua:1364-1365: the paladin's
---           HealingSound) or a ranged attack's (y_soldier_do_ranged_attack,
---           :1210-1211; none in KR1). The barbarian's axe sound is its
---           bullet's (axe_barbarian sound_events.insert AxeSound,
---           game_templates.lua:8405), played by sys.sound_events when the
---           host's axe copy is inserted (all/systems.lua:2165-2181).
---   signal  a muted melee attack's `signal`: the attack's end emits
---           "soldier-attack" (:1527-1528 area, :1809-1810 loopable,
---           :1878-1879 single). Only the holy strike has one in KR1
---           (game_templates.lua:2012); achievements count it (HOLY_CHORUS,
---           achievements_handlers.lua:370-374). Timed actions, ranged
---           attacks and the twister emit none.
+--   sound   a timed action's or ranged attack's sound queued at anim start
+--           (the barbarian's axe sound comes with the host's axe copy).
+--   signal  a muted melee attack's `signal` ("soldier-attack", counted by
+--           achievements; only the holy strike has one in KR1).
 -- One per copy and anim within SPECIAL_GATE_FACTOR of the action's own
 -- cooldown (else SPECIAL_GATE_S): host replays come at least a cooldown
--- apart, a crafted flood plays once (S418-1). The gap is measured in host
--- ticks (the anim's k, WARDEN-301 r2): a late anim plays on arrival
--- (hold_visual_event), so the client's clock would shrink the gap after
--- it. A copy's host anims never go back in k (a restart makes new copies),
--- so a lower k is a repeat. Only an unstamped anim uses the client's clock
--- (a clock gone back re-arms that one).
+-- apart, a crafted flood plays once. The gap is measured in host ticks (the
+-- anim's k), since a late anim plays on arrival; a lower k is a repeat. Only
+-- an unstamped anim uses the client's clock.
 M.SPECIAL_GATE_FACTOR = 0.5
 M.SPECIAL_GATE_S = 1
 
@@ -4032,7 +3530,7 @@ function HR.special_action(e, n)
     if type(a) == "table" and a.animation == n and type(a.chance) == "number"
         and a.chance < 1 then
       local cd = a.cooldown
-      if melee.cooldown and a.shared_cooldown then cd = melee.cooldown end   -- SU:2077
+      if melee.cooldown and a.shared_cooldown then cd = melee.cooldown end
       return a, "melee", cd
     end
   end
@@ -4043,7 +3541,7 @@ end
 -- records it. k: the host tick of the anim, or nil (unstamped). A k outside
 -- the held-event window (k_in_window: not whole, too far behind, or past the
 -- newest host tick seen) is a repeat and is not recorded, so a far-future k
--- can't step past the gate and a huge one can't mute the copy (S419-1).
+-- can't step past the gate and a huge one can't mute the copy.
 function HR.special_gated(e, n, gate, k, store)
   if k ~= nil then
     if not (finite_number(k) and k_in_window(k, store.tick or 0)) then return true end
@@ -4084,9 +3582,8 @@ function HR.special_sound(e, n, k, store)
     S:queue(a.sound)
     HR.tally_count("special_sound")
   end
-  -- TASK-487: a muted melee attack's hit sound (SU queues sound_hit at the
-  -- hit, all/script_utils.lua:1854; the templar's TemplarArterial), here at
-  -- the replay. No KR1 barrack special has one.
+  -- A muted melee attack's hit sound (SU queues sound_hit at the hit; the
+  -- templar's), here at the replay. No KR1 barrack special has one.
   if kind == "melee" and type(a.sound_hit) == "string" and type(S) == "table"
       and type(S.queue) == "function" then
     S:queue(a.sound_hit, a.sound_hit_args)
@@ -4149,16 +3646,12 @@ function HR.remove_special_hooks()
 end
 
 --------------------------------------------------------------------------------
--- KRO blade dance (TASK-419)
+-- KRO blade dance
 --
--- soldier_blade's timed attack 1 (KRO game_scripts soldier_blade.update):
--- per hit its script finds the next enemy (U.find_enemies_in_range, nil on
--- the client), SU.stun_inc's it, moves onto its melee slot
--- (U.melee_slot_position rank 1), queues bda.sound, starts dance_hit1/2/3,
--- waits the anim and SU.stun_dec's it. After the last hit it moves back,
--- plays dance_in and counts AC:inc_check("BLADE_DANCE"). No modifier and no
--- signal.emit, so the client copy (its anims replayed, its script frozen)
--- danced in place and the enemies walked on.
+-- Per hit soldier_blade's script finds an enemy (finder nil on the client),
+-- stuns it, moves onto its melee slot, plays dance_hit1/2/3 and unstuns it;
+-- then moves back, plays dance_in and counts BLADE_DANCE. No modifier and no
+-- signal, so the client copy would dance in place while enemies walked on.
 -- Host: an SU.stun_inc on an enemy from a dancing soldier_blade's own script
 -- is noted; the dance_hit anim that follows in the same resume (no yield
 -- between) sends that enemy's host id as the anim's tid.
@@ -4272,7 +3765,7 @@ end
 -- Client: the host's tid, a live host enemy copy within the dance's range
 -- of where the copy stood. tid is only a lookup: any value is taken (host
 -- ids have no top, host_authority.lua spawn_id_refused) and one that names
--- no such copy drops only the target; the anim still plays (WARDEN-301 r1).
+-- no such copy drops only the target; the anim still plays.
 function HR.dance_target_ok(e, d, t, store)
   if type(t) ~= "table" or not t.enemy or not t._host_spawned or t.pending_removal
       or store.entities[t.id] ~= t or type(t.pos) ~= "table"
@@ -4388,32 +3881,22 @@ function HR.dance_reset()
 end
 
 --------------------------------------------------------------------------------
--- J.T.'s dying (TASK-120)
+-- J.T.'s dying
 --
--- J.T. (eb_jt; only data/waves/level09_waves_campaign.lua spawns him) dies in
--- two steps. A lethal hit runs his on_damage (kr1/game_scripts.lua:4957-4974),
--- which refuses the damage and sets `dying` with its writes; his script then
--- plays `death`, shows the tap decal and waits for a click on his body
--- (:4988-5001), and only after the click sets hp = 0 and kills every enemy
--- (:5008-5016). The client never runs on_damage (its damage_queue is
--- cleared), so its copy never got `dying`: no decal to click, and once the
--- host's death came its script looped without a yield (the empty `not cont`
--- branch :5076-5077 after a walk that returns at once on `dead`,
--- all/script_utils.lua:2753-2754), and player 2's game stopped (TASK-133 run).
+-- J.T. (KR1 level 9 campaign) dies in two steps: a lethal hit runs his
+-- on_damage, which refuses the damage and sets `dying`; his script then waits
+-- for a click on his body before hp = 0. The client never runs on_damage, so
+-- without help its copy never got `dying`, and after the host's death its
+-- script looped without a yield and hung the client.
 -- Host: at the end of the health pass of tick D in which `dying` turned true,
 -- `jdy` {eid, k = D + 1}: k is the main_script pass that first reads it.
--- Client: held like bsig and written just before that pass (the end of its
--- health pass of D): exactly on_damage's writes (jt_dying_writes). Only on
--- the host's J.T. copy (note_boss_copy) on level 9 campaign (security S129-1,
--- checklist 2026-12-15 items 26-29). A full hold applies it now.
--- Fallback (item 30), whatever the hold did: a death the client is about to
--- give a J.T. copy whose `dying` is not set (die, dmg to hp <= 0, the kill
--- correction in host_authority, any hp <= 0 the death gate sees) makes the
--- same writes first. ignore_damage then keeps the health pass from marking it
--- dead, and the script takes its dying branch, which yields. Once the host's
--- J.T. is dead (_mp_host_dead), a copy still waiting for its click (a routed
--- tap lost, or none) is given it by the death gate (jt_guard), so it ends as
--- the host's did; level 9 campaign copy only.
+-- Client: held like bsig and written just before that pass: exactly
+-- on_damage's writes (jt_dying_writes), only on the host's J.T. copy on level
+-- 9 campaign. A full hold applies it now.
+-- Fallback: any death the client is about to give a J.T. copy without
+-- `dying` makes the same writes first, so the script takes its yielding dying
+-- branch. Once the host's J.T. is dead, a copy still waiting for its click
+-- is given it by the death gate (jt_guard).
 --------------------------------------------------------------------------------
 
 local function game_su()
@@ -4431,10 +3914,9 @@ local function jt_copy_alive(e)
     and not e.pending_removal
 end
 
--- on_damage's writes (GS:4961-4970) and nothing else: no hp, no click, no
--- signal. The host's breath wait ends on the stun at once (SU:2376-2383), so
--- a breath hold ends here too; his freeze anim runs to its end first
--- (GS:5033-5062, no break), so that hold stays.
+-- on_damage's writes and nothing else: no hp, no click, no signal. The
+-- host's breath wait ends on the stun at once, so a breath hold ends here
+-- too; his freeze anim runs to its end first, so that hold stays.
 local function jt_dying_writes(e, store)
   e.dying = true
   if type(e.health_bar) == "table" then e.health_bar.hidden = true end
@@ -4451,7 +3933,7 @@ local function jt_dying_writes(e, store)
 end
 
 --- Client: before any death of a J.T. copy whose `dying` is not set, the
---- dying writes (checklist item 30). Any level: it only stops the hang.
+--- dying writes. Any level: it only stops the hang.
 function M.jt_dying_first(e, store, why)
   if M._is_host or type(store) ~= "table" or not jt_copy_alive(e) or e.dying == true then
     return false
@@ -4464,11 +3946,11 @@ function M.jt_dying_first(e, store, why)
   return true
 end
 
--- Client: the copy a jdy event may apply to (item 28), or nil.
+-- Client: the copy a jdy event may apply to, or nil.
 local function jt_dying_target(eid, store)
   local e = store.entities[eid]
   if not jt_copy_alive(e) or not jt_level(store) then return nil end
-  -- W9: noted now when M.init's reset_casts cleared his note (as the queen's).
+  -- Noted now when M.init's reset_casts cleared his note (as the queen's).
   if M._jt_copy == nil then M.note_boss_copy(e) end
   if e ~= M._jt_copy then return nil end
   local ls = M._lockstep
@@ -4524,7 +4006,7 @@ end
 
 -- Client: a jdy event from a batch (event_ok has checked it). A stamp outside
 -- the trust window, or none, is due now. A full hold applies it now: a lost
--- `dying` is the hang (item 27).
+-- `dying` is the hang.
 local function apply_jt_dying(ev, store)
   local now = store.tick or 0
   local st = M._jt_stats
@@ -4544,7 +4026,7 @@ local function apply_jt_dying(ev, store)
 end
 
 -- Client, start of the health pass, after the death gate: a J.T. copy at
--- hp <= 0 without `dying` gets the writes first (item 30), and the level 9
+-- hp <= 0 without `dying` gets the writes first, and the level 9
 -- copy still waiting for its click once the host's J.T. is dead gets it.
 local function jt_guard(e, store)
   local h = e.health
@@ -4553,7 +4035,7 @@ local function jt_guard(e, store)
     return
   end
   if M._jt_copy == nil and e._mp_host_dead and jt_copy_alive(e) and jt_level(store) then
-    M.note_boss_copy(e)   -- W9, as jt_dying_target
+    M.note_boss_copy(e)   -- as jt_dying_target
   end
   if e._mp_host_dead and h.ignore_damage == true and e == M._jt_copy and jt_level(store)
       and type(e.ui) == "table" and e.ui.clicked == nil then
@@ -4597,15 +4079,11 @@ local function capture_jt_dying(entity, store, k)
   boss_log("[JT_DYING] host sent dying for id=%d k=%d (tick %d)", entity.id, k + 1, k)
 end
 
--- Client (TASK-493): enemies whose health.on_damage only sets their own walk
--- speed from their hp. KRO's twilight golem (kr3 game_scripts.lua:10943-10957)
--- slows 5% per 100 hp lost, to 30%. The client never runs on_damage (its
--- damage_queue is cleared), so its copy kept full speed and walked ahead
--- (L14: 44% of pos pairs >= 32 px). The host's health pass calls on_damage
--- before the hit lowers hp (all/systems.lua:979), so the copy's runs on its
--- hp before the host's event writes the new one. on_damage reads no damage
--- field, writes only motion.max_speed*, and gives the same speed when run
--- again at the same hp. A heal changes no speed in the game, so none here.
+-- Client: enemies whose health.on_damage only sets their own walk speed from
+-- their hp (KRO's twilight golem). The client never runs on_damage, so its
+-- copy kept full speed and walked ahead. As in the host's health pass,
+-- on_damage runs before the host's event writes the new hp. It reads no
+-- damage field and is idempotent at a given hp; a heal changes no speed.
 M.SPEED_ON_DAMAGE = {enemy_twilight_golem = true}
 
 function M.speed_on_damage(entity, store)
@@ -4622,8 +4100,7 @@ function M.speed_on_damage(entity, store)
     t.spd_skipped = (t.spd_skipped or 0) + 1
     return
   end
-  -- The game's damage component fields (all/components.lua:83-99), at their
-  -- defaults: a listed on_damage reads none, and a held event has no `v`.
+  -- The game's damage component fields, at their defaults: a listed on_damage reads none, and a held event has no `v`.
   local d = {value = 0, damage_type = 0, reduce_armor = 0, reduce_magic_armor = 0,
     damage_result = 0, target_id = entity.id}
   if pcall(h.on_damage, entity, store, d) then
@@ -4635,7 +4112,7 @@ end
 
 -- Apply one host HP event now. A dmg/heal whose hp is not a finite number
 -- is dropped and counted: the game's health pass would throw on it every
--- frame (security P-4). A death (die, or dmg to hp <= 0) also marks the
+-- frame. A death (die, or dmg to hp <= 0) also marks the
 -- entity _mp_host_dead, so the death gate lets it die in the next pass even
 -- when no host death tick is known (stamp rejected, queue/map full, untimed).
 local function apply_hp_event(ev, store)
@@ -4651,25 +4128,24 @@ local function apply_hp_event(ev, store)
     end
     local entity = hp_event_target(ev, store)
     if entity and entity.health and not entity.health.dead then
-      -- A J.T. copy is made dying before a lethal hp, a heal to <= 0 too
-      -- (TASK-120, item 30, S120-1).
+      -- A J.T. copy is made dying before a lethal hp, a heal to <= 0 too.
       if ev.hp <= 0 then M.jt_dying_first(entity, store, ev.t) end
-      if ev.t == "dmg" then M.speed_on_damage(entity, store) end   -- TASK-493
+      if ev.t == "dmg" then M.speed_on_damage(entity, store) end
       entity.health.hp = ev.hp
       if ev.t == "dmg" and ev.hh ~= nil then pcall(M.client_hero_hit, ev, entity, store) end
       if ev.t == "dmg" and ev.hp <= 0 then
         -- A soldier killed by this dmg gets its death line here; the host's
-        -- die in the same pass then finds it marked and adds none (TASK-097).
+        -- die in the same pass then finds it marked and adds none.
         if is_slot_event(ev) and not entity._mp_host_dead then
           soldier_died_here(ev, entity, store)
         end
-        -- Its revive verdict is the host's first after this tick (TASK-245).
+        -- Its revive verdict is the host's first after this tick.
         if is_slot_event(ev) and finite_number(ev.k) then entity._mp_host_death_k = ev.k end
         entity._mp_host_dead = true
-        entity._mp_anim_freeze_until = M.death_hold(entity, store)   -- TASK-558
+        entity._mp_anim_freeze_until = M.death_hold(entity, store)
       end
-      -- A hit pauses regen as in the game's damage pass (systems.lua:1015-1016),
-      -- which the client skips; else its soldier heals before the host's.
+      -- A hit pauses regen as in the game's damage pass, which the client
+      -- skips; else its soldier heals before the host's.
       if ev.t == "dmg" and is_slot_event(ev) and type(entity.regen) == "table" then
         entity.regen.last_hit_ts = store.tick_ts
       end
@@ -4677,29 +4153,29 @@ local function apply_hp_event(ev, store)
   elseif ev.t == "die" then
     -- Trigger death via HP = -9999 (lets game's death pipeline run)
     local entity = hp_event_target(ev, store)
-    -- The host raggified it (TASK-265): taken out as there, no death.
+    -- The host raggified it: taken out as there, no death.
     if ev.rg == true and entity and entity.health and not entity.health.dead
         and M.rag_apply(entity, store) then
       return
     end
-    -- An archmage twister picked it up (TASK-489): taken out as there, no death.
+    -- An archmage twister picked it up: taken out as there, no death.
     if ev.tw == true and entity and entity.health and not entity.health.dead
         and M.twister_apply(entity, store) then
       return
     end
     -- An Umbra piece its copy called back goes to its path end instead, for
-    -- the copy's regroup (TASK-275, WARDEN-127).
+    -- the copy's regroup.
     local bm = entity and entity.call_back == true and package.loaded["mod.net.boss_mirror"]
     if bm and bm.piece_die(M, entity, store) then return end
     if entity and entity.health and not entity.health.dead then
       local noted = entity._mp_host_dead
-      M.jt_dying_first(entity, store, "die")   -- TASK-120, item 30
+      M.jt_dying_first(entity, store, "die")
       entity.health.hp = -9999
       entity._mp_host_dead = true
-      if ev.dt ~= nil then M.apply_death_types(entity, ev.dt) end   -- TASK-414
+      if ev.dt ~= nil then M.apply_death_types(entity, ev.dt) end
       -- Its script plays the death in the next pass (y_soldier_death), not
-      -- after a leftover attack freeze (TASK-067). A saurian king's hammer
-      -- stand ends where the host's reads the death (TASK-558).
+      -- after a leftover attack freeze. A saurian king's hammer stand ends
+      -- where the host's reads the death.
       entity._mp_anim_freeze_until = M.death_hold(entity, store)
       if is_slot_event(ev) and not noted then
         soldier_died_here(ev, entity, store)
@@ -4716,14 +4192,14 @@ local function apply_on_arrival(ev, store)
   apply_hp_event(ev, store)
 end
 
--- Client (security S356-1/S356-2, TASK-364): the fields each held anim,
--- proj, tpm, srv and ecast keeps, the ones its replay reads:
+-- Client: the fields each held anim, proj, tpm, srv and ecast keeps, the
+-- ones its replay reads:
 --   anim: play_held_visual (t k), apply_anim_event (eid n fx idx),
---         client_dash_start (mx my n), HR.dance_step (tid, TASK-419: a
---         lookup only, checked there by HR.dance_target_ok, not by event_ok);
+--         client_dash_start (mx my n), HR.dance_step (tid: a lookup only,
+--         checked there by HR.dance_target_ok, not by event_ok);
 --   proj: play_held_visual (t k), apply_proj_event (tmpl fx fy tx ty bfx bfy
 --         tid sid ft g dl df dmn dmx shx si fl sdl cn bh bs pf sh ss),
---         M.rng_shot_seen (se, tmpl; TASK-526),
+--         M.rng_shot_seen (se, tmpl),
 --         M.apply_proj_mod (bm mdu), M.apply_proj_payload (pd), M.slot_apply
 --         (sid pf rm tid tx ty);
 --   tpm:  release_bucket (t), M.apply_tpm (k eid tmpl no du nf);
@@ -4739,8 +4215,8 @@ M.HELD_FIELDS = {
   tpm = {"t", "k", "tmpl", "eid", "no", "du", "sf", "nf", "dpi", "dspi", "dni", "ds"},
   srv = {"t", "k", "bh", "bs", "hp"},
   ecast = {"t", "k", "eid", "n"},
-  pop = {"t", "k", "n", "e", "ot"},   -- TASK-414
-  -- W23B-03: a held MIRROR copy (M.hold_fx), every field fx capture writes
+  pop = {"t", "k", "n", "e", "ot"},
+  -- A held MIRROR copy (M.hold_fx), every field fx capture writes
   fx = {"t", "k", "tmpl", "hid", "x", "y", "pf", "fl", "nm", "du", "dl", "n", "lv", "al",
     "src", "tgt"},
 }
@@ -4774,9 +4250,8 @@ function M.held_scalar_ok(v)
     or (tv == "string" and #v <= M.HELD_STR_MAX)
 end
 
--- S541-2 (TASK-566): every field M.held_copy keeps for ev.t is such a value
--- (a proj's sh, ss, si and sdl had no check off the spike, spine and slot
--- paths), so event_ok drops a bad one instead of it unholding the event.
+-- Every field M.held_copy keeps for ev.t is such a value, so event_ok drops
+-- a bad one instead of it unholding the event.
 function M.held_fields_ok(ev)
   local keys = M.HELD_FIELDS[ev.t] or {}
   for i = 1, #keys do
@@ -4785,16 +4260,15 @@ function M.held_fields_ok(ev)
   return true
 end
 
--- Client: count an event that could not be held as a copy (TASK-364).
+-- Client: count an event that could not be held as a copy.
 function M.held_bad(ev)
   HR.tally_count("held_bad_" .. tostring(ev.t))
 end
 
--- Client (security N-4, TASK-356): the copy of a host dmg/heal/die that is
--- held, with only the fields the replay reads (apply_hp_event,
+-- Client: the copy of a host dmg/heal/die that is held, with only the fields the replay reads (apply_hp_event,
 -- hp_event_target, soldier_died_here, release_bucket), or nil when one has a
 -- type its reader can't use (the event is then applied now, not held). The
--- host's v is kept only with a hero hit's hh (TASK-478, M.client_hero_hit),
+-- host's v is kept only with a hero hit's hh (M.client_hero_hit),
 -- tmpl never; anything else is junk.
 function M.hp_held_copy(ev)
   local hp, rg, bh, bs = ev.hp, ev.rg, ev.bh, ev.bs
@@ -4802,10 +4276,10 @@ function M.hp_held_copy(ev)
       or (bh ~= nil and not holder_ok(bh)) or (bs ~= nil and not slot_ok(bs)) then
     return nil
   end
-  if ev.dt ~= nil and type(ev.dt) ~= "number" then return nil end   -- TASK-414
+  if ev.dt ~= nil and type(ev.dt) ~= "number" then return nil end
   local c = {t = ev.t, k = ev.k, hp = hp, rg = rg, bh = bh, bs = bs, dt = ev.dt}
-  if ev.t == "die" and ev.tw == true then c.tw = true end   -- TASK-489
-  -- TASK-478: a hero hit's hero (event_ok checked it) and its damage.
+  if ev.t == "die" and ev.tw == true then c.tw = true end
+  -- A hero hit's hero (event_ok checked it) and its damage.
   if ev.t == "dmg" and type(ev.hh) == "string" and #ev.hh <= M.HELD_STR_MAX then
     c.hh = ev.hh
     c.v = finite_number(ev.v) and ev.v or nil
@@ -4820,7 +4294,7 @@ end
 -- Client: queue a tick-stamped host HP event until the client's health pass
 -- of tick ev.k. Returns false when it must be applied now instead: no
 -- client health hook, a stamp outside the trust window, a non-number id, a
--- field of a bad type (TASK-356), or a full queue/death map (all O(1),
+-- field of a bad type, or a full queue/death map (all O(1),
 -- nothing is dropped). Only M.hp_held_copy's copy is held.
 local function hold_hp_event(ev, store)
   if not death_sync_active(store) then return false end
@@ -4831,7 +4305,7 @@ local function hold_hp_event(ev, store)
     if ev.k ~= nil then st.rejected = st.rejected + 1 end
     return false
   end
-  -- A barrack soldier event (bh/bs, TASK-064) is held like the others and
+  -- A barrack soldier event (bh/bs) is held like the others and
   -- resolved to this side's soldier when it is applied. It notes no host
   -- death tick: that map and the death gate are for host-spawned enemies.
   local slot_ev = is_slot_event(ev)
@@ -4875,7 +4349,7 @@ local function hold_hp_event(ev, store)
   return true
 end
 
--- Client (TASK-235): hold a host anim or proj stamped k in the same buckets,
+-- Client: hold a host anim or proj stamped k in the same buckets,
 -- released at the start of the client's health pass of tick k, after its
 -- main_script pass, as on the host (the anim starts at k's tick_ts; a proj
 -- queued then is inserted at k + 1, as the host's). Returns false when it
@@ -4906,7 +4380,7 @@ local function hold_visual_event(ev, store)
     c.early = c.early + 1
     return false
   end
-  local held = M.held_copy(ev)   -- TASK-364
+  local held = M.held_copy(ev)
   if not held then
     M.held_bad(ev)
     c.early = c.early + 1
@@ -4927,22 +4401,21 @@ local function hold_visual_event(ev, store)
   return true
 end
 
--- Client: the enemy an ecast event names (TASK-093), or nil: a live
--- host-spawned enemy under its host id whose own template lists that
--- animation. A hero, tower, soldier, client-local id or unlisted enemy or
--- animation never matches.
+-- Client: the enemy an ecast event names, or nil: a live host-spawned enemy
+-- under its host id whose own template lists that animation. A hero, tower,
+-- soldier, client-local id or unlisted enemy or animation never matches.
 local function cast_target(ev, store)
   local e = store.entities[ev.eid]
-  -- TASK-489: a cast in the copy's first update (k = its insert tick) is
+  -- A cast in the copy's first update (k = its insert tick) is
   -- released at the end of tick k - 1, while the copy, held to its spawn
   -- stamp, still waits in pending_inserts (in the store at the start of k).
   if e == nil then e = M.pending_copy(store, ev.eid) end
   if type(e) ~= "table" or not e.enemy or not e._host_spawned or e.hero then return nil end
   if e.pending_removal or type(e.health) ~= "table" or e.health.dead then return nil end
-  -- The host killed it (N-330-1, TASK-332): a stand now would delay its death.
+  -- The host killed it: a stand now would delay its death.
   if e._mp_host_dead then return nil end
   if type(e.main_script) ~= "table" then return nil end
-  -- J.T. dying (TASK-120): the host's breath can start in the resume that
+  -- J.T. dying: the host's breath can start in the resume that
   -- also starts his death; a hold now would delay the copy's death.
   if e.dying == true then return nil end
   local hold = cast_hold_s(e.template_name, ev.n)
@@ -4950,7 +4423,7 @@ local function cast_target(ev, store)
   return e, hold
 end
 
--- Client (TASK-489): the host-spawned copy with this host id that waits in
+-- Client: the host-spawned copy with this host id that waits in
 -- store.pending_inserts, or nil. Only the first PENDING_SCAN_MAX entries are
 -- looked at, so a flood of ecasts for missing ids costs a bounded scan each
 -- (the batch budget bounds the count).
@@ -4971,7 +4444,7 @@ local function cast_drop(what, ev)
   log.debug("[ENEMY_CAST] %s for id=%s dropped: %s", tostring(ev.n), tostring(ev.eid), what)
 end
 
--- Client (TASK-558): a cast that set a new hold on copy e at ts. Its stun
+-- Client: a cast that set a new hold on copy e at ts. Its stun
 -- checks (CAST_STUN_CHECKS) are watched while that hold stands; any older
 -- watch on e ends. Past MAX_STUN_WATCH copies the hold runs whole.
 function M.stun_watch(e, n, ts)
@@ -4989,12 +4462,11 @@ function M.stun_watch(e, n, ts)
   M._stun_watch_n = M._stun_watch_n + 1
 end
 
--- Client (TASK-558), from the host's death of copy e (dmg to <= 0 or die,
--- held to the start of the health pass of its tick k, store.tick_ts that of
--- k): the new end of its hold, or nil. In a watched hold the host's script
--- reads the death only at the next of its death checks after k (its loop
--- tops, kr2 :10520, then :10499) or at the stand's end, and plays its death there;
--- the copy stands until then too. Any other hold ends now.
+-- Client, from the host's death of copy e (dmg to <= 0 or die, held to the
+-- start of the health pass of its tick k): the new end of its hold, or nil.
+-- In a watched hold the host's script reads the death only at its next death
+-- check after k (a loop top) or at the stand's end; the copy stands until
+-- then too. Any other hold ends now.
 -- The host's lethal dmg and its die both come: the second keeps the first's.
 function M.death_hold(e, store)
   local f = e._mp_anim_freeze_until
@@ -5036,13 +4508,13 @@ function M.stun_cut_tick(store)
       if type(e.unit) == "table" and e.unit.is_stunned then
         e._mp_anim_freeze_until = nil
         -- The hold it no longer stands goes back to its budget: the host's
-        -- next stop can come 5 s after the stun ends (ha.ts, kr2 :10512).
+        -- next stop can come 5 s after the stun ends.
         local b = M.CAST_HOLD_BUDGET[e.template_name]
         if b and type(e._mp_hold_budget) == "number" then
           e._mp_hold_budget = math.min(b.burst, e._mp_hold_budget + (w.untl - ts))
         end
         -- Its stop window ends here and its cues still due are not made: the
-        -- host's script left its hammer at this check (TASK-558 r2).
+        -- host's script left its hammer at this check.
         if type(e._mp_stop_end) == "number" then
           e._mp_stop_end = math.min(e._mp_stop_end, ts)
         end
@@ -5061,7 +4533,7 @@ function M.stun_cut_tick(store)
   end
 end
 
--- Client (S558-2): the hold a new (not replayed) cast on copy e at ts may
+-- Client: the hold a new (not replayed) cast on copy e at ts may
 -- take, and whether it opens a stop window (CAST_STOP_WINDOW), or nil when
 -- it must not hold: its last window ended less than `walk` s ago.
 function M.stop_window(e, hold, ts, win)
@@ -5073,7 +4545,7 @@ function M.stop_window(e, hold, ts, win)
   return math.min(hold, win.s), true
 end
 
--- Client (TASK-558 r2): S:queue a cue `f` frames on, as the host's script.
+-- Client: S:queue a cue `f` frames on, as the host's script.
 function M.hammer_sound(name, f)
   local S = package.loaded["sound_db"]
   if type(S) == "table" and type(S.queue) == "function" and type(name) == "string" then
@@ -5088,7 +4560,7 @@ function M.hammer_fx_drop(e)
   end
 end
 
--- Client (TASK-558 r2): a hammer_loop played or replayed on copy e at ts,
+-- Client: a hammer_loop played or replayed on copy e at ts,
 -- inside its stop window: its sound now (fts(3) on) and its two hits due
 -- fts(11) and fts(29) on (M.hammer_fx_tick). The i-th loop of a window
 -- shakes with the host's amplitudes (2i - 1) / 8 and 2i / 8; past the 4th
@@ -5109,9 +4581,8 @@ function M.hammer_fx_queue(e, ts, store)
     and e.timed_attacks.list[1]
   local snd = type(ta) == "table" and type(ta.sound) == "string" and ta.sound or nil
   M.hammer_sound(snd, M.SAURIAN_SOUND_F)
-  -- y_wait's clock (all/utils.lua:194-206, tick_ts = tick * TICK_LENGTH,
-  -- all/simulation.lua:103) from the loop's tick, so each hit falls on the
-  -- host's tick to the float.
+  -- y_wait's clock (tick_ts = tick * TICK_LENGTH) from the loop's tick, so
+  -- each hit falls on the host's tick to the float.
   local tl = type(store) == "table" and tonumber(store.tick_length)
   local base = (tl and tl > 0) and math.floor(ts / tl + 0.5) * tl or ts
   M._hammer_fx[e] = {e = e, j = 1, base = base, hits = {
@@ -5122,9 +4593,8 @@ end
 -- Client, end of the health pass of tick T (release_casts): the hits due at
 -- T (y_wait's test, from the loop's tick or the last hit's), as the host's
 -- hammer_hit in its script pass of T: the quake, its loop's second sound
--- after the first hit, and a local aura_screen_shake (all/scripts.lua:4384,
--- only store.world_offset; the insert filter lets it through as a local
--- entity). Queued now, it goes in at T + 1 as the host's. A copy gone from
+-- after the first hit, and a local aura_screen_shake (it only writes
+-- store.world_offset; the insert filter lets it through as a local entity). Queued now, it goes in at T + 1 as the host's. A copy gone from
 -- the store makes no more.
 function M.hammer_fx_tick(store)
   if M._hammer_fx_n == 0 then return end
@@ -5139,7 +4609,7 @@ function M.hammer_fx_tick(store)
       p.base = now
       M.hammer_sound(M.SAURIAN_QUAKE, M.SAURIAN_QUAKE_F)
       if h.snd then M.hammer_sound(h.snd, M.SAURIAN_HIT_SOUND_F) end
-      local slot = M._hammer_shake_i % M.HAMMER_SHAKE_N + 1   -- S558-3: the 8th-last
+      local slot = M._hammer_shake_i % M.HAMMER_SHAKE_N + 1   -- the 8th-last
       local old = M._hammer_shakes[slot]
       local busy = type(old) == "number" and now - old < M.HAMMER_SHAKE_SPAN
       local a = not busy and type(E) == "table" and type(E.create_entity) == "function"
@@ -5183,7 +4653,7 @@ local function play_cast(ev, store, tick, ts, how)
   if type(start) ~= "function" then return cast_drop("unknown", ev) end
   M._cast_tick_n = M._cast_tick_n + 1
   local looped = M.ENEMY_CAST_LOOPED[e.template_name]
-  -- TASK-558 r3: a HOST_SWING swing opens no stop window; its hold is taken
+  -- A HOST_SWING swing opens no stop window; its hold is taken
   -- from the budget only where the copy stands for it (swing_after). A cast
   -- in a swing's stand is no replay (a late swing's stand can still run when
   -- the host's next hammer starts).
@@ -5192,9 +4662,9 @@ local function play_cast(ev, store, tick, ts, how)
     and (not M.HOST_SWING[e.template_name] or e._mp_cast_n ~= M.HOST_SWING[e.template_name])
     and type(e._mp_anim_freeze_until) == "number" and ts < e._mp_anim_freeze_until
   local win, opens = not replay and not swing and M.CAST_STOP_WINDOW[e.template_name], false
-  if win then   -- S558-2
+  if win then
     hold, opens = M.stop_window(e, hold, ts, win)
-    -- TASK-606: no new window within swing_walk of a no-walk swing's stand end.
+    -- No new window within swing_walk of a no-walk swing's stand end.
     local nw = e._mp_swing_nw_end
     if opens and win.swing_walk and type(nw) == "number" and ts < nw + win.swing_walk then
       hold = nil
@@ -5204,12 +4674,12 @@ local function play_cast(ev, store, tick, ts, how)
       return cast_drop("stop", ev)
     end
   end
-  if not replay and not swing and not M.cast_hold_take(e, hold, ts) then   -- TASK-332 r2
+  if not replay and not swing and not M.cast_hold_take(e, hold, ts) then
     M._cast_tick_n = M._cast_tick_n - 1
     return cast_drop("share", ev)
   end
   if opens then e._mp_stop_ts, e._mp_stop_end, e._mp_stop_loops = ts, ts + win.s, 0 end
-  if swing then   -- TASK-533: its own swing, released
+  if swing then   -- its own swing, released
     e._mp_swing_due, e._mp_swing_hold = ts, hold
     e._mp_cast_ts, e._mp_cast_n = ts, ev.n
     st.played = st.played + 1
@@ -5223,7 +4693,7 @@ local function play_cast(ev, store, tick, ts, how)
   e._mp_cast_n = ev.n
   if not replay then
     e._mp_anim_freeze_until = ts + hold
-    M.stun_watch(e, ev.n, ts)   -- TASK-558
+    M.stun_watch(e, ev.n, ts)
   end
   if M.CAST_HIT_FX[e.template_name] == ev.n then pcall(M.hammer_fx_queue, e, ts, store) end
   st.played = st.played + 1
@@ -5247,7 +4717,7 @@ local function apply_cast(ev, store)
     if #M._cast_held >= M.MAX_HELD_CASTS then
       st.overflow = st.overflow + 1
     else
-      local held = M.held_copy(ev)   -- TASK-364: else played now
+      local held = M.held_copy(ev)   -- else played now
       if held then
         M._cast_held[#M._cast_held + 1] = held
         if #M._cast_held > st.held_max then st.held_max = #M._cast_held end
@@ -5274,9 +4744,9 @@ local function release_casts(store)
   if last ~= nil and now < last then
     for i = 1, #M._cast_held do cast_drop("gone", M._cast_held[i]) end
     M._cast_held = {}
-    M._stun_watch, M._stun_watch_n = {}, 0   -- TASK-558
+    M._stun_watch, M._stun_watch_n = {}, 0
     M._hammer_fx, M._hammer_fx_n = {}, 0
-    M._hammer_shakes, M._hammer_shake_i = {}, 0   -- TASK-569: a restart's shakes afresh
+    M._hammer_shakes, M._hammer_shake_i = {}, 0   -- a restart's shakes afresh
     return
   end
   -- The hits due at T (their checks judged at T - 1) before the checks at T + 1.
@@ -5296,38 +4766,25 @@ local function release_casts(store)
 end
 
 --------------------------------------------------------------------------------
--- Boss phase signals (TASK-129)
+-- Boss phase signals
 --
--- Vez'nan's script (scripts.eb_veznan.update, kr1/game_scripts.lua:5239-5546)
--- moves to his next phase only when this.phase_signal is set: by the level
--- script ("welcome", data/levels/level12.lua:38; "descend", :52) and by his
--- on_damage (true on a lethal hit in battle or demon, GS:5217-5236). On the
--- client neither reaches the host's copy: the level script's boss is this
--- side's own, which host_authority blocks, and the client's damage_queue is
--- cleared, so on_damage never runs. The host sends each signal as `bsig`
--- {eid = host id, s = signal, k = host tick of the main_script pass that
--- reads it}; the client sets it on its copy just before its own pass of tick
--- k (held like ecast, or on arrival when late):
---   welcome, descend: k is the tick the host's phase becomes welcome or
---     pre_battle (set right after the read, GS:5349, :5418). The host can be
---     in a taunt or a cast when descend is written; the copy then waits in
---     its tower (its own casts and castle taunts are off) and reads it on
---     the host's tick.
---   true: set in the health pass of tick T, after main_script (all/game.lua:
---     43-62), so first read at T + 1: k = T + 1.
--- A signal is set only while the copy's script waits for it: started, its
--- phase_signal nil, and in the phase that waits for that value (M.BOSS_SIGNALS
--- waits / damage). Each wait clears phase_signal as it starts (GS:5342,
--- :5374, :5439, :5489), so a signal set before would be lost and the copy
--- would stay in that phase, and the level would never end here. Signals for
--- one copy are set in host order. The client's level script keeps waiting
--- on its own blocked boss (level12.lua:40, :54, :64): after each health pass
--- that object takes the copy's phase, so the script blocks the towers, sets
--- the outcome and ends (all/systems.lua:121-138), and victory can come
--- (:205) once the copy removes itself at death-end (GS:5543-5545).
+-- A boss script (e.g. Vez'nan) moves to its next phase only when
+-- this.phase_signal is set, by the level script or its on_damage. Neither
+-- reaches the client's copy (the level's boss is this side's own, blocked;
+-- on_damage never runs here). The host sends each signal as `bsig` {eid = host
+-- id, s = signal, k = host tick of the main_script pass that reads it}; the
+-- client sets it on its copy just before its own pass of tick k (held like
+-- ecast, or on arrival when late). A `true` from on_damage is set in the
+-- health pass of T, after main_script, so k = T + 1.
+-- A signal is set only while the copy's script waits for it (started,
+-- phase_signal nil, in the phase that waits for that value): each wait
+-- clears phase_signal as it starts, so an early one would be lost and the
+-- level would never end. Signals for one copy are set in host order. The
+-- client's level script follows its own blocked boss, which takes the copy's
+-- phase after each health pass, so victory comes as on the host.
 --------------------------------------------------------------------------------
 
--- The boss the level script made on this side (level12.lua:32), or nil.
+-- The boss the level script made on this side, or nil.
 local function level_boss(store)
   local level = store.level
   local b = type(level) == "table" and level.boss or nil
@@ -5349,19 +4806,17 @@ local function send_boss_signal(b, s, k, store, hp, p, r)
   local st = M._boss_stats
   st.sent = st.sent + 1
   if s == "shield" then st.sh_sent = st.sh_sent + 1 end
-  -- Shield hps come up to 10 a second: debug, not the info budget (TASK-275).
+  -- Shield hps come up to 10 a second: debug, not the info budget.
   local out = s == "shield" and log.debug or boss_log
   out("[BOSS_SIGNAL] host sent %s for id=%d %s k=%d (phase %s, tick %d)", tostring(s),
     b.id, tostring(b.template_name), k, tostring(b.phase), store.tick)
 end
 
--- Host (TASK-275): the numbers of a level group's phase_params the boss's
--- script unpacks (level11.lua boss_waves "powers": {name, wait, shield_hp,
--- cooldown_min, cooldown_max, chances, shield_duration}; GSC:12890), or nil.
--- The chances stay home: the copy's are M.MUTED_CHANCES. Taken at the
--- start of the reading pass (boss_read_start), where they are the group
--- the level wrote with the signal (level11.lua:812-813): by the end of the
--- tick a later group's write ({"fight", t} or {"taunt", t}) could stand there.
+-- Host: the numbers of a level group's phase_params the boss's script
+-- unpacks ({name, wait, shield_hp, cooldown_min, cooldown_max, chances,
+-- shield_duration}), or nil. The chances stay home: the copy's are
+-- M.MUTED_CHANCES. Taken at the start of the reading pass, before a later
+-- group's write can replace them.
 function HR.boss_params(b)
   local pp = b.phase_params
   if type(pp) ~= "table" then return nil end
@@ -5372,10 +4827,10 @@ function HR.boss_params(b)
   return p
 end
 
--- Host, end of the health pass of tick T (TASK-275): the boss's shield hp in
+-- Host, end of the health pass of tick T: the boss's shield hp in
 -- spec.shield's phase, read by its script from T + 1. Both sides set a new
--- shield and drain it alike (GSC:12655-12657, :13002-13005); only the
--- host's takes the hits (GSC:12530). Sent when the hits put it SHIELD_EPS
+-- shield and drain it alike; only the host's takes the hits. Sent when the
+-- hits put it SHIELD_EPS
 -- under that drain, at most once in SHIELD_SEND_TICKS, and at once when it
 -- breaks. `_mp_sh_guess` is the client's hp if nothing more is sent. Each
 -- hp is tagged with the boss's stint in that phase (HR.shield_round).
@@ -5405,7 +4860,7 @@ function HR.shield_capture(b, spec, store)
 end
 
 -- Host, at the start of each main_script pass (snapshot_hp): a read-mode
--- boss's signal, new when the level pass just wrote it (TASK-174).
+-- boss's signal, new when the level pass just wrote it.
 boss_read_start = function(store)
   local b = level_boss(store)
   local spec = b and boss_spec(b.template_name)
@@ -5433,7 +4888,7 @@ local function capture_boss_signals(store)
   -- A level write read in this tick's main_script pass (read mode).
   if spec.read then
     local s0 = b._mp_sig_start
-    -- Read only in the phase that waits for it (TASK-275): the queen's fight
+    -- Read only in the phase that waits for it: the queen's fight
     -- is written while she flies back from a powers round, and the pass
     -- that seats her changes phase without reading it.
     local w = spec.waits[s0]
@@ -5445,7 +4900,7 @@ local function capture_boss_signals(store)
         send_boss_signal(b, s0, tick, store)
       elseif b._mp_sig_p then
         send_boss_signal(b, s0, tick, store, nil, b._mp_sig_p)
-      else   -- the client takes it only with p (S275-1): its copy would crash
+      else   -- the client takes it only with p: its copy would crash
         boss_log("[BOSS_SIGNAL] host not sending %s for id=%d %s at tick %d: no phase_params",
           tostring(s0), b.id, tostring(b.template_name), tick)
       end
@@ -5463,11 +4918,10 @@ end
 -- Client: the M.BOSS_SIGNALS entry of the boss copy that the level script's
 -- boss follows (note_boss_copy), or nil. Only while this level's script has
 -- a listed boss: no other host-spawned copy, on this level or another, is
--- ever taken through its phases (security S129-1).
--- W9: with none noted, a host copy of the level boss's own template is
--- noted now. lockstep.init runs after game:init and tick 1, so M.init's
--- reset_casts had cleared a tick-1 copy's note (L11 queen: every signal
--- was dropped as unknown).
+-- ever taken through its phases.
+-- With none noted, a host copy of the level boss's own template is noted
+-- now: lockstep.init runs after game:init and tick 1, so M.init's
+-- reset_casts may have cleared a tick-1 copy's note.
 local function boss_copy_spec(e, store)
   local b = level_boss(store)
   if type(e) ~= "table" or not b or not e._host_spawned or not e.enemy or e.pending_removal then
@@ -5492,7 +4946,7 @@ end
 -- copy. A due one is dropped when its id names an enemy that is no boss
 -- copy, or after BOSS_WAIT_MAX_TICKS (no copy, or the copy never waits).
 -- A shield hp goes by its own round (HR.shield_release) and never holds
--- up the copy's other signals (TASK-275 review).
+-- up the copy's other signals.
 local function release_boss_signals(store)
   local now = store.tick or 0
   local st = M._boss_stats
@@ -5535,12 +4989,10 @@ local function release_boss_signals(store)
   M._boss_held = keep
 end
 
--- Both sides, at the end of each health pass (TASK-275 review): the count
--- of boss e's stints in spec.shield's phase, this one included. Each
--- `phase = "casting"` (GSC:12887, :12908, :12969) is followed in the same
--- pass by y_power's new shield (:12652-12654) or, after the last round, by
--- mactans (never seen at a pass end), so the host's tag `r` and the copy's
--- count name the same shield.
+-- Both sides, at the end of each health pass: the count of boss e's stints
+-- in spec.shield's phase, this one included. Each entry to "casting" is
+-- followed in the same pass by a new shield, so the host's tag `r` and the
+-- copy's count name the same shield.
 function HR.shield_round(e, spec)
   if e.phase == spec.shield then
     if not e._mp_sh_in then e._mp_sh_in, e._mp_sh_round = true, (e._mp_sh_round or 0) + 1 end
@@ -5550,7 +5002,7 @@ function HR.shield_round(e, spec)
   return e._mp_sh_round or 0
 end
 
--- Client (TASK-275): the copy's shield is up for the host's hp now: in
+-- Client: the copy's shield is up for the host's hp now: in
 -- spec.shield's phase, its script started (the shield is its own decal).
 function HR.shield_ready(e, spec)
   local sh = e.shield
@@ -5559,7 +5011,7 @@ function HR.shield_ready(e, spec)
     and type(e.main_script) == "table" and e.main_script.co ~= nil
 end
 
--- Client: a due held shield hp h (TASK-275 review). Set in the copy's own
+-- Client: a due held shield hp h. Set in the copy's own
 -- stint h.r; dropped as late once the copy has left that stint (an older
 -- round, or the same one no longer in the phase: its y_power has ended);
 -- held for a later stint; dropped as the others are (unknown, stale, gone).
@@ -5600,9 +5052,9 @@ end
 -- M.MUTED_CHANCES (the host's chances are never sent); with picks_off a
 -- fight read mutes the copy's own fight_rounds (its level's,
 -- LEVEL_COPY_FIELDS) the same way. So the copy's casts pick only towers,
--- whose modifiers host_authority drops (TASK-275).
+-- whose modifiers host_authority drops.
 function HR.boss_set(e, spec, h)
-  if h.s == "shield" then   -- never above the copy's own hp_max (S275-2)
+  if h.s == "shield" then   -- never above the copy's own hp_max
     local sh = e.shield.health
     local mx = sh.hp_max
     if not finite_number(mx) then return end
@@ -5630,11 +5082,11 @@ function HR.boss_set(e, spec, h)
   e.phase_signal = h.s
 end
 
--- Client: bsig's own fields (TASK-275). A shield signal (some boss in this
--- game sends one) has a finite hp in range, a whole round 1..MAX_SHIELD_ROUNDS
--- and no p; any other has no hp and no r. p comes exactly with the signals
--- some boss here lists in params (S275-1): 4 finite numbers, shield hp and
--- shield duration (s) at least PARAM_MIN (S275-2), cooldowns from 0.
+-- Client: bsig's own fields. A shield signal (some boss in this game sends
+-- one) has a finite hp in range, a whole round 1..MAX_SHIELD_ROUNDS and no
+-- p; any other has no hp and no r. p comes exactly with the signals some
+-- boss here lists in params: 4 finite numbers, shield hp and shield duration
+-- (s) at least PARAM_MIN, cooldowns from 0.
 function HR.boss_fields_ok(ev)
   local shield, params = false, false
   for tn, spec in pairs(M.BOSS_SIGNALS) do
@@ -5668,8 +5120,8 @@ local function apply_boss_signal(ev, store)
   local k, untimed = ev.k, nil
   if k == nil or not k_in_window(k, now) then k, untimed = now + 1, true end
   local st = M._boss_stats
-  -- One shield hp held per copy and round: a newer one takes its place
-  -- (TASK-275), so a host far ahead never fills the hold with them, and is
+  -- One shield hp held per copy and round: a newer one takes its place,
+  -- so a host far ahead never fills the hold with them, and is
   -- counted. Never a held break: the copy's y_power ends on it. Its k is the
   -- newer one's: an older k would set the newer hp before the host's tick.
   local last = M._boss_held[#M._boss_held]
@@ -5699,7 +5151,7 @@ local function follow_boss_phase(store)
   local b = level_boss(store)
   if not b or b == c or b.template_name ~= c.template_name then return end
   if type(b.id) == "number" and store.entities[b.id] == b then return end
-  if phase_list(b.template_name) then return end   -- lph has the host's (TASK-174)
+  if phase_list(b.template_name) then return end   -- lph has the host's
   if b.phase ~= c.phase then
     b.phase = c.phase
     local st = M._boss_stats
@@ -5710,13 +5162,11 @@ local function follow_boss_phase(store)
 end
 
 -- Client: the copy back in its tower pose once a host castle cast's hold
--- has ended, as the host's script does at the cast's end (GS:5290-5292,
--- :5317-5319). The copy's own casts and castle taunts are off, so nothing
--- else ends the cast's last frame. Also in pre_battle: when the cast came
--- later than the host's descend, the copy reads descend in the pass that
--- ends the hold, so it leaves castle still on spellDown while the host's
--- stands in idleDown. A looped start keeps the cast's ts (U.animation_start,
--- all/utils.lua:232-237), so the frame is the host's.
+-- has ended, as the host's script does at the cast's end. The copy's own
+-- casts and castle taunts are off, so nothing else ends the cast's last
+-- frame. Also in pre_battle: a cast later than the host's descend would
+-- leave the copy on spellDown. A looped start keeps the cast's ts, so the
+-- frame is the host's.
 local function boss_pose_after_cast(store)
   local c = M._boss_copy
   if type(c) ~= "table" or store.entities[c.id] ~= c or not level_boss(store) then return end
@@ -5755,8 +5205,8 @@ local function boss_after_health(store)
   local cspec = boss_copy_spec(c, store)
   if cspec and cspec.shield then HR.shield_round(c, cspec) end   -- each tick, as the host's
   if #M._boss_held > 0 then release_boss_signals(store) end
-  -- A host death on a copy that still waits for its on_death signal
-  -- (TASK-272): the signal now, read in the next main_script pass.
+  -- A host death on a copy that still waits for its on_death signal: the
+  -- signal now, read in the next main_script pass.
   if cspec and cspec.on_death and c._mp_host_dead and store.entities[c.id] == c
       and boss_waits_for(c, cspec, cspec.on_death) then
     c.phase_signal = cspec.on_death
@@ -5768,18 +5218,17 @@ local function boss_after_health(store)
   end
   follow_boss_phase(store)
   boss_pose_after_cast(store)
-  jt_after_health(store)   -- J.T.'s dying (TASK-120)
-  HR.est_after_health(store)   -- sleeps and holds (TASK-272)
+  jt_after_health(store)   -- J.T.'s dying
+  HR.est_after_health(store)   -- sleeps and holds
 end
 
 --- Client, from host_authority as it inserts a host-spawned enemy: a listed
 --- boss's copy is the one the level script's boss follows. Its castle taunts
---- (on its own random timer, GS:5369, :5399-5405) are switched off, so it is
---- never in one when the host's descend comes; the welcome and pre_battle
---- taunts run on fixed timers on both sides (GS:5351-5363, :5427-5428).
+--- (on its own random timer) are switched off, so it is never in one when
+--- the host's descend comes; other taunts run on fixed timers on both sides.
 function M.note_boss_copy(entity)
   if M._is_host or type(entity) ~= "table" then return false end
-  -- J.T. (TASK-120): the copy his dying follows (jt_dying_target).
+  -- J.T.: the copy his dying follows (jt_dying_target).
   if entity.template_name == M.JT_TEMPLATE then
     M._jt_copy = entity
     boss_log("[JT_DYING] client copy id=%s eb_jt: its dying follows the host's",
@@ -5792,7 +5241,7 @@ function M.note_boss_copy(entity)
   M._boss_copy = entity
   local t = entity.taunts
   if type(t) == "table" then t.delay_min, t.delay_max = M.MUTED_COOLDOWN, M.MUTED_COOLDOWN end
-  -- host_authority drops the modifiers its own picks make (TASK-275).
+  -- host_authority drops the modifiers its own picks make.
   if boss_spec(entity.template_name).picks_off then entity._mp_own_mods_off = true end
   boss_log("[BOSS_SIGNAL] client copy id=%s %s: its phases follow the host's signals, own "
     .. "castle taunts off", tostring(entity.id), tostring(entity.template_name))
@@ -5801,20 +5250,15 @@ end
 
 --------------------------------------------------------------------------------
 -- Level enemies that sleep, and bosses that stand for a host-only attack
--- (TASK-272)
 --
--- KR1 level 20 makes Cerberus with `sleeping = true` (data/levels/
--- level20.lua:22-36) and clears it once the last group starts (:40-46). His
--- script sleeps, immune, while it is set (GS:4664-4684). Spawn data carries
--- no such field, so his copy walked from its first tick. Now the host's
--- spawn of a listed sleeper carries `sl`, its copy sleeps as the level made
--- it (sleep_copy), and the host sends `est` {eid, s = "wake", k} with k = T,
--- the tick whose level pass cleared it: his script reads it in the
--- main_script pass of that same tick (all/game.lua:43-62). The client clears
--- it at the end of its health pass of T - 1.
--- The Frontiers leviathan stops while its tentacles are out (GSC:10101-
--- 10129): from the pass its attack starts to the pass it resets the
--- attack's ts and walks on. Its copy's attack is off (HOST_ONLY_ATTACKS), so
+-- KR1 level 20 makes Cerberus with `sleeping = true` and clears it once the
+-- last group starts; spawn data carries no such field, so his copy walked
+-- from its first tick. The host's spawn of a listed sleeper carries `sl`, its
+-- copy sleeps as the level made it (sleep_copy), and the host sends `est`
+-- {eid, s = "wake", k} with k = T, the tick whose level pass cleared it (read
+-- in that tick's main_script pass). The client clears it at the end of its
+-- health pass of T - 1.
+-- The Frontiers leviathan stops while its tentacles are out. Its copy's attack is off (HOST_ONLY_ATTACKS), so
 -- the host sends "hold" at the first tick of that wait and "go" at the tick
 -- it walks again, and the client keeps the copy's script frozen in between
 -- (at most HOLD_MAX_TICKS; a death ends it too).
@@ -5823,8 +5267,8 @@ end
 -- applies only to a live host copy of a listed template in the state it
 -- names (asleep for wake, a hold for go); anything else is dropped.
 --------------------------------------------------------------------------------
-M.LEVEL_SLEEPERS = { enemy_demon_cerberus = { flip_x = true } }   -- level20.lua:25-34
-M.HOLD_ATTACKS = { eb_leviathan = 1 }   -- attacks.list index; its wait GSC:10101-10129
+M.LEVEL_SLEEPERS = { enemy_demon_cerberus = { flip_x = true } }
+M.HOLD_ATTACKS = { eb_leviathan = 1 }   -- attacks.list index
 M.EST_VERBS = { wake = true, hold = true, go = true }
 M.MAX_EST_TRACKED = 8          -- host: listed enemies followed at once; the oldest goes
 M.EST_UNSEEN_MAX_TICKS = 600   -- host: one never inserted is no longer followed
@@ -5855,8 +5299,8 @@ function M.note_level_enemy(entity)
 end
 
 --- Client, from host_authority as it inserts a host copy whose spawn
---- carries `sl`: the copy sleeps as the level made the host's
---- (level20.lua:25-34), so its script starts asleep.
+--- carries `sl`: the copy sleeps as the level made the host's, so its
+--- script starts asleep.
 function M.sleep_copy(entity)
   if M._is_host or type(entity) ~= "table" or not entity.enemy then return false end
   local spec = M.LEVEL_SLEEPERS[entity.template_name]
@@ -5945,7 +5389,7 @@ function HR.est_apply(h, store, now)
     e.sleeping = nil
   elseif h.s == "hold" then
     if not M.HOLD_ATTACKS[tn] then return "unknown" end
-    -- A repeated hold keeps its deadline (S272-1): HOLD_MAX_TICKS bounds
+    -- A repeated hold keeps its deadline: HOLD_MAX_TICKS bounds
     -- each hold/go pair, so a host that never sends go can't freeze it longer.
     if not M._est_holds[e.id] then
       if M._est_hold_n >= M.MAX_EST_HOLDS then return "overflow" end
@@ -5991,8 +5435,7 @@ end
 
 -- Client: an est event from a batch (event_ok has checked it). With the
 -- hold full it is applied now, unless its id has one held: then it is
--- dropped, never applied ahead of that id's earlier events (S272-2, as
--- lph S172-2).
+-- dropped, never applied ahead of that id's earlier events (as lph).
 function HR.apply_est(ev, store)
   local now = store.tick or 0
   local k, untimed = ev.k, nil
@@ -6043,33 +5486,27 @@ function HR.est_after_health(store)
 end
 
 --------------------------------------------------------------------------------
--- Plant blocks (TASK-280)
+-- Plant blocks
 --
--- KRO's gnoll blighter (2026 kr3 game_scripts.lua :9494-9582) blocks a plant
--- on its own timer (timed_attacks.list[1], cooldown 5 s): ready_to_wither
--- lists the plants in range that are not blocked by table.filter over
--- store.entities (:9506, pairs order), the cast plays attackPlants, and after
--- cast_time it inserts mod_gnoll_blighter on plants[1] (:9537-9543). That
--- modifier sets plant.blocked for 4.9 s (:17413-17453), and the blossom,
--- pumpkin and tree stop while it is set (:14398, :14413, :14638, :14653,
--- :15139), so a tap works on one side and not the other. The client's copy
--- ran that script itself: its own plant and its own timing (WARDEN-124 note
--- 1, TASK-269 Log). Now its timed attack is off (HOST_ONLY_TIMED) and it
--- stands for the host's cast (ENEMY_CAST_ANIMS). The host sends each block
+-- KRO's gnoll blighter blocks a plant on its own timer, picked with
+-- table.filter over store.entities (pairs order); mod_gnoll_blighter sets
+-- plant.blocked for 4.9 s, so a tap would work on one side and not the
+-- other. The copy's timed attack is off (HOST_ONLY_TIMED) and it stands for
+-- the host's cast (ENEMY_CAST_ANIMS). The host sends each block
 -- its blighter makes as `pblk` {eid = the blighter's host id, tn = the
 -- plant's template, x, y = the plant's place, k = T + 1}: the host's
 -- modifier, queued in T's main_script pass, goes in at the start of T + 1.
 -- The client queues the game's mod_gnoll_blighter on its plant at that
 -- place at the end of its health pass of T (or on arrival when late), so
 -- it goes in at T + 1 too, and the game's own modifier script runs the
--- block. Plants never move and are never removed (WARDEN-124 round 1), so
+-- block. Plants never move and are never removed, so
 -- the place names the same plant on both sides; ids are not shared.
 --------------------------------------------------------------------------------
 
 M.PLANT_BLOCK_MOD = "mod_gnoll_blighter"
 M.MAX_HELD_PBLK = 16       -- client: held blocks; when full, applied at once
 M.MAX_PBLK_PER_TICK = 8    -- client: blocks queued in one tick, then dropped
--- client: plant lookups (a store scan each) in one tick, set or not (S280-1)
+-- client: plant lookups (a store scan each) in one tick, set or not
 M.MAX_PBLK_LOOKUPS_PER_TICK = 16
 M.PBLK_PLACE_EPS = 1       -- client: px between the host's place and this side's plant
 M.PBLK_PLACE_LIMIT = 100000
@@ -6093,7 +5530,7 @@ function HR.pblk_log(fmt, ...)
 end
 
 --- Host, from host_authority as modifier m is queued in tick T on target:
---- a blighter's block on a plant is sent (TASK-280). True when sent.
+--- a blighter's block on a plant is sent. True when sent.
 function M.capture_plant_block(m, target, tick)
   if not M._is_host or type(m) ~= "table" or m.template_name ~= M.PLANT_BLOCK_MOD
       or type(target) ~= "table" or type(target.plant) ~= "table"
@@ -6242,36 +5679,25 @@ function M.plant_block_reset()
 end
 
 --------------------------------------------------------------------------------
--- Level phase waits (TASK-172 Frontiers, TASK-174 Origins)
+-- Level phase waits
 --
--- Five KRF level scripts wait on the phase of an enemy they insert (2026
--- kr2/data/levels): L06 `self.boss.phase ~= "loop"` (level06.lua:249), L10
--- `while not e.phase` on its sacrifice (level10.lua:387), L15 "loop",
--- "death-animation", "dead" (level15.lua:368, :380, :392), L18 "loop", "dead"
--- (level18.lua:773, :820), L21 "fight", "angry", "dead" (level21.lua:1562,
--- :1573, :1583). The enemy's own script sets that phase
--- (M.LEVEL_PHASE_WAITS). On the client the level's enemy is its own, which
--- host_authority blocks, so no script ever runs on it and the level script
--- waits for good: curtains down, GUI hidden, no victory. The L18 and L21
--- loops also end once `store.entities[self.boss.id]` is gone; the blocked
--- object is in no store, so when it is bound (below) it takes the host id,
--- which here names the host's copy, and those loops end as the host's do.
+-- Several KRF and KRO level scripts wait on the phase of an enemy they insert
+-- (M.LEVEL_PHASE_WAITS), set by that enemy's own script. On the client the
+-- level's enemy is its own, which host_authority blocks, so no script runs
+-- on it and the level script would wait for good (no victory). Some loops
+-- also end once `store.entities[self.boss.id]` is gone; a bound blocked
+-- object takes the host id, which names the host's copy here.
 -- The host follows each listed enemy it inserts and, when its phase changed
 -- in a tick T (its main_script pass), sends `lph` {eid = host id, tn, ph,
--- k = T + 1}: the host's level pass reads it at T + 1, before main_script
--- (all/game.lua order: level, ..., main_script, ..., health). The client
+-- k = T + 1}: the host's level pass reads it at T + 1, before main_script. The client
 -- keeps its own blocked enemies of those templates and writes ph on one at
 -- the end of its health pass of k - 1, so its level script reads it in the
 -- same pass. A host id binds to this side's oldest unbound one of its
 -- template at its first due event. Writing `phase` and `id` on an object
 -- that is in no store changes nothing else.
--- Origins (TASK-174): all six boss levels wait the same way (level06.lua:160,
--- :171, :175; level11.lua:707, :726, :738; level15.lua:316, :328, :340;
--- level18.lua:38, :52, :60, :71; level20.lua:60; level22.lua:64), and
--- level20.lua:47 / level22.lua:51 and L11's y_boss_wave (level11.lua:821,
--- TASK-273) also wait on `boss.health.dead`: the host
--- sends it as lph `hd` (M.LEVEL_DEAD_WAITS), set in its health pass of T and
--- read from T + 1 like a phase. The bosses' own scripts also read fields
+-- Some Origins levels also wait on `boss.health.dead`: the host sends it as
+-- lph `hd` (M.LEVEL_DEAD_WAITS), set in its health pass of T and read from
+-- T + 1 like a phase. The bosses' own scripts also read fields
 -- their level set after create (M.LEVEL_COPY_FIELDS); the host's copy takes
 -- them from this side's blocked boss at insert (note_phase_copy), and
 -- eb_drow_queen and eb_bram get the level's signals as bsig (BOSS_SIGNALS,
@@ -6282,7 +5708,7 @@ local function level_phase_on()
   return per_game(M.LEVEL_PHASE_WAITS) ~= nil
 end
 
--- A host id as host_id_ok takes it (S174-1: a copy's spawn id binds a waiter).
+-- A host id as host_id_ok takes it (a copy's spawn id binds a waiter).
 local function phase_copy_id_ok(v)
   return type(v) == "number" and v == math.floor(v) and v >= 1 and v <= M.MAX_HOST_ID
 end
@@ -6298,7 +5724,7 @@ local function nav_pi(e)
 end
 
 -- Client: this side's own blocked level enemy of M.LEVEL_COPY_ENEMIES is
--- kept, as the source of its host copy's fields (TASK-219). True if kept.
+-- kept, as the source of its host copy's fields. True if kept.
 local function note_copy_source(entity, tick)
   if M._is_host or not copy_enemy_fields(entity.template_name) then return false end
   local list = M._copy_sources
@@ -6345,7 +5771,7 @@ end
 --- From host_authority as it lets a synced enemy in (host) or blocks one
 --- (client): a listed enemy of this game is followed (host) or kept as the one
 --- the level script waits on (client). Returns true when kept. `store` is the
---- inserting simulation's: M.init keeps this level's tick-1 notes by it (W9).
+--- inserting simulation's: M.init keeps this level's tick-1 notes by it.
 function M.note_phase_enemy(entity, tick, store)
   if type(entity) ~= "table" then return false end
   if note_copy_source(entity, tick) then return true end
@@ -6417,9 +5843,9 @@ end
 -- bound to it, else the oldest unbound one of template `tn` (bound now, and
 -- given the host id: `store.entities[self.boss.id]` is then the copy). An
 -- id is bound only while this side holds nothing under it or the host's
--- copy of that template (S172-1); else nil, "taken". The re-id is safe only
--- while no listed level script removes its enemy (the five checked:
--- TASK-172 Log); check the level file of each new LEVEL_PHASE_WAITS entry.
+-- copy of that template; else nil, "taken". The re-id is safe only while no
+-- listed level script removes its enemy; check the level file of each new
+-- LEVEL_PHASE_WAITS entry.
 local function phase_waiter(eid, tn, store)
   local free
   for i = 1, #M._phase_waiters do
@@ -6495,7 +5921,7 @@ end
 --- template tn should wait for this side's own blocked boss, whose fields
 --- it takes at insert (note_phase_copy): none of tn is kept yet, unbound
 --- or bound to this copy's id `eid` (an lph may have bound it first).
---- host_authority holds it at most BOSS_COPY_HOLD_TICKS (review round 1).
+--- host_authority holds it at most BOSS_COPY_HOLD_TICKS.
 function M.phase_copy_waits(tn, eid)
   if M._is_host or not phase_copy_id_ok(eid) then return false end
   local fields = per_game(M.LEVEL_COPY_FIELDS)
@@ -6510,7 +5936,7 @@ end
 --- Client, from host_authority as it inserts a host copy: a listed boss
 --- whose level script sets fields after create (M.LEVEL_COPY_FIELDS) is
 --- bound to this side's own blocked one now, and the copy takes those
---- fields from it before its first update (TASK-174). Returns true if set.
+--- fields from it before its first update. Returns true if set.
 function M.note_phase_copy(entity, store)
   if M._is_host or type(entity) ~= "table" or type(store) ~= "table" then return false end
   local enemy_fields = copy_enemy_fields(entity.template_name)
@@ -6536,7 +5962,7 @@ end
 -- Client: an lph event from a batch (event_ok has checked it). A stamp
 -- outside the trust window, or none, is due now. With the hold full it is
 -- written now if it has a waiter and its id has nothing held (else
--- dropped, S172-2: never ahead of that id's earlier phases), so a flood
+-- dropped: never ahead of that id's earlier phases), so a flood
 -- never delays the level script past its own enemy.
 local function apply_level_phase(ev, store)
   local st = M._phase_stats
@@ -6597,18 +6023,15 @@ local function level_phases_after_health(store)
 end
 
 --------------------------------------------------------------------------------
--- Ranged holds (TASK-116 step 2)
+-- Ranged holds
 --
 -- A ranged enemy stops to shoot only when U.find_nearest_soldier finds it a
--- soldier (y_enemy_walk_until_blocked, all/script_utils.lua:2759-2781; the
--- game's only caller of that finder), then shoots while can_range_soldier
--- holds (all/scripts.lua:730-737). On the client that finder found nothing
--- (target_sync), so copies walked on while the host's stood and shot
--- (session 9, level 6: 30 shadow archer leaks on the client, 0 on the host).
--- The host's finder wrapper (target_sync) passes each result here; when an
--- enemy's result changes, the host sends `rng` {eid, k = host tick, and the
--- soldier: bt = hero template, bh/bs = barrack holder and slot, gx/gy = level
--- guard post (TASK-116 step 1), tid = id of a host-spawned unit; none = walk
+-- soldier, then shoots while can_range_soldier holds. On the client that
+-- finder finds nothing (target_sync), so copies would walk on while the
+-- host's stood and shot. The host's finder wrapper passes each result here;
+-- when an enemy's result changes, the host sends `rng` {eid, k = host tick,
+-- and the soldier: bt = hero template, bh/bs = barrack holder and slot,
+-- gx/gy = level guard post, tid = id of a host-spawned unit; none = walk
 -- on}. The client sets it on its copy before the main_script pass of tick k
 -- (held like ecast), and its finder returns that soldier to that enemy only,
 -- until the next rng event for it. The copy then stands and plays its shot
@@ -6624,11 +6047,11 @@ end
 local function name_ranged_target(ev, t, store)
   if t.hero and type(t.template_name) == "string" then
     ev.bt = t.template_name
-    if t.clone ~= nil and M.clone_id_ok(t.id) then ev.bid = t.id end   -- TASK-462
+    if t.clone ~= nil and M.clone_id_ok(t.id) then ev.bid = t.id end
     return true
   end
   if type(t.soldier) ~= "table" then return false end
-  if t.soldier.tower_id ~= nil and not t._mp_is_reinforcement then   -- TASK-413
+  if t.soldier.tower_id ~= nil and not t._mp_is_reinforcement then
     local bh, bs = barrack_slot(t, store)
     if bh == nil then return false end
     ev.bh, ev.bs = bh, bs
@@ -6649,7 +6072,7 @@ local function name_ranged_target(ev, t, store)
   return false
 end
 
--- Host (TASK-529): a hold also carries where the host's enemy stands when
+-- Host: a hold also carries where the host's enemy stands when
 -- its finder found the soldier (ex, ey, whole px), if inside the map box
 -- that rng_event_ok accepts; else none.
 function M.rng_spot(ev, enemy)
@@ -6679,7 +6102,7 @@ function M.capture_ranged_hold(enemy, result, store)
     t.rng_clears = t.rng_clears + 1
   elseif name_ranged_target(ev, result, store) then
     what = "hold"
-    M.rng_spot(ev, enemy)   -- TASK-529
+    M.rng_spot(ev, enemy)
     t.rng_sent = t.rng_sent + 1
     local tmpl = tostring(enemy.template_name)
     t.rng_by[tmpl] = (t.rng_by[tmpl] or 0) + 1
@@ -6694,7 +6117,7 @@ function M.capture_ranged_hold(enemy, result, store)
     tostring(enemy.template_name), tostring(tid), store.tick)
 end
 
---- Host, after each health pass (TASK-261 round 3): an enemy with a hold
+--- Host, after each health pass: an enemy with a hold
 --- sent that left the store alive (a leak through the goal line, a
 --- removal) calls its finder no more, so its clear goes now (the existing
 --- rng clear, k = this tick). Else a copy that walks into range of the held
@@ -6725,8 +6148,7 @@ end
 -- with ranged attacks, under its host id.
 local function rng_enemy(ev, store)
   local e = store.entities[ev.eid]
-  -- TASK-465 (LINK-200, KRF L22 twister drops): the host's hold from the
-  -- enemy's first update (k = its insert tick) is released at the end of
+  -- The host's hold from the enemy's first update (k = its insert tick) is released at the end of
   -- tick k - 1, while the copy still waits in pending_inserts.
   if e == nil then e = M.pending_copy(store, ev.eid) end
   if type(e) ~= "table" or type(e.enemy) ~= "table" or not e._host_spawned or e.hero then
@@ -6775,7 +6197,7 @@ local function apply_rng_event(ev, store)
     if n < M.MAX_HELD_RNG then
       M._rng_tail = M._rng_tail + 1
       -- only the checked fields (rng_event_ok), never the decoded table and
-      -- whatever else it carries (S116-2)
+      -- whatever else it carries
       M._rng_held[M._rng_tail] = {t = "rng", eid = ev.eid, k = k, bt = ev.bt, bid = ev.bid,
         bh = ev.bh, bs = ev.bs, gx = ev.gx, gy = ev.gy, tid = ev.tid, ex = ev.ex, ey = ev.ey}
       if n + 1 > t.rng_held_max then t.rng_held_max = n + 1 end
@@ -6819,7 +6241,7 @@ end
 
 -- A soldier the client's finder may give an enemy: live, in this store,
 -- with what the game's ranged code reads (can_range_soldier and
--- y_enemy_do_ranged_attack, all/script_utils.lua:2366-2374, :2814-2846).
+-- y_enemy_do_ranged_attack).
 local function rng_target_ok(t, store)
   return type(t) == "table" and t.id ~= nil and store.entities[t.id] == t
     and type(t.soldier) == "table" and t.enemy == nil and not t.pending_removal
@@ -6843,31 +6265,24 @@ local function resolve_rng(h, store)
 end
 
 -- A hold whose soldier is not here is looked up again at most every this
--- many ticks (S116-3): each lookup scans the store (find_slot_soldier,
--- find_hero_by_template, target_sync.find_guard), and the game calls the
--- finder every tick while the attack is ready. 10 ticks cut that cost tenfold;
--- a soldier that turns up between lookups costs the copy at most 9 more walk
--- ticks, 5.4 px for a shadow archer (1.2 * FPS = 0.6 px a tick, GT:5361).
+-- many ticks: each lookup scans the store, and the game calls the finder
+-- every tick while the attack is ready. A soldier that turns up between
+-- lookups costs the copy at most 9 more walk ticks (a few px).
 M.RNG_RETRY_TICKS = 10
 
--- Client (TASK-261 batch 6: 16 cutthroat copies stood 240-600 ticks with
--- the host's copy walking): the held soldier passes the game's own finder
--- test from this copy (all/utils.lua:616-619 find_soldiers_in_range: vis
--- flags and bans, inside max_range, outside min_range), or the copy walks on.
--- Without it a copy that drifted out of range was told to stop by its finder
--- while can_range_soldier (script_utils :2379) refused the shot, so it stood
--- idle until the host's hold changed; a host copy that leaked or died with a
--- hold never sends that change. `rf` = the finder's args; none: no test.
+-- Client: the held soldier passes the game's own finder test from this copy
+-- (vis flags and bans, inside max_range, outside min_range), or the copy
+-- walks on. Without it a copy that drifted out of range stood idle (its shot
+-- refused) until the host's hold changed, which may never come.
+-- `rf` = the finder's args; none: no test.
 function M.rng_in_range(t, rf)
   if type(rf) ~= "table" or type(rf.origin) ~= "table" then return true end
   local U = package.loaded["utils"] or package.loaded["all.utils"]
   if type(U) ~= "table" or type(U.is_inside_ellipse) ~= "function" then return true end
   local band = bit.band
-  -- TASK-520: an idle KRF soldier_assassin cloaks (vis |= cloak bits,
-  -- all/scripts.lua:1422-1424, F_RANGED) and uncloaks when it acts
-  -- (:1331-1333). This side's may idle while the host's fights, and the
-  -- host's finder saw it, so its cloak bits don't count here; can_range_soldier
-  -- still fails on them, so the copy stands and doesn't shoot.
+  -- An idle KRF soldier_assassin cloaks and uncloaks when it acts. This
+  -- side's may idle while the host's fights, so its cloak bits don't count
+  -- here; can_range_soldier still fails on them, so the copy stands unshot.
   local fl, bn = t.vis.flags or 0, t.vis.bans or 0
   local ck = t.cloak
   if type(ck) == "table" then
@@ -6883,11 +6298,10 @@ function M.rng_in_range(t, rf)
   return not (type(mn) == "number" and mn ~= 0 and U.is_inside_ellipse(t.pos, rf.origin, mn))
 end
 
--- Client (TASK-520 r3, KRF L10 birds at 41166): the held soldier is inside
--- the finder's ring here and fails on its vis bits alone. A hero or soldier
--- walking to a rally point has vis.bans = F_ALL (all/script_utils.lua:663
--- y_hero_new_rally, :936 y_soldier_new_rally); this side's arrives later
--- than the host's, whose finder saw it stopped. The copy stands
+-- Client: the held soldier is inside the finder's ring here and fails on its
+-- vis bits alone. A hero or soldier walking to a rally point has vis.bans =
+-- F_ALL; this side's arrives later than the host's, whose finder saw it
+-- stopped. The copy stands
 -- (rng_lost_stand) rather than walking on; the game's can_range_soldier
 -- fails on the same bits, so it doesn't shoot.
 function M.rng_unseen_only(t, rf)
@@ -6896,8 +6310,7 @@ function M.rng_unseen_only(t, rf)
     max_range = rf.max_range})
 end
 
--- Client (TASK-526, KRO L01 gnoll burner 3977 at 13225: e=129, range 125):
--- the held soldier is just past the ring here (e <= max_range + 8), as this
+-- Client: the held soldier is just past the ring here (e <= max_range + 8), as this
 -- side's hero walks a little behind the host's copy of it. The host's copy
 -- stood and shot, so this one stands (rng_lost_stand) rather than walking on.
 M.RNG_NEAR_MISS_PX = 8
@@ -6909,33 +6322,21 @@ function M.rng_near_miss(t, rf)
     max_range = rf.max_range + M.RNG_NEAR_MISS_PX})
 end
 
--- Client (TASK-529, KR1 L08 shadow archers 2611/2651, troll axe thrower
--- 5580, L15 swamp thing 46830): the copy stood on the host's own pixel, and
--- this side's copy of the held soldier (barrack soldier, reinforcement;
--- never corrected) stood a few px off the host's: e=146 vs max 145, e=52
--- vs min 55. The copy walked on, and the host's, still shooting, sent no
--- new word. A copy within RNG_HOST_SPOT_PX of where the host's enemy stood
--- at the hold (ex, ey) stands while the hold lasts (no timeout: the host
--- sends a change when its finder's result changes, a clear when its enemy
--- leaves, and a death). A copy behind still walks on to that spot (TASK-261).
--- S529-1 (TASK-541 r2; a 32 px ring cut walked honest copies: this side's
--- soldier drifts, KR1 L08 e=177 vs 145, L15 e=70 vs min 110): the copy
--- stands on the host's spot wherever its soldier is here, for at most
--- rng_spot_cap_ticks finder calls' worth of ticks without a fresh host word
--- for the hold (a new rng event is a new `h`; a host proj from this copy
--- restarts h.spot_tick in rng_cooldown_from). Ticks the finder isn't called
--- (copy stunned or in melee) don't count: the clock pauses, never restarts.
--- A far soldier with no word stands the copy a bounded time, then it walks.
--- A copy that can't stand anyway (`walk` not the walk loop, or an
--- RNG_STAND_SKIP script, e.g. KRO harassers) takes the spot path as before
--- 541 (rng_spot_stand returns nil), uncapped. Refusals count once per hold.
+-- Client: this side's held soldier (never corrected) may stand a few px off
+-- the host's, so a copy on the host's pixel would walk on while the host's
+-- still shoots. A copy within RNG_HOST_SPOT_PX of where the host's enemy
+-- stood at the hold (ex, ey) stands on that spot wherever its soldier is
+-- here, for at most rng_spot_cap_ticks without a fresh host word (a host proj
+-- from this copy restarts h.spot_tick). Ticks the finder isn't called (stun,
+-- melee) pause the clock. A copy behind still walks on to that spot. A copy
+-- that can't stand anyway (not the walk loop, or RNG_STAND_SKIP) takes the
+-- spot path uncapped. Refusals count once per hold.
 M.RNG_HOST_SPOT_PX = 4
 -- longest attack cooldown counted into the cap (KR1 bosses: 14 + fts(28))
 M.RNG_SPOT_CD_MAX_S = 20
--- The pre-541 "no word from the host" wait (RNG_LOST_STAND_TICKS) plus one
--- cooldown of the copy's own attacks (template data, never the packet's):
--- the honest host shoots a held soldier once a cooldown, and KR1's swamp
--- thing (1 + fts(32) = 124 ticks at 60 fps) shoots slower than 120 ticks.
+-- The "no word from the host" wait (RNG_LOST_STAND_TICKS) plus one cooldown
+-- of the copy's own attacks (template data, never the packet's): the honest
+-- host shoots a held soldier once a cooldown, some slower than 120 ticks.
 function M.rng_spot_cap_ticks(enemy, store)
   local cd = 0
   local r = enemy.ranged
@@ -6956,18 +6357,12 @@ function M.rng_spot_cap_ticks(enemy, store)
   return M.RNG_LOST_STAND_TICKS + extra
 end
 
--- Client (TASK-688, KR1 L13 trolls 5035/5107/6009): a copy already past
--- the host's spot (it walked on while the host's enemy stopped, or drifted
--- ahead before the hold) refused the hold and walked off the map; the
--- host's deaths later found nothing. Past = further along its own path
--- than the path node nearest the spot (P:nearest_nodes on the copy's pi
--- and spi, once per hold; nodes are 7 px apart, path_db.lua:723), so a
--- copy behind on the other leg of a U bend is behind (review r1). Within
--- RNG_AHEAD_NODES - 1 nodes of it (nav_path.ni is the node last reached,
--- path_db.lua:470-477) the walk direction decides: (pos - spot) .
--- (motion.dest - pos) > 0 (dest: U.set_destination, all/utils.lua:516,
--- set every walk step). It stands where it is, under the same spot cap;
--- no position is written. A copy behind still walks on.
+-- Client: a copy already past the host's spot would refuse the hold and walk
+-- off the map. Past = further along its own path than the path node nearest
+-- the spot (looked up once per hold), so a copy on the other leg of a U bend
+-- counts as behind. Within RNG_AHEAD_NODES - 1 nodes of it the walk direction
+-- decides: (pos - spot) . (motion.dest - pos) > 0. It stands where it is,
+-- under the same spot cap; no position is written. A copy behind walks on.
 M.RNG_AHEAD_NODES = 2
 function M.rng_ahead_of_spot(enemy, h, dx, dy)
   local np = enemy.nav_path
@@ -7006,7 +6401,7 @@ function M.rng_at_host_spot(enemy, h, _s, _rf, store, walk)
   local dx, dy = p.x - h.ex, p.y - h.ey
   if not (dx * dx + dy * dy <= M.RNG_HOST_SPOT_PX * M.RNG_HOST_SPOT_PX) then
     if not M.rng_ahead_of_spot(enemy, h, dx, dy) then return false end
-    h.spot_ahead = true   -- TASK-688
+    h.spot_ahead = true
   end
   if walk ~= true or M.RNG_STAND_SKIP[enemy.template_name] then return true end
   local now = type(store.tick) == "number" and store.tick or 0
@@ -7033,7 +6428,7 @@ function M.rng_spot_stand(enemy, h, s, rf, store, walk)
     h.spot_stood = true
     M._tally.rng_spot_stands = M._tally.rng_spot_stands + 1
   end
-  if h.spot_ahead and not h.ahead_stood then   -- TASK-688
+  if h.spot_ahead and not h.ahead_stood then
     h.ahead_stood = true
     M._tally.rng_ahead_stands = M._tally.rng_ahead_stands + 1
   end
@@ -7046,8 +6441,8 @@ end
 --- says `enemy` holds for, or nil (walk on). Named by the host only, never
 --- searched for: found once by its name, then kept while it lives; a hold
 --- whose soldier is not here yet is looked up again RNG_RETRY_TICKS later.
---- `rf` (TASK-261): the finder's origin, ranges, flags and bans.
---- `walk` (TASK-472): the caller is the game's walk loop, so a held
+--- `rf`: the finder's origin, ranges, flags and bans.
+--- `walk`: the caller is the game's walk loop, so a held
 --- soldier that is dead or not here may return M.RNG_STAND (see below).
 function M.ranged_hold_target(enemy, entities, rf, walk)
   local h = enemy._mp_rng
@@ -7065,15 +6460,15 @@ function M.ranged_hold_target(enemy, entities, rf, walk)
     end
     M._tally.rng_out_of_range = M._tally.rng_out_of_range + 1
     local unseen = M.rng_unseen_only(h.ref, rf)
-    if not unseen and M.rng_at_host_spot(enemy, h, h.ref, rf, store, walk) then   -- TASK-529
+    if not unseen and M.rng_at_host_spot(enemy, h, h.ref, rf, store, walk) then
       return M.rng_spot_stand(enemy, h, h.ref, rf, store, walk)
     end
-    local near = not unseen and M.rng_near_miss(h.ref, rf)   -- TASK-526
+    local near = not unseen and M.rng_near_miss(h.ref, rf)
     M.rng_refusal_line(enemy, h, h.ref, rf, store, unseen and "unseen here (vis), stands"
       or near and "stands just out of range here" or "out of range here")
-    if unseen then return M.rng_unseen_stand(enemy, h, rf, store, walk) end   -- TASK-526 r4
-    -- TASK-520: a copy that stood in range of this soldier stands on when
-    -- it leaves it, as for a death; one that never was walks on to it
+    if unseen then return M.rng_unseen_stand(enemy, h, rf, store, walk) end
+    -- A copy that stood in range of this soldier stands on when it leaves
+    -- it, as for a death; one that never was walks on to it
     if h.seen_in_range or near then return M.rng_lost_stand(enemy, h, store, walk) end
     return nil
   end
@@ -7094,12 +6489,12 @@ function M.ranged_hold_target(enemy, entities, rf, walk)
     t.rng_out_of_range = t.rng_out_of_range + 1
     if M.rng_unseen_only(found, rf) then
       M.rng_refusal_line(enemy, h, found, rf, store, "unseen here (vis), stands")
-      return M.rng_unseen_stand(enemy, h, rf, store, walk)   -- TASK-526 r4
+      return M.rng_unseen_stand(enemy, h, rf, store, walk)
     end
-    if M.rng_at_host_spot(enemy, h, found, rf, store, walk) then   -- TASK-529
+    if M.rng_at_host_spot(enemy, h, found, rf, store, walk) then
       return M.rng_spot_stand(enemy, h, found, rf, store, walk)
     end
-    if M.rng_near_miss(found, rf) then   -- TASK-526
+    if M.rng_near_miss(found, rf) then
       M.rng_refusal_line(enemy, h, found, rf, store, "stands just out of range here")
       return M.rng_lost_stand(enemy, h, store, walk)
     end
@@ -7115,26 +6510,19 @@ function M.ranged_hold_target(enemy, entities, rf, walk)
   return M.rng_lost_stand(enemy, h, store, walk)
 end
 
--- Client (TASK-472, KRF L17 bluegale 18400): when the held soldier dies,
--- the host's enemy still stands until its shot animation ends
--- (all/script_utils.lua:3166-3172), then its finder gives a new hold or
--- nil, and capture_ranged_hold sends that. The copy's finder runs at once
--- (can_range_soldier fails on the dead soldier, :2368), so with nil it
--- walked about 25 ticks early, 16 px a death. Now the copy stands until
--- the host's next rng event replaces or clears this hold, at most
--- RNG_LOST_STAND_TICKS. Only for the game's walk loop
--- (y_enemy_walk_until_blocked, :2759-2781): it stands (idle) when the
--- finder returns anything. The scripts after it check can_range_soldier,
--- which RNG_STAND fails on health.dead before any other field, then yield;
--- the ones that don't are in RNG_STAND_SKIP. A hold whose soldier is not
--- here (yet) stands the same way. No position is written.
--- TASK-520: 120, past a KRF bird rider's ~110-tick stand after its soldier
+-- Client: when the held soldier dies, the host's enemy still stands until
+-- its shot animation ends, then sends a new hold or a clear; the copy's
+-- finder would walk at once. Now the copy stands until the host's next rng
+-- event, at most RNG_LOST_STAND_TICKS. Only for the game's walk loop: it
+-- stands idle when the finder returns anything; the scripts after it check
+-- can_range_soldier, which RNG_STAND fails on health.dead first, then yield
+-- (those that don't are in RNG_STAND_SKIP). A hold whose soldier is not here
+-- yet stands the same way. No position is written.
+-- 120: past a KRF bird rider's ~110-tick stand after its soldier
 M.RNG_LOST_STAND_TICKS = 120
--- Scripts that use the walk loop's soldier without can_range_soldier:
--- kr3 enemy_twilight_elf_harasser (a mod on ranged.id, then a loopable
--- attack), kr3 enemy_ogre_magi (y_enemy_range_attacks directly). They walk
--- on as before. The kr2 enemy_sniper aims at it: target_sync's
--- RNG_AIM_LOOPS give it a facing stand instead (TASK-465 LINK-196).
+-- Scripts that use the walk loop's soldier without can_range_soldier (KRO
+-- harasser, ogre magi). They walk on as before. The KRF sniper aims at it:
+-- target_sync's RNG_AIM_LOOPS give it a facing stand instead.
 M.RNG_STAND_SKIP = {enemy_twilight_elf_harasser = true, enemy_ogre_magi = true}
 -- Never in the store, always dead.
 M.RNG_STAND = {id = -1, template_name = "mp_rng_stand", soldier = {},
@@ -7149,8 +6537,8 @@ function M.rng_lost_stand(enemy, h, store, walk)
     h.lost_tick = now
     t.rng_stands = t.rng_stands + 1
   end
-  -- TASK-465 (LINK-196): an aim-loop enemy's host stands a whole cooldown
-  -- between shots (KRF sniper 2 s + its shot), so its cap is the spot cap
+  -- An aim-loop enemy's host stands a whole cooldown between shots (KRF
+  -- sniper 2 s + its shot), so its cap is the spot cap
   local ts = package.loaded["mod.hooks.target_sync"]
   local cap = type(ts) == "table" and type(ts.RNG_AIM_LOOPS) == "table"
     and ts.RNG_AIM_LOOPS[enemy.template_name] and M.rng_spot_cap_ticks(enemy, store)
@@ -7164,17 +6552,13 @@ function M.rng_lost_stand(enemy, h, store, walk)
   return nil
 end
 
--- Client (TASK-543, KR1 L15 swamp thing 24639 at 36465): an enemy shoots
--- inside `while SU.can_range_soldier(...)` (all/scripts.lua:731, :797, :853),
--- which never calls the finder. The host's left that loop when its soldier
--- left its range and its clear came, but this side's soldier was still in
--- range here, so the copy shot on for 190 ticks, 69 px behind. For a host
--- copy, can_range_soldier now also fails when its hold is gone or doesn't
--- name this soldier (a new hold not yet looked up: h.ref is set only by
--- ranged_hold_target, the one source of the loop's soldier). The walk
--- loop's finder then takes the host's word the next tick; the same soldier
--- again stands the copy with no step. The game's own test still runs
--- first; nothing is searched here. RNG_STAND_SKIP scripts keep the game's.
+-- Client: an enemy shoots inside `while SU.can_range_soldier(...)`, which
+-- never calls the finder, so a copy whose soldier is still in range here
+-- would shoot on after the host's clear. For a host copy, can_range_soldier
+-- also fails when its hold is gone or doesn't name this soldier (h.ref is
+-- set only by ranged_hold_target). The walk loop's finder then takes the
+-- host's word next tick. The game's own test still runs first; nothing is
+-- searched here. RNG_STAND_SKIP scripts keep the game's.
 function M.rng_loop_over(this, soldier)
   if type(this) ~= "table" or not this._host_spawned or type(this.enemy) ~= "table"
       or this.hero or M.RNG_STAND_SKIP[this.template_name] then
@@ -7208,19 +6592,13 @@ function M.remove_rng_loop_hook()
   SU._mp_original_can_range_soldier = nil
 end
 
--- Client (TASK-526, KRO L01 gnoll burners 3862/3863): the host's enemy
--- shot at its held soldier, then walked its cooldown (3 s). The walk loop
--- calls the finder only once the cooldown is spent (all/script_utils.lua:
--- 2761), so no new rng event came. The copy, standing on an unseen hold,
--- never shoots, so its cooldown never started and it stood ~150 ticks.
--- A host proj that names this copy as its shooter (se, capture_projectile)
--- and is its attack's bullet now starts that attack's cooldown here at the
--- host's shot start (raise only, no shot, no position) and ends the stand,
--- so the copy walks the cooldown as the host's does. The host's stands to
--- the end of its shot animation first (y_enemy_do_ranged_attack waits on
--- U.animation_finished), so the copy stands (_mp_anim_freeze_until, client
--- clock) to that end too, by this side's own animation length; none known:
--- it walks at once.
+-- Client: the host's enemy shoots its held soldier, then walks its cooldown
+-- with no new rng event (the walk loop skips the finder until the cooldown is
+-- spent). The copy never shoots, so its cooldown would never start. A host
+-- proj naming this copy as its shooter (se) and matching its attack's bullet
+-- starts that attack's cooldown here at the host's shot start (raise only,
+-- no shot, no position) and ends the stand. The copy first stands to the end
+-- of its own shot animation, as the host's does; none known: it walks at once.
 M.RNG_SHOT_ANIM_MAX_S = 2   -- a longer shot animation counts as this long
 function M.shot_anim_s(e, a)
   local A = package.loaded["klove.animation_db"] or package.loaded["animation_db"]
@@ -7263,7 +6641,7 @@ end
 function M.rng_cooldown_from(e, a, start, store, shot)
   if not (type(a.ts) == "number" and a.ts >= start) then a.ts = start end
   e._mp_rng.lost_tick = nil
-  if shot then e._mp_rng.spot_tick = nil end   -- TASK-541 r2: a host word for the spot stand
+  if shot then e._mp_rng.spot_tick = nil end   -- a host word for the spot stand
   local d = M.shot_anim_s(e, a)
   local fz = e._mp_anim_freeze_until
   if d and start + d > store.tick_ts and not (type(fz) == "number" and fz >= start + d)
@@ -7272,28 +6650,19 @@ function M.rng_cooldown_from(e, a, start, store, shot)
   end
 end
 
--- N-526-1 (TASK-541): a host proj renews the stand to its shot's end at
--- most once per the attack's cooldown (the shared ranged.cooldown where
--- the game uses it, all/script_utils.lua:2958-2962), less RNG_RENEW_SLACK
--- of it for arrival jitter, counted from the last renewing start (an
--- earlier start: a restart). The honest host shoots an attack a cooldown
--- apart at least (:2964), and its proj plays at its host tick here, so the
--- gaps are the host's; a resent proj every 2 s no longer holds the copy.
--- The same start again (a second bullet of one shot) adds nothing.
--- TASK-541 r1 fix (KRO L07, rng_renew=52 in honest play): each bullet's
--- start is its own tick less a.shoot_time, so the later bullets of one shot
--- start later: shoot_times (KRO satyr cutthroat, fts 5 and 15) and loops
--- (y_enemy_do_loopable_ranged_attack, all/script_utils.lua:2891-2950). One
--- within rng_shot_span of the renewing start is that shot: it renews and
--- keeps the anchor, so a resent proj holds one shot window per cooldown.
+-- A host proj renews the stand to its shot's end at most once per the
+-- attack's cooldown (shared ranged.cooldown where the game uses it), less
+-- RNG_RENEW_SLACK for arrival jitter, counted from the last renewing start
+-- (an earlier start: a restart), so a resent proj can't hold the copy.
+-- Later bullets of one shot (shoot_times, loops) start within rng_shot_span
+-- of the renewing start: they renew and keep the anchor.
 M.RNG_RENEW_SLACK = 0.25
 function M.rng_renew_ok(e, a, start, store)
   local cd = a.cooldown
   if a.shared_cooldown and finite_number(e.ranged.cooldown) then cd = e.ranged.cooldown end
-  -- S541-1 (TASK-566): shared-cooldown attacks keep one stamp on the copy.
-  -- A shot of one sets every shared attack's ts (all/script_utils.lua:
-  -- 2970-2974), so the honest host's next shot of any of them is a cooldown
-  -- on (KRF enemy_blazefang: bolt and instakill bolt, 1 + fts(32) s).
+  -- Shared-cooldown attacks keep one stamp on the copy: a shot of one sets
+  -- every shared attack's ts, so the honest host's next shot of any of them
+  -- is a cooldown on.
   local at = a.shared_cooldown and e or a
   local last = at._mp_renew_ts
   if finite_number(cd) and finite_number(last) and start > last
@@ -7331,20 +6700,11 @@ function M.rng_shot_span(e, a)
   return span + loops * M.RNG_SPAN_SLACK
 end
 
--- Client (TASK-526 r4, KRO L01 burner 3642 at 13161): the held hero was in
--- the ring here but marked by another burner's burn (mod_gnoll_burner:
--- mark_flags.vis_bans = F_CUSTOM for 2 s, all/scripts.lua:4407-4421; the
--- burner's vis_flags hold F_CUSTOM), on this side only. The host's own
--- shot found its hero marked at shoot_time, so no bullet and no `se` came,
--- and the copy stood ~85 ticks while the host's walked its cooldown. For an
--- attack without hold_advance the walk loop calls the finder only with the
--- cooldown spent (all/script_utils.lua:2761), and the host's script starts
--- the attack (ts = now, :2964-2965) in the same tick its finder returned
--- the soldier, with or without a bullet. So the hold's refusal is that
--- start: the copy's cooldown starts now (rng_cooldown_from). No shot, no
--- position. hold_advance attacks (KRF birds, hunters) stand as before.
--- r5: a blocked copy stands as before; the host's enemy_mixed takes its
--- blocker branch first (all/scripts.lua:718) and starts no ranged ts.
+-- Client: a refused hold counts as the host's attack start. The host starts
+-- the attack (ts = now) in the tick its finder returns the soldier, bullet or
+-- not (e.g. target marked by a burner on one side only), so the copy's
+-- cooldown starts now (rng_cooldown_from). hold_advance attacks and blocked
+-- copies stand as before (enemy_mixed takes its blocker branch first).
 function M.rng_unseen_stand(enemy, h, rf, store, walk)
   local b = type(enemy.enemy) == "table" and enemy.enemy.blockers
   local a = walk == true and not M.RNG_STAND_SKIP[enemy.template_name]
@@ -7374,18 +6734,13 @@ function M.rng_walk_attack(e, rf, store)
   return nil
 end
 
--- Client (TASK-489): one line for a copy's first refused hold (per hold),
--- naming the held soldier, where each stands and the copy's blocker, so a
--- run shows why the copy walked on while the host's stood. Info for the
--- first RNG_REFUSAL_PER_ENEMY of each copy, at most RNG_REFUSAL_LOG_MAX a
--- level (info lines also go to the peer), then debug (TASK-472: one copy's
--- later refusals were past a 20-line cap). The finder runs every tick
--- while the attack is ready; the `flag` on the hold (default `said`) keeps
--- it to one line per hold and kind. `e` (TASK-472): the soldier's distance
--- as the game's range test sees it, an ellipse with aspect 0.7
--- (all/utils.lua:155-162), so it compares with `range` where `d` doesn't.
-M.RNG_REFUSAL_LOG_MAX = 200   -- TASK-520: KRF L10 spent 60 by tick 40662
-M.RNG_REFUSAL_PER_ENEMY = 8   -- TASK-533: 3 hid the KRF L10 birds' walk-off reasons
+-- Client: one line per refused hold (the `flag`, default `said`, dedups the
+-- per-tick finder calls) naming the held soldier, positions and blocker.
+-- Info for the first RNG_REFUSAL_PER_ENEMY per copy, RNG_REFUSAL_LOG_MAX per
+-- level (info goes to the peer), then debug. `e` is the game's ellipse
+-- range distance (aspect 0.7), comparable with `range` where `d` isn't.
+M.RNG_REFUSAL_LOG_MAX = 200
+M.RNG_REFUSAL_PER_ENEMY = 8
 function M.rng_refusal_line(enemy, h, s, rf, store, why, flag)
   flag = flag or "said"
   if h[flag] then return end
@@ -7436,20 +6791,20 @@ local function release_bucket(t, store)
   for i = 1, #bucket do
     local ev = bucket[i]
     if ev.t == "anim" or ev.t == "proj" then
-      -- TASK-235; M.play_held_visual is defined with apply_events below.
+      -- M.play_held_visual is defined with apply_events below.
       M._held_vis_n = M._held_vis_n - 1
       pcall(M.play_held_visual, ev, store, t)
     elseif ev.t == "tpm" then
       M._held_roll_n = M._held_roll_n - 1
-      pcall(M.apply_tpm, ev, store, t)   -- TASK-251, defined below
-    elseif ev.t == "pop" then   -- TASK-414
+      pcall(M.apply_tpm, ev, store, t)   -- defined below
+    elseif ev.t == "pop" then
       M._held_pop_n = M._held_pop_n - 1
       HR.tally_count(ev.k == t and "pop_on_time" or "pop_late")
       M.pop_apply_safe(ev, store)
     elseif ev.t == "srv" then
       M._held_roll_n = M._held_roll_n - 1
-      pcall(M.apply_srv, ev, store, t)   -- TASK-251
-    elseif ev.t == "fx" then   -- W23B-03
+      pcall(M.apply_srv, ev, store, t)
+    elseif ev.t == "fx" then
       M._held_fx_n = M._held_fx_n - 1
       HR.tally_count(ev.k == t and "fx_on_time" or "fx_late")
       pcall(M.apply_held_fx, ev, store)
@@ -7511,7 +6866,7 @@ local function death_sync_before_health(store)
           if since == nil then
             M._gate_since[id] = now
             st.held_alive = st.held_alive + 1
-            -- Names what is left for the gate (TASK-239): -9999 is a host
+            -- Names what is left for the gate: -9999 is a host
             -- state or correction ahead of its death tick, 0 a game script.
             M._held_alive_log_n = M._held_alive_log_n + 1
             local out = M._held_alive_log_n <= M.HELD_ALIVE_LOG_MAX and log.info or log.debug
@@ -7522,14 +6877,14 @@ local function death_sync_before_health(store)
         end
       end
     end
-    -- J.T.'s copy (TASK-120), after the gate's own writes above.
+    -- J.T.'s copy, after the gate's own writes above.
     if h and not h.dead and e.template_name == M.JT_TEMPLATE and e._host_spawned then
       jt_guard(e, store)
     end
   end
 end
 
--- Client: the anim/proj timing line (TASK-235), when anything was counted.
+-- Client: the anim/proj timing line, when anything was counted.
 local function log_vis_stats(what)
   local vs = M._vis_stats
   local a, p = vs.anim, vs.proj
@@ -7575,7 +6930,7 @@ local function death_sync_after_health(store)
           st.early = st.early + 1
         end
         if late > 0 then
-          -- Rare, so named at info (TASK-251 add-on, from TASK-236): the
+          -- Rare, so named at info: the
           -- copy could not die at k (its own ignore_damage, seen below),
           -- or the host's death came after k here.
           local noted = M._death_noted[id]
@@ -7648,7 +7003,7 @@ function M.hold_host_death(id, tick, store)
   if id == nil then return false end
   -- The kill's tick is a host tick the host has reached. Corrections are
   -- flushed before combat batches (lockstep.lua update order), so it can
-  -- arrive ahead of the batch whose ht covers it (review round 3).
+  -- arrive ahead of the batch whose ht covers it.
   if death_sync_active(store) then note_host_tick(tick, store.tick or 0) end
   return hold_hp_event({t = "die", eid = id, k = tick}, store)
 end
@@ -7681,7 +7036,7 @@ local function reset_death_sync()
   M._held_n = 0
   M._held_roll_n = 0
   M._held_pop_n = 0
-  M._held_fx_n = 0   -- W23B-03
+  M._held_fx_n = 0
   pcall(log_vis_stats, "level total:")
   pcall(log_copy_kills, "level total:")
   M._copy_kill_n, M._copy_kill_by = 0, {}
@@ -7704,16 +7059,10 @@ end
 -- Host: Hook health system to capture damage and death events
 --------------------------------------------------------------------------------
 
--- HERO HIT proof line (TASK-346), host only: a player hero's damage on an
--- enemy. The attacker is damage.source_id (all/components.lua:96) on the
--- store.damage_queue entries the game's health pass applies (all/systems.lua
--- sys.health:on_update, :963ff; an entry with damage_applied set is spent
--- and removed). A hero's own hit names the hero; a bullet, modifier or aura
--- names it one step up (bullet.source_id, all/scripts.lua:1808;
--- modifier.source_id / aura.source_id, all/components.lua:935, :1086).
--- A player hero, not a stage hero, as hero_spawn's is_player_hero (no
--- hero.stage_hero). Info once per hero template per level attempt, debug
--- after that. The queue is read before the pass and the applied damage after.
+-- HERO HIT proof line, host only: a player hero's (not stage hero's) damage
+-- on an enemy, from damage.source_id on store.damage_queue entries spent by
+-- the health pass; bullets, modifiers and auras name the hero one step up.
+-- Info once per hero template per level attempt, debug after.
 M._hero_hit_seen = {}   -- hero template -> true once its info line is out
 M._hero_hit_buf = {}    -- per tick: d, hero template, enemy template, ...
 
@@ -7732,15 +7081,11 @@ function M._hit_hero(store, sid)
   return s
 end
 
--- Damage with no source: a bolt inserts its bullet.mod without
--- modifier.source_id (all/scripts.lua:3214-3220), and that modifier queues
--- its damage with d.source_id = nil (Thor's thunderclap, kr1/game_scripts.lua
--- :8479). Such an entry names the player hero whose ranged bullet template
--- carries the modifier (bullet.mod / bullet.mods) when a live sourceless
--- modifier of that template targets the same enemy; its splash on other
--- enemies isn't counted. Built once per pass, only when such an entry is
--- there: enemy id -> hero, in reused tables. Pairs order only picks which
--- hero a log line names.
+-- Damage with no source: a bolt's bullet.mod has no source_id, so its
+-- damage is credited to the player hero whose bullet template carries that
+-- modifier when a live sourceless one targets the same enemy (splash not
+-- counted). Built once per pass in reused tables; pairs order only picks
+-- which hero a log line names.
 M._hero_hit_mods = {}   -- modifier template -> player hero
 M._hero_hit_unsrc = {}  -- enemy id -> player hero
 function M._unsourced_map(store)
@@ -7812,7 +7157,7 @@ function M.hero_hits_after(n, store)
     local dmg = (type(v) == "number" and v == v) and math.floor(v) or 0
     local key = tostring(hero)
     if dmg > 0 and type(d) == "table" and d.target_id ~= nil then
-      M._hero_hit_by[d.target_id] = key   -- TASK-478: the dmg event below names it
+      M._hero_hit_by[d.target_id] = key   -- the dmg event below names it
     end
     if dmg > 0 and not M._hero_hit_seen[key] then
       M._hero_hit_seen[key] = true
@@ -7826,18 +7171,15 @@ function M.hero_hits_after(n, store)
   for i = 1, n do buf[i] = nil end
 end
 
--- TASK-478 (M2): enemy host id -> player hero template of the hits in this
+-- Enemy host id -> player hero template of the hits in this
 -- health pass (hero_hits_after). The capture below sends it as the dmg
 -- event's hh and empties it after the pass.
 M._hero_hit_by = {}
 
--- Client (TASK-478, M2): the HERO HIT line from a host dmg event the host
--- tied to a player hero (hh, checked by event_ok), applied to this side's
--- copy of the enemy. Info once per hero per level attempt (_hero_hit_seen,
--- emptied at level entry and restart as on the host), debug after. hh is
--- the peer's: at most HERO_HIT_CLIENT_INFO_MAX info lines per attempt
--- (_hero_hit_cn), only on an enemy copy (the host tags enemies only), and
--- dmg clamped to 0..999999999 for %d.
+-- Client: the HERO HIT line from a host dmg event's hh (checked by
+-- event_ok) on this side's enemy copy. Info once per hero per level attempt,
+-- debug after. hh is peer data: info capped at HERO_HIT_CLIENT_INFO_MAX per
+-- attempt, enemy copies only, dmg clamped to 0..999999999 for %d.
 M.HERO_HIT_CLIENT_INFO_MAX = 4   -- an honest host sends one hh per player hero
 M._hero_hit_cn = 0
 function M.client_hero_hit(ev, entity, store)
@@ -7858,29 +7200,19 @@ function M.client_hero_hit(ev, entity, store)
 end
 
 --------------------------------------------------------------------------------
--- Damage pops and death types on the client (TASK-414)
+-- Damage pops and death types on the client
 --
--- The client empties its damage queue before sys.health (below), so its
--- sys.pops (all/systems.lua:1194-1225) never sees a hit, and a copy dies with
--- last_damage_types 0: no fx_unit_explode or disintegrate fx
--- (all/script_utils.lua:2606-2631). Only sys.health sets that field
--- (systems.lua:984), and it clears it at the end of each pass on a unit that
--- is still alive (:1105).
--- Host, after its health pass: each entry spent in this pass (damage_applied
--- set) that has a pop gets the pops system's own roll here (systems.lua
--- :1209-1210) and is left with only the pop it rolled, or none, so the
--- host's pops system makes exactly that one. That pop goes as `pop`
--- {n = template, e = entity_key of the unit it shows over, ot = that unit
--- is the hit one, k}. A die carries dt, the dead unit's last_damage_types.
--- Client: a pop is held to its health pass of tick k and made as sys.pops
--- makes it; a die's dt is or-ed into the copy's last_damage_types before
--- the health pass that kills it, which keeps it (a dead unit's isn't cleared).
--- No damage is applied on the client: HP and death stay the host's.
+-- The client empties its damage queue before sys.health, so sys.pops never
+-- sees a hit and copies die with last_damage_types 0 (no explode fx).
+-- Host: after its health pass, each spent entry's pop is pre-rolled here and
+-- sent as `pop` {n, e, ot, k}; a die carries dt (last_damage_types).
+-- Client: pops are held to tick k's health pass; dt is or-ed into the copy
+-- before the pass that kills it. HP and death stay the host's.
 --------------------------------------------------------------------------------
 M.POP_MAX_PER_PASS = 32   -- host: pops sent per health pass; more stay host only
 M.MAX_HELD_POPS = 512     -- client: pops in _held_hp (also counted in _held_n)
 M.POP_MAX_PER_TICK = 32   -- client: pops made per client tick; more are dropped (pop_cap)
--- Client pop budget (S414-1, fx_budget_take's shape): a pop lives 0.9 s
+-- Client pop budget (fx_budget_take's shape): a pop lives 0.9 s
 -- (all/templates.lua:987-1000), so at most about BURST + 0.9 * PER_S are alive.
 M.POP_BUDGET_BURST = 64
 M.POP_BUDGET_PER_S = 60
@@ -7890,14 +7222,14 @@ M.DAMAGE_TYPES_MIN = -2147483648   -- bit.bor's signed result for DAMAGE_FX_EXPL
 M.DAMAGE_TYPES_MAX = 4294967295    -- DAMAGE_ALL (all/constants.lua)
 M.POP_TILT_DEG = 21                -- systems.lua:1222
 M._held_pop_n = 0
--- W23B-03: held MIRROR copies (M.hold_fx). Honest worst case: two players'
+-- Held MIRROR copies (M.hold_fx). Honest worst case: two players'
 -- atomic freezes (10 slabs each) and scrolls (1 each) in one lead, 22.
 M.MAX_HELD_FX = 64
 M._held_fx_n = 0
 M._pop_tick, M._pop_tick_n = nil, 0   -- client: the tick pops were last made in, how many
 M._pop_budget, M._pop_budget_ts = 0, nil
 
--- A pop step threw: counted, the first one a level at error (WARDEN-296).
+-- A pop step threw: counted, the first one a level at error.
 function M.pop_err(field, err)
   HR.tally_count(field)
   if M._tally[field] == 1 then
@@ -7922,7 +7254,7 @@ function M.pop_budget_take(now_ts)
   return true
 end
 
--- A template the client may make for a host pop (S414-2): one that removes
+-- A template the client may make for a host pop: one that removes
 -- itself (tween.remove, the base `pop`, all/templates.lua:978-986) and runs
 -- no script. Every pop_ template in KR1, KRF and KRO is register_t(name,
 -- "pop") with none of these changed.
@@ -7933,7 +7265,7 @@ end
 
 -- A host pop's key the client can resolve to the same unit: a string key
 -- (tower, barrack slot, hero), or a host id on an enemy or a host-spawned
--- soldier (reinforcement, summon, TASK-413 tower unit). Any other number is
+-- soldier (reinforcement, summon, tower unit). Any other number is
 -- this machine's own id (a barrack soldier with no slot).
 function M.pop_key_ok(pe, key)
   if type(key) == "string" then return true end
@@ -7989,7 +7321,7 @@ end
 function M.pop_event_ok(ev)
   local n, e, k = ev.n, ev.e, ev.k
   local key_ok = (finite_number(e) and e == math.floor(e) and e >= 1
-      and e <= M.MAX_HOST_ID)   -- TASK-490: resolve_entity takes only a host copy
+      and e <= M.MAX_HOST_ID)   -- resolve_entity takes only a host copy
     or (type(e) == "string" and #e <= M.POP_KEY_MAX and e:match("^[%w_:]+$") ~= nil)
   return type(n) == "string" and #n <= M.POP_NAME_MAX and n:sub(1, 4) == "pop_"
     and n:match("^[%w_]+$") ~= nil and key_ok and (ev.ot == nil or ev.ot == true)
@@ -8052,7 +7384,7 @@ function M.pop_apply(ev, store)
   HR.tally_count("pop_shown")
 end
 
--- Client: pop_apply, a throw counted (WARDEN-296).
+-- Client: pop_apply, a throw counted.
 function M.pop_apply_safe(ev, store)
   local ok, err = pcall(M.pop_apply, ev, store)
   if not ok then M.pop_err("pop_apply_err", err) end
@@ -8091,7 +7423,7 @@ function M.hold_pop(ev, store)
   return true
 end
 
--- Client (W23B-03, TASK-715 run 20261223-201502): a MIRROR row with `hold`
+-- Client: a MIRROR row with `hold`
 -- (a shop item's own visual) waits for the health pass of the host's tick k,
 -- as the item's tpm mods do (hold_tpm), so the copy shows with the effect it
 -- belongs to, not host_lead ticks early on arrival. False to draw it now: no
@@ -8166,19 +7498,19 @@ local function install_health_hook(simulation)
     end
 
     -- CLIENT: the death loop adds e.enemy.gold; the host's absolute gold is
-    -- the only source of that reward (TASK-021).
+    -- the only source of that reward.
     local guard_gold = gold_guard_active(store)
     local gold_before = guard_gold and store.player_gold or nil
 
     -- CLIENT: apply the host's HP events that are due at this tick and keep
-    -- enemies alive until their host death tick (TASK-026).
+    -- enemies alive until their host death tick.
     local death_sync = death_sync_active(store)
     if death_sync then
       local ok, err = pcall(death_sync_before_health, store)
       if not ok then death_sync_error("before", err) end
     end
 
-    -- HOST: the player heroes' hits in this pass (TASK-346).
+    -- HOST: the player heroes' hits in this pass.
     local hero_hits = 0
     if M._is_host and M._mp_active and store and store.damage_queue then
       local ok, n = pcall(M.hero_hits_before, store)
@@ -8195,18 +7527,18 @@ local function install_health_hook(simulation)
     end
 
     -- After health system runs, capture damage and death events.
-    -- k = the host's store.tick of this health pass (TASK-026): the client
+    -- k = the host's store.tick of this health pass: the client
     -- applies the event in its own health pass of the same tick.
     if M._is_host and M._mp_active and store and store.entities then
       local k = store.tick
-      local pok, perr = pcall(M.pops_capture, store, k)   -- TASK-414
+      local pok, perr = pcall(M.pops_capture, store, k)
       if not pok then M.pop_err("pop_capture_err", perr) end
       for id, prev_hp in pairs(M._prev_hp) do
         local entity = store.entities[id]
-        -- A barrack soldier is named by holder and slot (TASK-064); one with
+        -- A barrack soldier is named by holder and slot; one with
         -- no slot the client could match sends nothing (its raw id can't).
         local bh, bs
-        -- A tower unit the host spawned (TASK-413) goes by its host id.
+        -- A tower unit the host spawned goes by its host id.
         local barrack = entity and entity.health and not entity.hero
           and type(entity.soldier) == "table" and entity.soldier.tower_id ~= nil
           and not entity._mp_is_reinforcement
@@ -8214,9 +7546,8 @@ local function install_health_hook(simulation)
         local tid, eid = id, id
         if barrack then tid, eid = nil, nil end
         if entity and entity.health and (bs ~= nil or not barrack) then
-          -- The exact HP, never rounded (TASK-097): HP can be fractional
-          -- (courage heals 0.15 * hp_max, kr1/game_scripts.lua:8353), and a
-          -- host unit at 0.5 HP, rounded down to 0, died on the client.
+          -- The exact HP, never rounded: HP can be fractional (courage
+          -- heals), and a host unit at 0.5 HP rounded to 0 died on the client.
           local cur_hp = entity.health.hp
           -- Damage event: HP decreased
           if cur_hp and prev_hp and cur_hp < prev_hp then
@@ -8226,7 +7557,7 @@ local function install_health_hook(simulation)
               v = math.floor(prev_hp - cur_hp),
               hp = cur_hp,
               k = k,
-              hh = tid ~= nil and M._hero_hit_by[tid] or nil,   -- TASK-478
+              hh = tid ~= nil and M._hero_hit_by[tid] or nil,
             })
           end
           -- Heal event: HP increased (shaman heal, regeneration, etc.)
@@ -8240,12 +7571,10 @@ local function install_health_hook(simulation)
           end
           -- Death event: was alive, now dead. prev_hp is there only for an
           -- entity alive at the snapshot, at any hp: a 0-HP polymorph sheep
-          -- (hp = floor(hp * 0.5), all/scripts.lua:5969-5971) dies in its
-          -- first pass, and without this die the client kept it alive 90
-          -- ticks (TASK-441 LINK-125, L09 enemy_sheep_ground).
+          -- dies in its first pass and needs this die on the client.
           if entity.health.dead and prev_hp ~= nil then
-            local rg = not barrack and M.rag_flag(entity) or nil   -- TASK-265
-            local tw = not barrack and not rg and M.twister_flag(entity) or nil   -- TASK-489
+            local rg = not barrack and M.rag_flag(entity) or nil
+            local tw = not barrack and not rg and M.twister_flag(entity) or nil
             push_event({
               t = "die",
               eid = eid, bh = bh, bs = bs,
@@ -8253,7 +7582,7 @@ local function install_health_hook(simulation)
               k = k,
               rg = rg,
               tw = tw,
-              dt = M.death_types(entity),   -- TASK-414
+              dt = M.death_types(entity),
             })
             if rg then M._tally.rag_sent = (M._tally.rag_sent or 0) + 1 end
             if tw then M._tally.tw_sent = (M._tally.tw_sent or 0) + 1 end
@@ -8266,7 +7595,7 @@ local function install_health_hook(simulation)
                 tostring(bh), tostring(bs), tostring(entity.template_name), tostring(k))
             end
           end
-          -- J.T.'s on_damage set `dying` in this pass (TASK-120).
+          -- J.T.'s on_damage set `dying` in this pass.
           if entity.dying == true and entity.template_name == M.JT_TEMPLATE then
             capture_jt_dying(entity, store, k)
           end
@@ -8282,64 +7611,64 @@ local function install_health_hook(simulation)
         end
       end
       M._prev_hp = {}
-      if next(M._hero_hit_by) ~= nil then M._hero_hit_by = {} end   -- TASK-478
-      -- Barrack soldiers another script revived (TASK-251 gap 2).
+      if next(M._hero_hit_by) ~= nil then M._hero_hit_by = {} end
+      -- Barrack soldiers another script revived.
       if not pcall(HR.capture_slot_revives, store) then M._dead_slots = {} end
-      -- Ranged holds of enemies that left alive (TASK-261 round 3).
+      -- Ranged holds of enemies that left alive.
       if not pcall(M.rng_clear_left, store) then M._rng_holders = {} end
-      -- The level boss's phase signals read from the next tick on (TASK-129).
+      -- The level boss's phase signals read from the next tick on.
       pcall(capture_boss_signals, store)
-      -- Sleepers woken and boss holds in this tick (TASK-272).
+      -- Sleepers woken and boss holds in this tick.
       if not pcall(HR.est_capture, store) then M._est_tracked = {} end
-      -- Frontiers level phases, read from the next tick on (TASK-172).
+      -- Frontiers level phases, read from the next tick on.
       if not pcall(capture_level_phases, store) then M._phase_tracked = {} end
-      -- Frontiers boss teleports (TASK-275).
+      -- Frontiers boss teleports.
       if not pcall(function() HR.bm().host_after_health(M, store) end) then
         pcall(function() HR.bm().drop_state(M) end)
       end
-      -- Host modifiers inserted in this tick (TASK-275).
+      -- Host modifiers inserted in this tick.
       if not pcall(function() HR.vm().host_after_health(M, store) end) then M._vm = nil end
     end
 
     if death_sync then
       local ok, err = pcall(death_sync_after_health, store)
       if not ok then death_sync_error("after", err) end
-      -- Enemy casts due at the next tick's main_script pass (TASK-093).
+      -- Enemy casts due at the next tick's main_script pass.
       if not pcall(release_casts, store) then M._cast_held = {} end
-      -- Ranged holds due at the next tick's main_script pass (TASK-116).
+      -- Ranged holds due at the next tick's main_script pass.
       if not pcall(release_rng, store) then reset_rng_hold() end
-      -- Boss phase signals due then, and the level script's boss (TASK-129).
+      -- Boss phase signals due then, and the level script's boss.
       local ok, err = pcall(boss_after_health, store)
       if not ok then
         M._boss_held = {}
         death_sync_error("boss signals", err)
       end
-      -- Frontiers level phases due then (TASK-172).
+      -- Frontiers level phases due then.
       ok, err = pcall(level_phases_after_health, store)
       if not ok then
         M._phase_held = {}
         death_sync_error("level phases", err)
       end
-      -- Plant blocks due then (TASK-280), apart from the boss signals so an
-      -- error in either leaves the other's held events alone (WARDEN-126).
+      -- Plant blocks due then, apart from the boss signals so an
+      -- error in either leaves the other's held events alone.
       ok, err = pcall(HR.pblk_after_health, store)
       if not ok then
         M._pblk_held = {}
         death_sync_error("plant blocks", err)
       end
-      -- Frontiers boss teleports, tentacles and tower blocks (TASK-275).
+      -- Frontiers boss teleports, tentacles and tower blocks.
       ok, err = pcall(function() HR.bm().client_after_health(M, store) end)
       if not ok then
-        pcall(function() HR.bm().drop_state(M) end)   -- its blocks released (S275b-1)
+        pcall(function() HR.bm().drop_state(M) end)   -- its blocks released
         death_sync_error("boss mirror", err)
       end
-      -- Host modifiers and hero visuals due then (TASK-275).
+      -- Host modifiers and hero visuals due then.
       ok, err = pcall(function() HR.vm().client_after_health(M, store) end)
       if not ok then
         M._vm = nil
         death_sync_error("visual mirror", err)
       end
-      -- Power seals due then (TASK-299).
+      -- Power seals due then.
       ok, err = pcall(function() HR.ps().client_after_health(M, store) end)
       if not ok then death_sync_error("power seal", err) end
     end
@@ -8386,7 +7715,7 @@ function M.flush_events()
   M._event_queue = {}
 
   -- ht: the host tick at send time. Every k in the batch is <= ht; the
-  -- client uses it to size its trust window for k (TASK-026 round 2).
+  -- client uses it to size its trust window for k.
   local store = M._lockstep.store
   M._lockstep.send_game_command("combat_events", {
     seq = M._seq,
@@ -8400,7 +7729,7 @@ end
 --------------------------------------------------------------------------------
 
 -- Field checks for one host event before it touches an entity (security
--- P-4, TASK-028). anim: a string name and a sprite index. proj:
+-- boundary). anim: a string name and a sprite index. proj:
 -- a template name (create_entity also takes a table) and finite numbers for
 -- everything written into the bullet. dmg/heal/die: hp, k and the id are
 -- checked where they are used (apply_hp_event, hold_hp_event).
@@ -8415,14 +7744,14 @@ local function finite_or_nil(v)
   return v == nil or finite_number(v)
 end
 
--- Ice storm spike fields (TASK-100): what the honest host can send, else
+-- Ice storm spike fields: what the honest host can send, else
 -- the spike event is dropped (no copy, so nothing drawn and no other look).
 local function ice_spike_fields_ok(ev)
   return (ev.si == 1 or ev.si == 2) and type(ev.fl) == "boolean"
     and finite_number(ev.sdl) and ev.sdl >= 0 and ev.sdl <= M.ICE_SPIKE_MAX_DELAY
 end
 
--- Dracolich spine fields (TASK-359), as above: else the spine is dropped.
+-- Dracolich spine fields, as above: else the spine is dropped.
 function M.spine_fields_ok(ev)
   local si = ev.si
   return finite_number(si) and si == math.floor(si) and si >= 1 and si <= M.SPINE_MAX_IDX
@@ -8430,15 +7759,15 @@ function M.spine_fields_ok(ev)
     and finite_number(ev.sdl) and ev.sdl >= 0 and ev.sdl <= M.SPINE_MAX_DELAY
 end
 
--- A proj's shot index (TASK-219): none, or a whole number 0..MAX_SHOT_INDEX.
+-- A proj's shot index: none, or a whole number 0..MAX_SHOT_INDEX.
 local function shot_index_ok(v)
   return v == nil or (finite_number(v) and v == math.floor(v) and v >= 0
     and v <= M.MAX_SHOT_INDEX)
 end
 
--- A proj's mod fields (TASK-264, see M.MAX_PROJ_MOD_DURATION). A renamed mod
+-- A proj's mod fields (see M.MAX_PROJ_MOD_DURATION). A renamed mod
 -- is the bullet template's own mod plus "_l" and a level, the one rename a
--- game maker makes (KRO faerie dragon, S264-3), a modifier template on this
+-- game maker makes (KRO faerie dragon), a modifier template on this
 -- side, and not a host-rolled teleport (those come as tpm).
 function M.proj_mod_renamed_ok(base, name, E)
   if type(base) ~= "string" or type(name) ~= "string" then return false end
@@ -8460,7 +7789,7 @@ function M.proj_mod_shot_ok(bullet_tmpl, base, name, E)
   return type(t) == "table" and type(t.modifier) == "table"
 end
 
--- A host count for a PROJ_COPY_FIELDS bullet (TASK-274): a whole number
+-- A host count for a PROJ_COPY_FIELDS bullet: a whole number
 -- 0..its max, only for a template listed with a max.
 function M.proj_count_ok(v, cf)
   return type(cf) == "table" and type(cf.max) == "number" and finite_number(v)
@@ -8472,7 +7801,7 @@ function M.proj_mod_duration_ok(v)
 end
 
 -- Host: bm and mdu for one bullet, or nil. bm is the mod's name when its
--- maker renamed it or set it at shot time (TASK-415), or with mdu; mdu is
+-- maker renamed it or set it at shot time, or with mdu; mdu is
 -- this side's mod template duration, sent only for a bullet a hero's script
 -- made (its level_up wrote it).
 function M.proj_mod_fields(entity, E)
@@ -8483,7 +7812,7 @@ function M.proj_mod_fields(entity, E)
   local bt = E.entities[entity.template_name]
   local base = type(bt) == "table" and type(bt.bullet) == "table" and bt.bullet.mod or nil
   local renamed = mod ~= base
-  local shot = false   -- a shot-time mod: never with mdu (S415-3)
+  local shot = false   -- a shot-time mod: never with mdu
   if renamed and not M.proj_mod_renamed_ok(base, mod, E) then
     if not M.proj_mod_shot_ok(entity.template_name, base, mod, E) then return nil, nil end
     shot = true
@@ -8503,12 +7832,12 @@ end
 -- Client: the host's mod on a bullet copy, and its duration in that mod's
 -- template, as the host's level_up wrote it there. A bm that is neither the
 -- copy's own mod nor a rename of it is skipped (the copy keeps its own), and
--- so is a host-rolled teleport's or a host-only mod (S264-2, TASK-265).
+-- so is a host-rolled teleport's or a host-only mod.
 function M.apply_proj_mod(ev, bullet, E)
   local t = M._tally
   local cur = bullet.bullet.mod
   local mt = type(E) == "table" and type(E.entities) == "table" and E.entities[ev.bm]
-  -- A shot-time mod (TASK-415) takes no mdu: its template stays as it is (S415-3).
+  -- A shot-time mod takes no mdu: its template stays as it is.
   local shot = ev.bm ~= cur and not M.proj_mod_renamed_ok(cur, ev.bm, E)
   if (shot and not M.proj_mod_shot_ok(ev.tmpl, cur, ev.bm, E))
       or M.TPM_TEMPLATES[ev.bm] or M.HOST_ONLY_BULLET_MODS[ev.bm]
@@ -8533,19 +7862,19 @@ function M.apply_proj_mod(ev, bullet, E)
   end
 end
 
--- The aura table of a PROJ_PAYLOADS entry's template in E, or nil (TASK-276).
+-- The aura table of a PROJ_PAYLOADS entry's template in E, or nil.
 function M.payload_aura(E, pp)
   local pt = type(pp) == "table" and type(E) == "table" and type(E.entities) == "table"
     and E.entities[pp.tmpl]
   return type(pt) == "table" and type(pt.aura) == "table" and pt.aura or nil
 end
 
--- A host payload duration (TASK-276): a finite number in [min, max].
+-- A host payload duration: a finite number in [min, max].
 function M.proj_payload_du_ok(v, pp)
   return type(pp) == "table" and finite_number(v) and v >= pp.min and v <= pp.max
 end
 
--- Client, a PROJ_PAYLOADS bullet copy (TASK-276): its payload template gets
+-- Client, a PROJ_PAYLOADS bullet copy: its payload template gets
 -- the host's duration (or the fallback) and cycles = 0 (see PROJ_PAYLOADS).
 function M.apply_proj_payload(ev, E)
   local t = M._tally
@@ -8570,7 +7899,7 @@ function M.apply_proj_payload(ev, E)
 end
 
 -- Client, a PROJ_STR_PAYLOADS bullet copy whose payload is still a template
--- name (TASK-417): the listed aura as the tower makes it, or none (its bolt
+-- name: the listed aura as the tower makes it, or none (its bolt
 -- would throw on the string).
 function M.apply_proj_str_payload(ev, bullet, E)
   local t = M._tally
@@ -8594,7 +7923,7 @@ function M.apply_proj_str_payload(ev, bullet, E)
   end
   -- No victims here; the host's damage comes as hp. aura_apply_damage.update
   -- scans when tick_ts - last_hit_ts (from 0) >= cycle_time, so a finite one
-  -- scans at its first update: math.huge never does (S417-1). The empty
+  -- scans at its first update: math.huge never does. The empty
   -- allowed_templates stays as the second guard.
   aura.aura.cycle_time = math.huge
   aura.aura.allowed_templates = {}
@@ -8641,12 +7970,12 @@ function M.rag_apply(entity, store)
   end
   local m = E:create_entity(M.RAG_MOD)
   m.modifier.target_id = entity.id
-  -- Never inserted: a queue_remove of it in the script is a no-op (S265-2).
+  -- Never inserted: a queue_remove of it in the script is a no-op.
   m.pending_removal = true
   local ok, err = coroutine.resume(coroutine.create(ms.update), m, store)
   if not ok or not entity.health.dead then
     t.rag_failed = (t.rag_failed or 0) + 1
-    if t.rag_failed <= M.BAD_EVENT_LOG_MAX then   -- the rest: level-end count (S265-1)
+    if t.rag_failed <= M.BAD_EVENT_LOG_MAX then   -- the rest: level-end count
       log.error("[RAG_DOLL] client raggify of id=%s failed: %s", tostring(entity.id),
         tostring(err or "copy not taken out"):sub(1, 200))
     end
@@ -8659,12 +7988,9 @@ function M.rag_apply(entity, store)
   return true
 end
 
--- Host, health pass (TASK-489): true when this dead enemy was picked up by
--- KRF's archmage twister (kr2 game_scripts scripts.twister.update :4146-4166:
--- queue_remove, health.dead = true, last_damage_types = DAMAGE_EAT, hp left
--- as it was). A damage kill of type DAMAGE_EAT sets hp to 0 first
--- (all/systems.lua:988-991), so it never matches. The twister re-inserts the
--- same enemy later, which reaches the client as a host spawn of that id.
+-- Host, health pass: true when this dead enemy was picked up by KRF's
+-- archmage twister (dead, DAMAGE_EAT, hp left as it was; a real DAMAGE_EAT
+-- kill zeroes hp first). The twister re-inserts it later as a host spawn.
 function M.twister_flag(entity)
   local eat = rawget(_G, "DAMAGE_EAT")
   local h = entity.health
@@ -8712,19 +8038,19 @@ function M.twister_apply(entity, store)
   return true
 end
 
--- A host id, whole 1..MAX_HOST_ID (TASK-490: no longer capped at
--- CAST_MAX_HOST_ID; an honest host passes it in long levels). Every client
+-- A host id, whole 1..MAX_HOST_ID (not CAST_MAX_HOST_ID: an honest host
+-- passes that in long levels). Every client
 -- lookup by such an id goes through M.host_copy_at.
 local function host_id_ok(v)
   return finite_number(v) and v == math.floor(v) and v >= 1 and v <= M.MAX_HOST_ID
 end
--- A host entity id with no top (TASK-487 r2): for hp events, whose target
+-- A host entity id with no top: for hp events, whose target
 -- past CAST_MAX_HOST_ID must be a host copy (hp_event_target). On M: the
 -- main chunk is at the 200-locals limit.
 function M.host_eid_ok(v)
   return finite_number(v) and v == math.floor(v) and v >= 1
 end
--- Client (TASK-490, S487-2): this side's entity at host id `id` when it is
+-- Client: this side's entity at host id `id` when it is
 -- the host's, else nil. An id up to CAST_MAX_HOST_ID is a host id here;
 -- past it only a host-spawned copy is (the client's own ids live there).
 -- The one lookup for a host packet's entity id: hp events, host
@@ -8740,12 +8066,12 @@ function M.host_copy_at(store, id)
   return nil
 end
 
--- An anim/proj host tick (TASK-235): none, or a whole number >= 0.
+-- An anim/proj host tick: none, or a whole number >= 0.
 local function vis_tick_ok(v)
   return v == nil or (finite_number(v) and v == math.floor(v) and v >= 0)
 end
 
--- Level phase (TASK-172, TASK-174): tn listed in a game's LEVEL_PHASE_WAITS,
+-- Level phase: tn listed in a game's LEVEL_PHASE_WAITS,
 -- ph nil or one of its phases there, hd nil or a boolean where its dead is
 -- listed in that game, and at least one of ph and hd.
 local function lph_fields_ok(ev)
@@ -8763,7 +8089,7 @@ local function lph_fields_ok(ev)
   return false
 end
 
--- Ranged hold (TASK-116): a whole host enemy id, a whole tick or none, and
+-- Ranged hold: a whole host enemy id, a whole tick or none, and
 -- at most one soldier name, each in the form the host sends.
 local function rng_event_ok(ev)
   if not host_id_ok(ev.eid) then return false end
@@ -8773,7 +8099,7 @@ local function rng_event_ok(ev)
   local names = 0
   if ev.bt ~= nil then
     if not template_ok(ev.bt) then return false end
-    if ev.bid ~= nil and not M.clone_id_ok(ev.bid) then return false end   -- TASK-462
+    if ev.bid ~= nil and not M.clone_id_ok(ev.bid) then return false end
     names = names + 1
   elseif ev.bid ~= nil then
     return false
@@ -8790,7 +8116,7 @@ local function rng_event_ok(ev)
     if not host_id_ok(ev.tid) then return false end
     names = names + 1
   end
-  -- TASK-529: the host enemy's spot, both or neither, whole, in the map
+  -- The host enemy's spot, both or neither, whole, in the map
   -- box, and only on a hold (one soldier name)
   if ev.ex ~= nil or ev.ey ~= nil then
     if names ~= 1 or not (whole_coord_ok(ev.ex) and whole_coord_ok(ev.ey)) then return false end
@@ -8802,12 +8128,12 @@ local function rng_event_ok(ev)
   return names <= 1
 end
 
--- A proj's loaded-bullet fields (TASK-304): pf, a whole slot 1..the
+-- A proj's loaded-bullet fields: pf, a whole slot 1..the
 -- template's top, with a whole host sid, and rm true or nil; neither on
 -- another template.
 function M.slot_fields_ok(ev)
   local max = M.PROJ_SLOT_PREFIX[ev.tmpl]
-  -- TASK-624: a stored bullet's template also flies plain (aimed at its
+  -- A stored bullet's template also flies plain (aimed at its
   -- insert), with no pf
   if not max and ev.pf ~= nil then max = M.PROJ_STORE_SLOTS[ev.tmpl] end
   if not max then return ev.pf == nil and ev.rm == nil end
@@ -8825,7 +8151,7 @@ local function event_ok(ev)
       and (idx == nil or (finite_number(idx) and idx == math.floor(idx)
         and idx >= 1 and idx <= MAX_SPRITE_IDX))
       and vis_tick_ok(ev.k)
-      -- S524-2 (TASK-541): the other held fields too, as M.held_copy keeps
+      -- The other held fields too, as M.held_copy keeps
       -- them, so a bad one drops the event instead of unholding it (played
       -- on arrival); their values are checked where they are read
       and M.held_scalar_ok(ev.eid) and M.held_scalar_ok(ev.mx) and M.held_scalar_ok(ev.my)
@@ -8838,7 +8164,7 @@ local function event_ok(ev)
       and M.proj_point_ok(ev.fx, ev.fy) and M.proj_point_ok(ev.tx, ev.ty)
       and M.proj_point_ok(ev.bfx, ev.bfy)
       and finite_or_nil(ev.tid) and finite_or_nil(ev.sid)
-      and (ev.se == nil or host_id_ok(ev.se))   -- TASK-526
+      and (ev.se == nil or host_id_ok(ev.se))
       and finite_or_nil(ev.ft) and finite_or_nil(ev.g) and finite_or_nil(ev.dl)
       and finite_or_nil(ev.df) and finite_or_nil(ev.dmn) and finite_or_nil(ev.dmx)
       and shot_index_ok(ev.shx) and vis_tick_ok(ev.k)
@@ -8846,50 +8172,50 @@ local function event_ok(ev)
       and (ev.pd == nil or M.proj_payload_du_ok(ev.pd, M.PROJ_PAYLOADS[ev.tmpl]))
       and (ev.bm == nil or template_ok(ev.bm))
       and (ev.mdu == nil or (ev.bm ~= nil and M.proj_mod_duration_ok(ev.mdu)))
-      and (ev.fl == nil or type(ev.fl) == "boolean")   -- TASK-417
+      and (ev.fl == nil or type(ev.fl) == "boolean")
       and (ev.tmpl ~= M.ICE_SPIKE_TEMPLATE or ice_spike_fields_ok(ev))
       and (ev.tmpl ~= M.SPINE_TEMPLATE or M.spine_fields_ok(ev))
       and (not is_slot_event(ev) or (holder_ok(ev.bh) and slot_ok(ev.bs)))
-      and M.slot_fields_ok(ev) and M.held_fields_ok(ev)   -- S541-2 (TASK-566)
+      and M.slot_fields_ok(ev) and M.held_fields_ok(ev)
   elseif ev.t == "rng" then
     return rng_event_ok(ev)
   elseif ev.t == "ecast" then
-    -- Enemy cast (TASK-093): a whole host id, a short name, a whole tick.
+    -- Enemy cast: a whole host id, a short name, a whole tick.
     local k = ev.k
     return host_id_ok(ev.eid)
       and type(ev.n) == "string" and #ev.n <= MAX_EVENT_NAME_LEN
       and (k == nil or (finite_number(k) and k == math.floor(k)))
   elseif ev.t == "bsig" then
-    -- Boss phase signal (TASK-129): a whole host id, a listed signal, a whole tick.
+    -- Boss phase signal: a whole host id, a listed signal, a whole tick.
     return host_id_ok(ev.eid) and (boss_signal_ok(ev.s) or ev.s == "shield")
       and HR.boss_fields_ok(ev)
       and (ev.k == nil or (finite_number(ev.k) and ev.k == math.floor(ev.k)))
   elseif ev.t == "bmr" then
-    -- A Frontiers boss's teleport, tentacle or tower block (TASK-275).
+    -- A Frontiers boss's teleport, tentacle or tower block.
     return HR.bm().event_ok(M, ev)
   elseif ev.t == "vmr" then
-    -- A host modifier on an enemy, or a hero visual (TASK-275).
+    -- A host modifier on an enemy, or a hero visual.
     return HR.vm().event_ok(M, ev)
   elseif ev.t == "seal" then
-    -- A boss's power seal: slot, seconds, style, host tick (TASK-299).
+    -- A boss's power seal: slot, seconds, style, host tick.
     return HR.ps().event_ok(M, ev)
   elseif ev.t == "lph" then
-    -- Level phase (TASK-172, TASK-174): a whole host id, a listed enemy, one
+    -- Level phase: a whole host id, a listed enemy, one
     -- of its own phases and/or a boolean hd where its dead is waited on, a
     -- whole tick or none. Listed in some game; apply_level_phase checks this one.
     return host_id_ok(ev.eid) and lph_fields_ok(ev)
       and (ev.k == nil or (finite_number(ev.k) and ev.k == math.floor(ev.k)))
   elseif ev.t == "jdy" then
-    -- J.T.'s dying (TASK-120): a whole host id and a whole tick or none.
+    -- J.T.'s dying: a whole host id and a whole tick or none.
     return host_id_ok(ev.eid)
       and (ev.k == nil or (finite_number(ev.k) and ev.k == math.floor(ev.k)))
   elseif ev.t == "est" then
-    -- A sleeper's wake or a boss hold (TASK-272): a whole host id, a listed
+    -- A sleeper's wake or a boss hold: a whole host id, a listed
     -- verb, a whole tick or none.
     return host_id_ok(ev.eid) and type(ev.s) == "string" and M.EST_VERBS[ev.s] == true
       and (ev.k == nil or (finite_number(ev.k) and ev.k == math.floor(ev.k)))
   elseif ev.t == "pblk" then
-    -- A plant block (TASK-280): the blighter's host id or none, a plant
+    -- A plant block: the blighter's host id or none, a plant
     -- template name, a finite place, a whole tick or none.
     local tn = ev.tn
     return (ev.eid == nil or host_id_ok(ev.eid)) and type(tn) == "string" and #tn <= 64
@@ -8897,17 +8223,17 @@ local function event_ok(ev)
       and math.abs(ev.x) <= M.PBLK_PLACE_LIMIT and math.abs(ev.y) <= M.PBLK_PLACE_LIMIT
       and (ev.k == nil or (finite_number(ev.k) and ev.k == math.floor(ev.k)))
   elseif ev.t == "hrv" then
-    -- Hero revive verdict (TASK-251): a listed hero, a boolean, a whole tick.
+    -- Hero revive verdict: a listed hero, a boolean, a whole tick.
     return type(ev.tn) == "string" and M.HERO_REVIVE[ev.tn] == true
       and type(ev.ok) == "boolean" and finite_number(ev.k) and ev.k == math.floor(ev.k)
   elseif ev.t == "srv" then
-    -- Barrack soldier revived by another script (TASK-251): a slot, a hp in
+    -- Barrack soldier revived by another script: a slot, a hp in
     -- range, a whole tick.
     return holder_ok(ev.bh) and slot_ok(ev.bs) and finite_number(ev.hp) and ev.hp > 0
       and ev.hp <= M.MAX_REVIVE_HP and finite_number(ev.k) and ev.k == math.floor(ev.k)
   elseif ev.t == "tpk" then
-    -- Towers an enemy picked (TASK-251 gap 5c): a host id, 1..MAX_TPK_PICKS
-    -- holders, a whole tick; lp a LEVEL_PICKERS template or none (TASK-262).
+    -- Towers an enemy picked: a host id, 1..MAX_TPK_PICKS
+    -- holders, a whole tick; lp a LEVEL_PICKERS template or none.
     if not host_id_ok(ev.eid) or type(ev.hs) ~= "table" or #ev.hs < 1
         or #ev.hs > M.MAX_TPK_PICKS or not finite_number(ev.k) or ev.k ~= math.floor(ev.k)
         or (ev.lp ~= nil and (type(ev.lp) ~= "string" or not M.LEVEL_PICKERS[ev.lp])) then
@@ -8918,26 +8244,26 @@ local function event_ok(ev)
     end
     return true
   elseif ev.t == "pxp" then
-    -- A pixie tower's pick (TASK-251 gap 5): its holder, whole pixie and
+    -- A pixie tower's pick: its holder, whole pixie and
     -- attack indexes in bounds, a host id, a whole tick. No level: the
-    -- client uses its own tower's (S251-5).
+    -- client uses its own tower's.
     local function small(v) return type(v) == "number" and v == math.floor(v) and v >= 1
       and v <= M.MAX_PIXIE_SLOT end
     return holder_ok(ev.bh) and small(ev.px) and small(ev.at) and host_id_ok(ev.eid)
       and host_id_ok(ev.pd) and finite_number(ev.k) and ev.k == math.floor(ev.k)
   elseif ev.t == "blk" then
-    -- Enemy blink (TASK-251 gap 4): a whole host id, a whole dn in bounds, a
+    -- Enemy blink: a whole host id, a whole dn in bounds, a
     -- whole tick.
     return host_id_ok(ev.eid) and finite_number(ev.dn) and ev.dn == math.floor(ev.dn)
       and math.abs(ev.dn) <= M.MAX_BLINK_NODES and finite_number(ev.k)
       and ev.k == math.floor(ev.k)
   elseif ev.t == "chg" then
-    -- Enemy charge start (TASK-549): a whole host id and a whole tick.
+    -- Enemy charge start: a whole host id and a whole tick.
     return host_id_ok(ev.eid) and finite_number(ev.k) and ev.k == math.floor(ev.k)
   elseif ev.t == "tpm" then
-    -- Host teleport modifier (TASK-251): a listed template, a whole host id
+    -- Host teleport modifier: a listed template, a whole host id
     -- and a whole tick.
-    -- TASK-499: a boss jump (TPM_JUMPS) names no modifier; ds = 1 or none.
+    -- A boss jump (TPM_JUMPS) names no modifier; ds = 1 or none.
     if M.TPM_JUMPS[ev.tmpl] then
       return host_id_ok(ev.eid) and finite_number(ev.k) and ev.k == math.floor(ev.k)
         and (ev.ds == nil or ev.ds == 1) and ev.no == nil and ev.du == nil and ev.nf == nil
@@ -8950,52 +8276,45 @@ local function event_ok(ev)
         and math.abs(ev.no) <= M.MAX_TPM_NODES))
       and (ev.du == nil or (M.TPM_DURATION_TEMPLATES[ev.tmpl] == true and finite_number(ev.du)
         and ev.du > 0 and ev.du <= (M.TPM_DURATION_MAX[ev.tmpl] or M.MAX_TPM_DURATION)))
-      and (ev.sf == nil or M.tpm_sf_ok(ev.tmpl, ev.sf))   -- TASK-700
+      and (ev.sf == nil or M.tpm_sf_ok(ev.tmpl, ev.sf))
       and (ev.nf == nil or M.tpm_nf_ok(ev.tmpl, ev.nf))
-      -- TASK-443n: a maze always names its node, nothing else names one.
+      -- A maze always names its node, nothing else names one.
       and (M.TPM_DEST_TEMPLATES[ev.tmpl] and M.tpm_dest_ok(ev.dpi, ev.dspi, ev.dni, nil, ev.tmpl)
         or (not M.TPM_DEST_TEMPLATES[ev.tmpl] and ev.dpi == nil and ev.dspi == nil
           and ev.dni == nil))
   elseif ev.t == "rev" then
-    -- Revive verdict (TASK-245): a slot, a boolean, a whole tick.
+    -- Revive verdict: a slot, a boolean, a whole tick.
     return holder_ok(ev.bh) and slot_ok(ev.bs) and type(ev.ok) == "boolean"
       and finite_number(ev.k) and ev.k == math.floor(ev.k)
   elseif ev.t == "pop" then
-    return M.pop_event_ok(ev)   -- TASK-414
+    return M.pop_event_ok(ev)
   elseif ev.t == "dmg" and ev.hh ~= nil and (not template_ok(ev.hh) or is_slot_event(ev)) then
-    return false   -- TASK-478: a hero template, only on an enemy id
+    return false   -- a hero template, only on an enemy id
   elseif ev.t == "die" and ev.dt ~= nil and not M.death_types_ok(ev.dt) then
-    return false   -- TASK-414
+    return false
   elseif ev.t == "die" and ev.rg ~= nil and (ev.rg ~= true or is_slot_event(ev)) then
-    return false   -- a raggify (TASK-265): rg only true, only on an enemy id
+    return false   -- a raggify: rg only true, only on an enemy id
   elseif ev.t == "die" and ev.tw ~= nil and (ev.tw ~= true or is_slot_event(ev)
       or ev.rg ~= nil) then
-    return false   -- a twister pick-up (TASK-489): tw only true, on an enemy id, no rg
+    return false   -- a twister pick-up: tw only true, on an enemy id, no rg
   elseif is_slot_event(ev) then
-    -- Barrack soldier dmg/heal/die (TASK-064): both halves of the key valid.
+    -- Barrack soldier dmg/heal/die: both halves of the key valid.
     return holder_ok(ev.bh) and slot_ok(ev.bs)
   elseif ev.t == "dmg" or ev.t == "heal" then
-    -- S478-2 (TASK-487): a whole id >= 1, with no top (an honest host passes
+    -- A whole id >= 1, with no top (an honest host passes
     -- 99999 in long levels); hp_event_target takes one past it only on a copy.
     return M.host_eid_ok(ev.tid)
   elseif ev.t == "die" then
-    return M.host_eid_ok(ev.eid)   -- S487-1, as dmg/heal
+    return M.host_eid_ok(ev.eid)   -- as dmg/heal
   end
   return true
 end
 
--- Host tower animations the client must not replay (TASK-064): any on a
--- holder that is still a build site here (the freeze would hold its build,
--- scripts.lua:1494-1504), and a barrack's door, which the client's own
--- barrack opens and closes when it lets a soldier out (scripts.lua:1913-1957);
--- the freeze would hold that barrack's respawn. And any on the sunray
--- (TASK-135): its script runs on both sides from the routed aim and plays
--- charging, ready_start and shoot itself (kr1/game_scripts.lua:1028-1062);
--- the freeze would hold the client's `allowed` and its shot. Its ray still
--- comes as the host's proj. KRF's Neptune shrine the same (N-334-1): its
--- script runs on both sides from the routed aim and plays its own shoot
--- (scripts.tower_neptune.update, kr2/game_scripts.lua:3797-3895, type
--- "neptune" at kr2/game_templates.lua:2093).
+-- Host tower animations the client must not replay (the freeze would hold
+-- the client's own script): any on a build site, a barrack's door (the
+-- client's barrack runs it on respawn), and the sunray and KRF Neptune
+-- shrine, whose scripts run on both sides from the routed aim and play their
+-- own anims (their shots still come as host projs).
 local function skip_tower_anim(entity, ev)
   local tower = entity.tower
   if type(tower) ~= "table" then return false end
@@ -9004,50 +8323,31 @@ local function skip_tower_anim(entity, ev)
   return entity.barrack ~= nil and (ev.n == "open" or ev.n == "close")
 end
 
--- Host tower anims that hold only the attack part of the client's script
--- (TASK-140). The sorcerer (kr1/game_scripts.lua:564-626: elemental level-up,
--- respawn, rally) and the ranger (:121-135: thorn druid and aura) do other
--- work at the top of their loop, which the 1 s freeze held while the host
--- fired. For these the replay sets `_mp_attack_hold_until` (target_sync's
--- finders return nil while it is ahead, so the client's own cached-target
--- attack doesn't restart its shoot over the replay) and attacks.list[1].ts
--- (the host's script sets it at its shot, GS:157 / :647-648; long idle at
--- tick_ts - list[1].ts > 3 s, GS:171 / :695, would play idle over it).
--- Other towers keep the freeze: their loops do no other work.
+-- Host tower anims that hold only the attack part of the client's script:
+-- the sorcerer and ranger do other work at the top of their loop (elemental,
+-- druid), which a freeze would stall. The replay sets `_mp_attack_hold_until`
+-- (target_sync's finders return nil meanwhile) and attacks.list[1].ts (else
+-- long idle after 3 s plays over it). Other towers keep the freeze.
 M.ATTACK_HOLD_TYPES = { sorcerer = true, ranger = true }
 M.ATTACK_HOLD_S = 1.0   -- as long as the freeze it replaces
--- Other towers (TASK-441): a replay restarts the attack timer this far ahead,
--- so the host's next shot, arriving a cooldown later give or take its
--- packet jitter, comes before the client's own script's (a replay applied
--- on arrival can be a few ticks later than the last one was). A larger value
--- breaks no sync: replays never read ts (orig_anim_start runs first), and it
--- only delays the client's own shot (a duplicate, its bullets blocked) and
--- its long idle turn (tick_ts - list[1].ts > 3 s, all/scripts.lua:1648) by
--- as much, which test_tower_shoot_once round 6 bounds.
+-- Other towers: a replay restarts the attack timer this far ahead, so the
+-- host's next shot (a cooldown later plus packet jitter) comes before the
+-- client's own script's. Replays never read ts; a larger value only delays
+-- the client's duplicate shot and long idle (bounded by test_tower_shoot_once).
 M.TOWER_SHOT_SLACK_S = 0.5
 -- Towers left out of that ts write: their main-attack branch makes effects
 -- only the client's own attack shows, never sent by the host (KRF
 -- necromancer: skull fx, skull glow and the hands-up tween, kr2
 -- game_scripts.lua:3086-3139). They keep extra own shoot anims (about 1.8x).
 M.OWN_EFFECT_TOWER_TYPES = { necromancer = true }
--- KRF dwaarp (TASK-524): the copy never stomps or drills on its own. Its
--- script (kr2 game_scripts.lua tower_dwaarp.update, :3383-3653 in the KRF
--- decompile) latches its std_ready/drill_ready locals while idle, which no
--- ts write clears, so it stomped once more per engagement (r1). Now
--- target_sync's finders give it no trigger: pick_before holds its attacks
--- (_mp_attack_hold_until) for each of its resumes, pick_after lifts it. Its
--- stomp's ground effects (after its hit_time wait: per fx point, its insert
--- made them here too, :3353-3381, a hit decal and smoke, smoke on water;
--- with lava a scorch (vapor on water), a tower scorch; then the pulse and
--- the sounds) come from a host "shoot" replay, hit_time after it
--- (M.stomp_fx_fire from M.update). `lv`: the host's stomp had lava (its
--- siren sprite 4 is shown exactly while its lava_ready is set); the replay
--- shows the siren and lights (4, 5) then, restarts the lava timer as the
--- host's did (:3477-3479, the idle siren reads it, :3423-3428), and hides
--- them at the anim's end (:3638-3645); the copy's script waits till then. A
--- "drill" replay plays its sound (:3445). The lava aura is the host's MIRROR copy
--- (TASK-500). One pending stomp per tower; tower_fx_gated keeps it to one
--- per 0.9 cooldown in host ticks (a flood of replays makes no decal flood).
+-- KRF dwaarp: the copy never stomps or drills on its own. Its script latches
+-- std_ready/drill_ready locals while idle (no ts write clears them), so
+-- target_sync's finders give it no trigger (pick_before holds, pick_after
+-- lifts). Stomp ground fx come from a host "shoot" replay, hit_time later
+-- (M.stomp_fx_fire). `lv`: the host's stomp had lava; the replay shows the
+-- siren and lights, restarts the lava timer and hides them at anim end. A
+-- "drill" replay plays its sound; the lava aura is a host MIRROR copy. One
+-- pending stomp per tower, gated to one per 0.9 cooldown in host ticks.
 M.STOMP_FX_TYPE = "dwaarp"
 M.STOMP_TEMPLATE = "tower_dwaarp"
 M.STOMP_ANIM_SID = 3         -- its anim_id
@@ -9222,21 +8522,14 @@ function M.stomp_end(p)
   p.e._mp_anim_freeze_until = nil
   if p.siren then M.stomp_siren(p.e, true) end
 end
--- A tower's other attacks (TASK-441 r4): the power attacks with their own
--- timers (arcane disintegrate list[2] "shoot" and teleport list[3], bfg
--- missile list[2] and cluster list[3] "shoot", sorcerer polymorph list[2];
--- kr1/game_scripts.lua:413-417, :542-545, :721-725). The copy never fires
--- a power of its own (TASK-441 LINK-125): every host anim on the tower holds
--- all of them TOWER_POWER_HOLD_S ahead, and only the host's replay plays
--- them. Restarting them at the replay plus a slack let the copy fire first:
--- the game's shared gate `tick_ts - last_ts > a.min_cooldown` (GS:460, :632,
--- :754) reads a local only its own shots set, so the host's teleport waits
--- up to 2 s past its cooldown for its last ray and the copy's did not (L09
--- teleport 20/36). Their effects come from the host: bullets and auras
--- (mods refused on the copy) and the fx sprite below. list[1] keeps the r3
--- write. Sprite ids are the template's (kr1/game_templates.lua).
--- Only these types: KRF/KRO towers make own-only effects on list[2]/[3]
--- (silver shot_fx, entwood clobber) that a held timer would cut.
+-- A tower's power attacks with their own timers (arcane disintegrate and
+-- teleport, bfg missile and cluster, sorcerer polymorph). The copy never
+-- fires a power of its own: every host anim on the tower holds them all
+-- TOWER_POWER_HOLD_S ahead and only the host's replay plays them (the game's
+-- shared min_cooldown gate reads a local only its own shots set, so a
+-- restart-plus-slack let the copy fire first). Effects come from the host;
+-- list[1] keeps its own write. KR1 types only: KRF/KRO towers make own-only
+-- effects on list[2]/[3] that a held timer would cut.
 M.TOWER_POWER_TYPES = { arcane_wizard = true, bfg = true, sorcerer = true }
 M.TOWER_POWER_HOLD_S = 1e6   -- `tick_ts - ts > cooldown` stays false
 -- The fx sprite only the shot's own script shows (GS:474-476, :657-662),
@@ -9245,12 +8538,10 @@ M.TOWER_POWER_FX = {
   arcane_wizard = { teleport = { sid = 4 } },
   sorcerer = { polymorph = { sid = 4, show = true } },
 }
--- S441m-1 (TASK-487): the fx restarts at most once per the attack's own
--- cooldown (TOWER_FX_GATE_FACTOR of it, slack for a cooldown a power level
--- changed), gated in host ticks (HR.special_gated: a late replay plays on
--- arrival, so the client's clock would shrink the gap). An honest host
--- shoots a cooldown apart, so a flood restarted it every tick and kept the
--- sorcerer's polymorph fx on screen (hidden = false) for as long as it lasted.
+-- The fx restarts at most once per TOWER_FX_GATE_FACTOR of the attack's own
+-- cooldown, gated in host ticks (HR.special_gated; late replays play on
+-- arrival, so the client clock would shrink the gap). Stops a replay flood
+-- from pinning e.g. the polymorph fx on screen.
 M.TOWER_FX_GATE_FACTOR = 0.9
 function M.push_tower_powers(entity, ev, now, store)
   if not M.TOWER_POWER_TYPES[entity.tower.type] then return end
@@ -9295,14 +8586,10 @@ function M.tower_fx_gated(entity, ev, cd, store)
   end
   return false
 end
--- S524-1 (TASK-541): a replay played ahead of its host tick k (k > tick + 1,
--- which the visual hold would have held: an overflow) is also gated on this side's clock, at most once per
--- TOWER_FX_FLOOR of the cooldown since the last restart here. Its k,
--- stepped up toward the newest host tick seen, passes the host-tick gate
--- above (61 dwaarp stomps in a burst); this doesn't. Held replays play at
--- k and late ones after it, so they never meet it (a late one can come
--- close to the next on this clock, the S441m-1 case above). A clock that
--- went back (a restart) starts again.
+-- A replay played ahead of its host tick k (a visual-hold overflow) is also
+-- gated on this side's clock: once per TOWER_FX_FLOOR of the cooldown. A
+-- stepped-up k passes the host-tick gate above; this one doesn't. Held and
+-- late replays never meet it. A clock that went back (restart) starts again.
 M.TOWER_FX_FLOOR = 0.5
 function M.tower_fx_floor(entity, ev, cd, store)
   local seen = type(entity._mp_fx_ts) == "table" and entity._mp_fx_ts or {}
@@ -9325,24 +8612,17 @@ local function attack_hold_kind(entity)
   return tower.type
 end
 
--- Host anim freeze while walking (TASK-067). A host-spawned soldier (hero
--- summon, reinforcement or hero) moves on the client only by its own script,
--- walking to the melee slot of the target target_sync gave it
--- (soldier_move_to_slot_step, all/script_utils.lua:2030-2060); a hero with
--- no melee target walks to its rally point (y_hero_new_rally :543,
--- soldier_go_back_step :2154). Each host attack anim used to freeze that
--- script for 1 s, and a 1 s melee cooldown (the wildcat,
--- game_templates.lua:2357) renews the freeze before it runs out, so the copy
--- stayed where it was. While it walks there is no freeze, so its script plays
--- walk over the anim in the same tick; at its slot, or a hero at its rally,
--- the freeze is as before. A hero skill anim freezes it anyway (TASK-078,
--- HERO_SKILL_ANIMS below).
+-- Host anim freeze while walking. A host-spawned soldier copy moves only by
+-- its own script (to target_sync's melee slot or its rally). A 1 s freeze per
+-- host attack anim, renewed by a 1 s melee cooldown, pinned it in place, so a
+-- walking copy is not frozen (walk plays over the anim); at its slot or rally
+-- the freeze applies. Hero skill anims freeze anyway (HERO_SKILL_ANIMS).
 M.MELEE_SLOT_REACHED_PX = 2   -- the game itself stops only on the exact spot
 M._freeze_walking = 0         -- anims with no freeze: the unit was walking
 M._freeze_set = 0             -- anims that froze a host-spawned unit
 -- Running totals at info when the walking count reaches one of these, at
 -- most FREEZE_LOG_MAX lines per level: _freeze_log_n is cleared in init only,
--- not in reset(), which a host start_battle triggers (security S64-2).
+-- not in reset(), which a host start_battle triggers (log-flood guard).
 M.FREEZE_LOG_AT = { [1] = true, [10] = true, [100] = true, [1000] = true }
 M.FREEZE_LOG_MAX = 4
 M._freeze_log_n = 0
@@ -9388,24 +8668,12 @@ local function walking_to_target(entity, store, U)
     "rally"
 end
 
--- Hero skill animations that hold the copy even while it walks (TASK-078).
--- Without the hold the copy's own script plays walk or idle over the host's
--- skill in the same frame (packets are applied before the game tick), so
--- player 2 never sees the cast. The host hero stands still for each of these:
--- every one is a timed or ranged skill cast where the hero stands, and the
--- script waits for it (y_wait, y_hero_wait, y_animation_play,
--- y_animation_wait). A timed skill is checked before the melee step, so the
--- host may start it while its own hero is still walking (e.g. GS:1307-1321
--- before :1357). Names as the game plays them, not the template fields alone:
--- Bolin and the form changes are string literals in the scripts.
--- GT = decompiled/kr1/game_templates.lua, GS = kr1/game_scripts.lua.
--- Left out on purpose: melee skills (Gerald's counter GT:2620, Malik's smash
--- and fissure GT:3578/:3593, Oni's deathStrike GT:4424, Hacksaw's timber
--- GT:4625, Thor's chain GT:4812, 10yr's spin GT:5054). The game plays a melee
--- attack only once the hero stands in its melee slot
--- (all/script_utils.lua:2122-2124), so a walking copy is behind and must walk
--- on (TASK-067); a spin repeats every 2 s and would pin it. Plain attacks are
--- never in here. A name is matched only for that hero template.
+-- Hero skill animations that hold the copy even while it walks; without the
+-- hold the copy's script plays walk/idle over the cast in the same frame.
+-- Each is a timed or ranged cast the host hero stands still for. Names as the
+-- game plays them (some are script literals), matched per hero template.
+-- Melee skills are left out: the game plays them only at the melee slot, so
+-- a walking copy must walk on (HERO_MELEE_SKILL_ANIMS defers them instead).
 M.HERO_SKILL_ANIMS = {
   hero_gerald = { courage = true },                        -- GT:2599, GS:1321
   hero_alleria = { callofwild = true,                      -- GT:2806, GS:1487
@@ -9425,12 +8693,8 @@ M.HERO_SKILL_ANIMS = {
     power_rain_end = true,                                 -- GS:3937/:3949/:3975
     bomb = true,                                           -- GT:5107, GS:4005
     normal_to_buffed = true, to_normal = true },           -- GS:3855, GS:3882
-  -- KRF and KRO heroes (TASK-456): their timed and ranged skill casts, only
-  -- the first name of a looped cast. Slots per mod/autotest/xp_ladder.lua's
-  -- KRF/KRO tables; names from the attack slot in kr2 or kr3
-  -- game_templates.lua (kr2 GT, kr3 GT) or the script literal (kr2 GS =
-  -- kr2 game_scripts.lua). Left out: Van Helsing's multishoot and silver
-  -- bullet (angle groups, kr2 GT:8154/:8170), Nivus's chainspell (no
+  -- KRF and KRO heroes: timed and ranged skill casts, first name of a looped
+  -- cast. Left out: Van Helsing's angle-group shots, Nivus's chainspell (no
   -- animation), Wilbur's missile, Faustus and the phoenix (plain anims).
   hero_alien = { abduction = true, purification = true },          -- kr2 GT:5038, :5055
   hero_alric = { sandwarrior = true },                             -- kr2 GT:3378
@@ -9472,20 +8736,15 @@ M.HERO_SKILL_ANIMS = {
   hero_xin = { teleport_out = true, inspire = true, drink = true }, -- kr3 GT:7632, :7656, :7668
 }
 
--- Hero melee skill animations (TASK-081). The game plays a melee attack only
--- once the hero stands in its melee slot (all/script_utils.lua:2122-2124) and
--- tries a ready skill first (U.attack_order, all/utils.lua:883-891), so the
--- host's skill often comes on the first swing at the slot. The anim arrives
--- about 12 client ticks before the copy gets there, so the copy is still
--- walking. Such an anim is not held (that would pin the copy, TASK-067) but
--- deferred: kept, one per hero copy, and played with the standing freeze the
--- first frame the copy stands, or dropped after M.defer_walk_max_s (TASK-570).
--- A walking copy is never frozen by it. Only the first part of a cast is
--- listed (10yr's spin_loop/spin_end are not), so the parts of one cast do
--- not replace its start.
+-- Hero melee skill animations. The host's skill often comes on the first
+-- swing at the slot, while the copy is still walking there. Such an anim is
+-- deferred, not held (a hold would pin the copy): kept one per hero copy and
+-- played with the standing freeze the first frame the copy stands, or
+-- dropped after M.defer_walk_max_s. Only the first part of a cast is listed,
+-- so later parts don't replace its start.
 -- Heroes with no melee skill animation of their own: alleria, bolin, magnus,
 -- ignus, denas, elora (plain melee only), and ingvar, whose bear swing is
--- named "attack" like a plain swing (GT:3998-4001).
+-- named "attack" like a plain swing.
 M.HERO_MELEE_SKILL_ANIMS = {
   hero_gerald = { counter = true },          -- GT:2620; first while pending, SU:2063
   hero_malik = { smash = true,               -- GT:3578, cooldown 6.9 s GT:3579
@@ -9494,7 +8753,7 @@ M.HERO_MELEE_SKILL_ANIMS = {
   hero_hacksaw = { timber = true },          -- GT:4625
   hero_thor = { chain = true },              -- GT:4812, chance 0.25 GT:4813
   hero_10yr = { spin_start = true },         -- GT:5054, cooldown 2 s GT:5058
-  -- KRF and KRO heroes (TASK-456): skill melee attacks, first name of a
+  -- KRF and KRO heroes: skill melee attacks, first name of a
   -- looped one; sources as in HERO_SKILL_ANIMS.
   hero_alric = { flurry_start = true },      -- kr2 GT:3339
   hero_beastmaster = { lash = true },        -- kr2 GT:4647
@@ -9518,10 +8777,9 @@ M.HERO_MELEE_SKILL_ANIMS = {
 -- [HERO_ANIM] lines: one per host hero skill animation played here
 -- (deferred=0 when played on arrival) and one per deferred anim dropped
 -- (freeze=0), the first HERO_ANIM_LOG_MAX per level at info, then debug
--- (not written at the default log level). TASK-078 counted about 75 timed
--- skill animations per level; a melee skill comes at most every 2 s per
--- hero (10yr's spin), 150 in 5 minutes of fighting, so 300 covers a level.
--- Cleared in init only, not in reset() (S64-2).
+-- (not written at the default log level). About 75 timed skill anims plus
+-- up to 150 melee skills per level, so 300 covers a level.
+-- Cleared in init only, not in reset().
 M.HERO_ANIM_LOG_MAX = 300
 M._hero_anim_log_n = 0
 
@@ -9531,21 +8789,16 @@ M._hero_anim_log_n = 0
 M.DEFER_MAX_S = 1.0
 M._deferred = {}
 
--- How long a melee skill waits for its copy to stand (TASK-570): the longest
--- walk the game allows. A hero picks a melee target within melee.range of its
--- rally center (all/script_utils.lua:2005, soldier_pick_melee_target) and
--- walks to the target's enemy.melee_slot plus its own melee_slot_offset
--- (U.melee_slot_position, all/utils.lua:902-931), so two slots, or a slot and
--- the rally point, are at most 2 * (range + offset + ENEMY_SLOT_MAX_PX) apart,
--- walked at motion.max_speed px/s. The minotaur: 2 * (64 + 20 + 80) / 90 =
--- 3.6 s. Read from this side's own copy, never from the host; at least
--- DEFER_MAX_S and at most DEFER_WALK_CAP_S (a slowed or odd template).
+-- How long a melee skill waits for its copy to stand: the longest walk the
+-- game allows, 2 * (melee range + slot offset + ENEMY_SLOT_MAX_PX) at
+-- max_speed (minotaur: 3.6 s). Read from this side's own copy, never the
+-- host; clamped to DEFER_MAX_S..DEFER_WALK_CAP_S.
 M.ENEMY_SLOT_MAX_PX = 80   -- largest enemy.melee_slot x, kr1/kr2/kr3 templates
 M.DEFER_WALK_CAP_S = 6.0
 function M.defer_walk_max_s(e)
   local range = type(e.melee) == "table" and tonumber(e.melee.range)
   local speed = type(e.motion) == "table" and tonumber(e.motion.max_speed)
-  -- r5: its own walk speed, not a rush walk's boost (a 1 s bound at x4).
+  -- Its own walk speed, not a rush walk's boost (a 1 s bound at x4).
   local f = tonumber(e._mp_rush_f)
   if speed and f and f > 0 then speed = speed / f end
   if not range or not speed or not (speed > 0) then return M.DEFER_MAX_S end
@@ -9558,22 +8811,15 @@ function M.defer_walk_max_s(e)
 end
 -- Form changes are never kept for a dead copy: the host's death path plays
 -- the form end (GS:2758-2760 to :2739, GS:3905-3907 to :3882); after respawn the copy
--- may lack the name under its prefix (R73-1).
+-- may lack the name under its prefix.
 M.FORM_ANIMS = { toBear = true, toViking = true, normal_to_buffed = true, to_normal = true }
 
--- W25A-04 (TASK-704 flaw d, TASK-703/20261223-201511 KR1 L16 client:
--- `utils.lua:234: attempt to compare number with nil (hero_10yr id=23)`).
--- The host's go_buffed plays normal_to_buffed, then sets teleport.disabled
--- (kr1/game_scripts.lua:3855-3858), so a rally that comes during the
--- transform is walked. The copy gets the buffed prefix and teleport_off only
--- with the host's pf, about 60 ticks after the anim (command_exec
--- follow_host_form). A hero_path in that gap (rally_unfreeze ends the anim
--- freeze) made the copy teleport in its base form; the pf then switched
--- the prefix mid-teleport, and teleport_in, which is not in the buffed set
--- (kr1/data/game_animations.lua:6207-6244), gave runs = nil and threw in
--- U.animation_finished. Client: the listed anim turns the copy's teleport off
--- at once. It ends when the prefix changes (the pf came and set the form's
--- teleport) or FORM_TP_HOLD_S later (no pf: the value before is put back).
+-- 10yr's form change: the host disables teleport during normal_to_buffed,
+-- but the copy only learns the form from the later pf. A rally in that gap
+-- teleported the copy in base form; the prefix switch mid-teleport hit an
+-- anim missing from the buffed set and threw in U.animation_finished.
+-- Client: the listed anim turns the copy's teleport off at once, until the
+-- prefix changes or FORM_TP_HOLD_S later (no pf: the old value is restored).
 M.FORM_TP_OFF = { hero_10yr = { normal_to_buffed = true } }
 M.FORM_TP_HOLD_S = 5
 
@@ -9624,13 +8870,11 @@ function M.form_tp_before(e, store)
   return false
 end
 
--- W25B-04 (TASK-704 B3): a hero's row of a skill-anim table. A loader
--- copies a hero whose name the running game already has under a tagged
--- name (KR1 Alleria in Origins: kr1__hero_alleria; xgame_loader TAGs
--- kr1__/krf__/kro__, or the name__kr1 suffix form), and its animation
--- names stay the source game's. The exact name wins, so a native hero
--- (Origins' own hero_alleria) reads its row as before. A field, not a
--- local: the chunk is at the 200-local limit.
+-- A hero's row of a skill-anim table. The cross-game loader copies a hero
+-- whose name the running game already has under a tagged name (kr1__x or
+-- x__kr1), keeping the source game's anim names. The exact name wins, so a
+-- native hero reads its row as before. A field, not a local: the chunk is
+-- at the 200-local limit.
 function M.hero_anim_row(tbl, t)
   if type(tbl) ~= "table" or type(t) ~= "string" then return nil end
   local row = tbl[t]
@@ -9660,8 +8904,8 @@ end
 
 -- Keep a host skill anim for a hero copy that can't show it now (walking to
 -- its slot, or dead). A newer one replaces it. Only a living copy's melee
--- skill gets the walk bound; on a dead copy any skill waits 1 s (TASK-573).
--- `rush` (TASK-578 r3): a skill kept for the end of a rush walk.
+-- skill gets the walk bound; on a dead copy any skill waits 1 s.
+-- `rush`: a skill kept for the end of a rush walk.
 local function defer_anim(entity, ev, melee, store, rush)
   local dead = type(entity.health) == "table" and entity.health.dead
   M._deferred[entity.id] = { e = entity, name = ev.n, fx = ev.fx, idx = ev.idx,
@@ -9674,17 +8918,12 @@ end
 -- anim the first frame its copy is alive and, for a melee skill, stands (in
 -- its slot or at its rally point), with the standing freeze (1 s); drop it
 -- when the copy is gone or max_s after it arrived (client clock).
--- Security H-4 (TASK-053): U.animation_start renames every sprite in its
--- range that is animated and not ignore_start (all/utils.lua:207-241); the
--- render system then looks up prefix_name (all/systems.lua:2010-2016). An
--- unknown name gives nil runs, and a sprite with hide_after_runs compares
--- nil with a number every tick outside any pcall (:2058). True when the
--- game knows the name for each such sprite. Only hide_after_runs sprites
--- are checked: elsewhere an unknown name draws nothing (A:fn returns nil),
--- and a hero copy's form prefix arrives later than its anims (host_state
--- pf), so 10yr's spin_start or Ingvar's toBear can reach the old prefix
--- (WARDEN-198). A missing sprite is left to animation_start, whose throw
--- stays inside the event's pcall.
+-- Security: an unknown anim name gives nil runs, and a hide_after_runs
+-- sprite then compares nil with a number every tick outside any pcall in
+-- the render system. True when the game knows the name for each such
+-- sprite. Only hide_after_runs sprites are checked: elsewhere an unknown
+-- name draws nothing, and a hero copy's form prefix (pf) can lag its anims.
+-- A missing sprite is left to animation_start, inside the event's pcall.
 function M.anim_name_ok(entity, n, idx)
   -- The 2026 game loads it as klove.animation_db (lib/klove/), 2021 as animation_db.
   local A = package.loaded["klove.animation_db"] or package.loaded["animation_db"]
@@ -9741,7 +8980,7 @@ local function apply_deferred(store)
           e._mp_anim_freeze_until = now + 1.0
           hero_anim_log(e, d.name, walking and toward or "no", 1, waited, store)
         else
-          M.drop_bad_anim(e, d.name)   -- Security H-4 (TASK-053)
+          M.drop_bad_anim(e, d.name)   -- security: unknown anim name
         end
       end
     end
@@ -9749,18 +8988,16 @@ local function apply_deferred(store)
 end
 
 --------------------------------------------------------------------------------
--- Skill visuals mirrored from the host (TASK-075)
+-- Skill visuals mirrored from the host
 --
 -- A hero skill's own visual entity (an ice patch, a sword, a mine) is made
 -- only on the host: the client's hero skills are off. The host sends each
 -- entity whose template is in MIRROR as an `fx` event (capture_fx, called
 -- from host_authority's insert filter), and the client inserts a copy from
--- the game's template that draws and does nothing else. Why each copy can't
--- fight is in TASK-075's Log, per template, from the game's scripts. In
--- short: they hit only through U.find_enemies_in_range, which returns nil
--- on the client (target_sync client hooks), except the chill, whose copy is
--- made inert (`interrupt`, game_scripts.lua:7413-7414). The client also
--- drops any modifier from a copy, and clears all damage (health hook).
+-- the game's template that draws and does nothing else. Copies can't fight:
+-- they hit only through U.find_enemies_in_range, which returns nil on the
+-- client, except the chill, whose copy is made inert (`interrupt`). The
+-- client also drops any modifier from a copy and clears all damage.
 --
 -- MIRROR options (host and client read the same table):
 --   track  the host also sends `fxr` when the entity leaves; the client
@@ -9774,26 +9011,23 @@ end
 --   level  the host sends entity.aura.level (the fissure's spread steps);
 --          the client takes 1..level, the game's largest.
 --   inert  the copy gets interrupt = true.
---   hero_only  (TASK-102) the host sends one only when a hero's script makes
+--   hero_only  the host sends one only when a hero's script makes
 --          it (_mp_current_script_entity, set around each main_script resume
 --          by target_sync), and host_authority lets the client's own copies
 --          through: enemies and soldiers make these templates on both sides.
---   sky    (TASK-340b) a ray from the top of the screen down to its pos: the
+--   sky    a ray from the top of the screen down to its pos: the
 --          client sets the scale the game's script sets (sprite 1 stretched
 --          to REF_H - y when that is more than image_h).
---   flash  (TASK-340b) the KRO thunder's screen flash. The host sends its
---          grey layer's alpha (`al`, the second key of tween.props[2]); the
---          copy fades that layer in, holds it and fades out by itself after
+--   flash  the KRO thunder's screen flash. The host sends its grey layer's
+--          alpha (`al`); the copy fades it in, holds it and fades out after
 --          FLASH_HOLD_S. Sent with track: the host's `fxr` goes when its
---          overlay starts its own fade (tween.remove set, kr3 game_scripts
---          :18425), and the copy then fades out from where it is.
---   tilt   (TASK-420) a pop: the copy gets the random tilt SU.create_pop
---          gives it (all/script_utils.lua:365), rolled here as pop_apply
---          rolls its own (POP_TILT_DEG).
---   slab   (BUG-22-3) the host sends sprite 1's frame name (`nm`), and fl
+--          overlay starts its own fade, and the copy fades from where it is.
+--   tilt   a pop: the copy gets the random tilt SU.create_pop gives it,
+--          rolled here as pop_apply rolls its own (POP_TILT_DEG).
+--   slab   the host sends sprite 1's frame name (`nm`), and fl
 --          when its scale.x is negative; the client takes only the
 --          template's name formatted with 1..slab.
---   du     (BUG-22-3) the host sends entity.duration (`du`); the client
+--   du     the host sends entity.duration (`du`); the client
 --          takes 0 < du <= the entry's value and drops a copy without one.
 --------------------------------------------------------------------------------
 
@@ -9806,15 +9040,13 @@ M.MIRROR = {
   -- (game_templates.lua:3535-3539, game_scripts.lua:3405)
   aura_malik_fissure = {level = 3},
   decal_malik_ring = {},
-  -- The paladin's holy strike decal (TASK-418, game_templates.lua:2005);
+  -- The paladin's holy strike decal;
   -- the client's paladins roll no holy strike of their own.
   decal_paladin_holystrike = {},
-  -- KRF's saurian king's hammer decals (TASK-558, kr2 hammer_hit queues one
-  -- per hit at an offset, 8 a stop): his copy's hammer is off now
-  -- (HOST_ONLY_TIMED), so it shows the host's. Its screen shake
-  -- (aura_screen_shake) has no row: other scripts make it on both sides,
-  -- and a row would block the client's own; the copy makes the hammer's
-  -- shakes and sounds itself from each loop the host sends (hammer_fx_tick).
+  -- KRF's saurian king's hammer decals: his copy's hammer is off
+  -- (HOST_ONLY_TIMED), so it shows the host's. The screen shake has no row
+  -- (other scripts make it on both sides); the copy makes the hammer's shakes
+  -- and sounds from each loop the host sends (hammer_fx_tick).
   decal_saurian_king_hammer = {},
   denas_cursing = {},
   -- skills.catapult.count = {3, 5, 7} (game_templates.lua:3721-3725)
@@ -9827,73 +9059,50 @@ M.MIRROR = {
   -- 6 enemies and 2 soldiers make them too, on the client by themselves.
   fx_ground_hit = {hero_only = true},
   decal_ground_hit = {hero_only = true},
-  -- The big spider's egg (TASK-114): each side's spider script lays its own
-  -- on its own random timer (game_scripts.lua:4144-4176), so the client
-  -- shows the host's instead. It is a decal_scripted with no health
-  -- (GT:8907-8909). The copy runs the game's enemies_spawner.update (AS:870):
-  -- its 3 enemy_spider_tiny are blocked like any client enemy spawn
-  -- (host_authority), the host's tinies arrive as host spawns, and it fades
-  -- and removes itself as the host's does (tween.remove, AS:988-992).
+  -- The big spider's egg: each side's spider lays its own on a random
+  -- timer, so the client shows the host's. The copy runs the game's spawner
+  -- script, but its tiny spiders are blocked like any client enemy spawn
+  -- (the host's arrive as host spawns), and it fades and removes itself.
   enemy_spider_egg = {},
-  -- KRO power 1, the thunderbolt (TASK-340b). power_thunder_control.update
-  -- runs on the host only (kr3 game_scripts :18182-18449); per strike it
-  -- queues a ray (fx_power_thunder_1 or _2, flip_x random, :18184-18194),
-  -- the explosion and its decal (:18196-18207), once the flash overlay
-  -- (:18263-18279). Only KRO has these templates. Its slow comes through
+  -- KRO power 1, the thunderbolt. power_thunder_control.update runs on the
+  -- host only; per strike it queues a ray (fx_power_thunder_1 or _2, random
+  -- flip_x), the explosion and its decal, and once the flash overlay. Only
+  -- KRO has these templates. Its slow comes through
   -- visual_mirror (mod_power_thunder_slow).
   fx_power_thunder_1 = {sky = true},
   fx_power_thunder_2 = {sky = true},
   fx_power_thunder_explosion = {},
   fx_power_thunder_explosion_decal = {},
   overlay_power_thunder_flash = {track = true, flash = true},
-  -- Its pops (TASK-420): the first thunder's strikes queue one with chance
-  -- 0.3 at the cast point (create_thunder, kr3 game_scripts :18209-18213;
-  -- thunders[1].pop, game_templates :18759-18762), not through the damage
-  -- queue, so pops_capture never sees them. Plain "pop" templates (kr3
-  -- game_templates :111-116): they remove themselves (tween.remove).
+  -- Its pops: the first thunder's strikes queue one (chance 0.3) at the cast
+  -- point outside the damage queue, so pops_capture never sees them. Plain
+  -- "pop" templates that remove themselves.
   pop_lightning1 = {tilt = true},
   pop_lightning2 = {tilt = true},
   pop_lightning3 = {tilt = true},
-  -- KRF's mecha oil slick (TASK-413), an aura_apply_mod (kr2 game_templates
-  -- .lua:689-729) only the host's mecha drops (soldier_mecha.update, kr2
-  -- game_scripts.lua:2257-2290: its finder is nil on the client). aura.level
-  -- = the oil power, max_level 3 (all/components.lua:349), sets its
-  -- duration. Inert: the slow stays the host's, as before.
+  -- KRF's mecha oil slick, an aura_apply_mod only the host's mecha drops
+  -- (its finder is nil on the client). aura.level (oil power, max 3) sets
+  -- its duration. Inert: the slow stays the host's.
   oil_mecha = {level = 3, inert = true},
-  -- KRF dwaarp's lava (TASK-500), an aura_apply_mod with no render (all/
-  -- templates.lua:868-876) its stomp queues per fx point (kr2 game_scripts
-  -- .lua:3531-3539). The dwaarp copy kept its own stomps then (TASK-524
-  -- took it off OWN_EFFECT_TOWER_TYPES), so it laid its own lava on its own
-  -- beat (client 72 vs host 24).
-  -- As a row its own is refused and the host's comes; inert, as mod_lava is
-  -- the host's host_buff (host_authority ENEMY_MODIFIERS).
-  lava = {inert = true},   -- TASK-500
-  -- KRO Faustus' rune and enervation (TASK-483), aura_apply_mods (kr3
-  -- game_templates :16222-16245) that only hero_faustus.update makes, after
-  -- U.find_random_enemy (kr3 game_scripts :4629). On the client that finder
-  -- returns the host-cached target (target_sync), so its own Faustus may
-  -- cast; as MIRROR rows its own auras are refused and the copy comes from
-  -- the host, with the mods as the host's tpm. Inert: interrupt stops every
-  -- cycle (all/scripts.lua aura_apply_mod.update), and the copy leaves at
-  -- its duration (rune fts(20) with its sprite and tween; enervation 0, no
-  -- render).
+  -- KRF dwaarp's lava, an aura_apply_mod with no render its stomp queues per
+  -- fx point. As a row the copy's own is refused and the host's comes;
+  -- inert, as mod_lava is the host's host_buff (ENEMY_MODIFIERS).
+  lava = {inert = true},
+  -- KRO Faustus' rune and enervation auras. The client's finder returns the
+  -- host-cached target, so its own Faustus may cast; as MIRROR rows its own
+  -- auras are refused and the host's copy comes, mods as the host's tpm.
+  -- Inert; the copy leaves at its duration.
   aura_teleport_faustus = {inert = true},
   aura_enervation_faustus = {inert = true},
-  -- TASK-720: KRO Wrath of Elynia's per-target fx, which only the host's
-  -- mod_kill_elynia makes (SU.insert_sprite, kr3 game_scripts :18630-18660;
-  -- decal_tweens that remove themselves, kr3 game_templates :19226-19262).
-  -- The ashes' extra frandom(0, 1) hold is set after the insert: the copy
-  -- fades with the template's.
+  -- KRO Wrath of Elynia's per-target fx, which only the host's
+  -- mod_kill_elynia makes (self-removing decal_tweens). The ashes' random
+  -- extra hold is set after the insert: the copy fades with the template's.
   fx_elynia_creep_explosion = {},
   fx_elynia_creep_ashes = {},
-  -- BUG-22-3 (W22B-02, TASK-715 run 20261223-162409): the shop items' own
-  -- visuals, which only the host's item entity makes (the client runs no
-  -- item script, shop_item client_effect), so the client drew none.
-  -- The scroll's sphere and bubbles are the item entity's own render, an
-  -- aura_apply_mod (kr3 game_templates :18854-18912): inert, so the copy
-  -- applies nothing and leaves at its aura duration (all/scripts.lua
-  -- :3994-4001). Its mods stay the host's tpm. hold (W23B-03): drawn at the
-  -- host's tick with those mods (M.hold_fx), not on arrival, ahead of them.
+  -- The shop items' own visuals, which only the host's item entity makes
+  -- (the client runs no item script). The scroll's sphere is an
+  -- aura_apply_mod: inert, leaves at its aura duration; its mods stay the
+  -- host's tpm. hold: drawn at the host's tick with those mods (M.hold_fx).
   user_item_teleport_scroll = {inert = true, hold = true},
   -- The gem's 10 bubbles at P:get_random_position (kr3 game_scripts
   -- :18488-18492; fx, kr3 game_templates :18957): the host's positions.
@@ -9903,41 +9112,34 @@ M.MIRROR = {
   -- game_templates :19009); the host's script does (:18571), so track.
   decal_elynia_ray = {track = true},
   decal_elynia_big_explosion = {},
-  -- The atomic freeze's 10 ice slabs (all/scripts.lua:7174-7188): a
-  -- decal_tween whose keys read this.duration (all/templates.lua:1835-1849,
-  -- evaluated at insert, all/systems.lua:1258-1276), so the copy needs the
-  -- host's duration (du, at most the item's 15) and its formatted frame
-  -- name (slab: freeze_decals_%04d with 1..decals_count 4).
-  -- W23B-03: hold as the scroll; sig: the item's screen frost, which only
-  -- its script raises (signal.emit "atomic-freeze-starts" / "-ends",
-  -- all/scripts.lua:7146, :7194; game_gui.lua:267-298), shown on the client
-  -- from the copies (M.fx_sig_start, ended by M.fx_sig_tick).
+  -- The atomic freeze's 10 ice slabs: a decal_tween whose keys read
+  -- this.duration at insert, so the copy needs the host's du (at most 15)
+  -- and frame name (slab: freeze_decals_%04d, 1..4). hold as the scroll;
+  -- sig: the screen frost only the item's script signals, raised on the
+  -- client from the copies (M.fx_sig_start, ended by M.fx_sig_tick).
   decal_user_item_atomic_freeze_slab = {slab = 4, du = 15, hold = true, sig = "atomic-freeze"},
 }
 M.EGG_TEMPLATE = "enemy_spider_egg"
--- The thunder flash copy (TASK-340b): tween times from the game's script
+-- The thunder flash copy: tween times from the game's script
 -- (fade in 0.5 s at :18266-18276, fade out 0.5 s at :18426-18446). The hold
 -- is the copy's own end when no fxr comes: the host's lasts its strikes'
 -- delays (0.2-0.4 s each after the first) plus up to 0.55 s (:18423).
 M.FLASH_IN_S = 0.5
 M.FLASH_OUT_S = 0.5
 M.FLASH_HOLD_S = 3
--- Security S340b-1: the game's own grey-layer alpha is its largest
--- (power_thunder_control.flash_l2_max_alpha = 70, kr3 game_templates
--- :18720), and two players cast at most two flashes at once.
+-- Security: the game's own grey-layer alpha is its largest
+-- (flash_l2_max_alpha = 70), and two players cast at most two flashes at once.
 M.FLASH_MAX_ALPHA = 70
 M.MAX_FLASH_LIVE = 2
 M._flash_live = {}            -- client: flash copies queued or in the store (M.init clears)
 
 M.MAX_FX_PER_BATCH = 64       -- a torment cast is 24 swords (game_templates.lua:4465)
 M.MAX_FX_PER_LEVEL = 20000    -- copies made per level (cleared at level entry only)
--- The working limit (security S75-1): a budget on the client's own clock,
--- one unit per copy, BURST at most, refilled FX_BUDGET_PER_S per second of
+-- The working limit (security): a budget on the client's own clock, one
+-- unit per copy, BURST at most, refilled FX_BUDGET_PER_S per second of
 -- store.tick_ts. Kept from level entry (M.init), not touched by reset().
--- Honest worst case for two players: Oni's torment (24 swords) and Elora's
--- chill (10 patches) in the same batch, 34, about 2.6 copies a second on
--- average. Every mirrored skill of all eight heroes cast at once is 50
--- (tests/lua/net/test_skill_mirror.lua section 7).
+-- Honest worst case: 34 in one batch (Oni's torment + Elora's chill); all
+-- eight heroes' mirrored skills at once is 50 (test_skill_mirror.lua).
 M.FX_BUDGET_BURST = 128
 M.FX_BUDGET_PER_S = 30
 M.MAX_FX_TRACKED = 64         -- live track copies (client) / tracked entities (host)
@@ -9967,7 +9169,7 @@ M._fx_tracked = {}            -- host: [host id] = {e, ts, tick, seen}
 M._fx_tracked_n = 0
 M._fx_copies = {}             -- client: [host id] = copy (track templates only)
 M._fx_copies_n = 0
-M._fx_drop_why = nil          -- client: reason of the last fx_drop (egg count, TASK-114)
+M._fx_drop_why = nil          -- client: reason of the last fx_drop (egg count)
 
 local function fx_log_line()
   local st = M._fx
@@ -10047,7 +9249,7 @@ function M.capture_fx(entity, store)
   if tgt and tgt.enemy then ev.tgt = tid end
   push_event(ev)
   if ev.tmpl == M.EGG_TEMPLATE then M._tally.eggs_sent = M._tally.eggs_sent + 1 end
-  if ev.tmpl == M.HOLYSTRIKE_DECAL then M.special_count("sp_sent_decal") end   -- TASK-418
+  if ev.tmpl == M.HOLYSTRIKE_DECAL then M.special_count("sp_sent_decal") end
   if m.track then
     if M._fx_tracked_n < M.MAX_FX_TRACKED and M._fx_tracked[entity.id] == nil then
       M._fx_tracked[entity.id] = {e = entity, ts = store.tick_ts or 0, tick = store.tick or 0,
@@ -10108,7 +9310,7 @@ local function fx_drop(why, tmpl, tick)
   log.debug("[MIRROR] dropped host fx: %s", why)
 end
 
--- Client: take one unit of the copy budget (S75-1), refilled on this side's
+-- Client: take one unit of the copy budget, refilled on this side's
 -- own tick_ts; full again when the clock goes back (a new store or restart).
 local function fx_budget_take(now_ts)
   if not finite_number(now_ts) then now_ts = 0 end
@@ -10133,8 +9335,8 @@ local function coord_ok(v)
   return finite_number(v) and v >= -M.MAX_FX_COORD and v <= M.MAX_FX_COORD
 end
 
--- Security S90-1 (TASK-329): a proj point inside the map box. KR1's paths
--- span x -293..1282, y -144..853 (data/levels/*_paths.lua); the box leaves
+-- Security: a proj point inside the map box. KR1's paths
+-- span x -293..1282, y -144..853; the box leaves
 -- room for the other games' maps and off-screen starts. A point is both
 -- coordinates or neither (bfx/bfy).
 M.PROJ_X_MIN, M.PROJ_X_MAX = -1024, 2048
@@ -10145,8 +9347,8 @@ function M.proj_point_ok(x, y)
     and y >= M.PROJ_Y_MIN and y <= M.PROJ_Y_MAX
 end
 
--- Security S90-1 (TASK-329): proj copies made, a budget on this side's own
--- tick_ts (as the fx one, S75-1). One game tick per frame, so a frame makes
+-- Security: proj copies made, a budget on this side's own
+-- tick_ts (as the fx one). One game tick per frame, so a frame makes
 -- at most BURST copies (a 1,000-blade batch cost 245 ms; 128 is about 31 ms)
 -- and PER_S a second after that. Honest play is far below it: every tower
 -- and hero of two players is under 100 shots a second, and a 1 s catch-up
@@ -10176,13 +9378,11 @@ function M.proj_budget_take(now_ts)
   return true
 end
 
--- Security S329-1 (TASK-329): the budget bounds the rate, this bounds how
--- many proj copies are alive (a blade aimed across the box lives ~10 s).
--- Honest peaks in the test reports: census proj <= 50 on hosts, <= 72 on
--- clients (TASK-174's 1,752 are ps_bolt particle systems the census counts
--- by name). Full: copies no longer in the store and past the grace are
--- purged (at most MAX entries, once per new copy while full), then a new
--- copy over the cap is dropped and counted.
+-- Security: the budget bounds the rate, this bounds how many proj copies
+-- are alive (a blade aimed across the box lives ~10 s). Honest peaks: <= 50
+-- on hosts, <= 72 on clients. Full: copies gone from the store and past the
+-- grace are purged (at most MAX entries, once per new copy while full),
+-- then a new copy over the cap is dropped and counted.
 M.MAX_PROJ_LIVE = 256
 M.PROJ_LIVE_GRACE = 2          -- ticks a queued copy may wait to go in
 M._proj_live = {}              -- [copy] = store.tick it was queued
@@ -10239,8 +9439,8 @@ local function fx_prefix_ok(pf, base, m)
   return false
 end
 
--- BUG-22-3: the template's frame name formatted with 1..m.slab (the atomic
--- freeze slab, all/scripts.lua:7183), and nothing else.
+-- The template's frame name formatted with 1..m.slab (the atomic
+-- freeze slab), and nothing else.
 function HR.fx_name_ok(nm, base, m)
   if type(nm) ~= "string" or type(base) ~= "string" then return false end
   for i = 1, m.slab do
@@ -10307,7 +9507,7 @@ local function fx_purge_copies(store)
   end
 end
 
--- Client, a `sky` copy (TASK-340b): the scale the thunder script sets on
+-- Client, a `sky` copy: the scale the thunder script sets on
 -- sprite 1 (kr3 game_scripts :18190-18192), from this side's REF_H.
 function HR.fx_sky(e, s1, y)
   local ref_h = rawget(_G, "REF_H")
@@ -10316,7 +9516,7 @@ function HR.fx_sky(e, s1, y)
   if ref_h - y > h then s1.scale = {x = 1, y = (ref_h - y) / h} end
 end
 
--- Client, a `flash` copy (TASK-340b): the white layer stays at 0 (the
+-- Client, a `flash` copy: the white layer stays at 0 (the
 -- game's flash_l1_max_alphas is {0, 0}, kr3 game_templates :18716-18719, so
 -- the script's flash_screen keys are all 0), the grey layer fades in to the
 -- host's alpha, holds, and fades out; the tween then removes it. False when
@@ -10338,7 +9538,7 @@ function HR.fx_flash(e, al, ts)
   return true
 end
 
--- Client (S340b-1): room for one more flash copy. A copy no longer queued
+-- Client: room for one more flash copy. A copy no longer queued
 -- or in the store (its tween removed it) is forgotten first.
 function HR.flash_room(store)
   local pending = type(store.pending_inserts) == "table" and store.pending_inserts or {}
@@ -10382,7 +9582,7 @@ local function apply_fx(ev, store, simulation, E, U, batch_n)
   if not fx_finders_off(U) then return fx_drop("client finders not hooked") end
   if not E or not simulation then return fx_drop("no entity_db") end
   -- While the next level loads, simulation.store is already the new store
-  -- and store the old one (S75-6): nothing is inserted into either.
+  -- and store the old one: nothing is inserted into either.
   if simulation.store ~= store then return fx_drop("level changing") end
   if m.track then
     if M._fx_copies[ev.hid] ~= nil then return fx_drop("duplicate hid") end
@@ -10404,8 +9604,8 @@ local function apply_fx(ev, store, simulation, E, U, batch_n)
   if m.count and ev.n == nil and type(e.count) ~= "number" then
     return fx_drop("no count")   -- its loop would throw (game_scripts.lua:3310, 2182)
   end
-  -- BUG-22-3: an unformatted slab frame draws nothing; a slab tween key
-  -- "this.duration" with no duration throws at insert (all/systems.lua:1276).
+  -- An unformatted slab frame draws nothing; a slab tween key
+  -- "this.duration" with no duration throws at insert.
   if m.slab and not (s1 and HR.fx_name_ok(ev.nm, s1.name, m)) then return fx_drop("name") end
   if m.du and ev.du == nil then return fx_drop("no duration") end
   if m.flash and not HR.fx_flash(e, ev.al, store.tick_ts or 0) then
@@ -10437,8 +9637,8 @@ local function apply_fx(ev, store, simulation, E, U, batch_n)
     M._fx_copies[ev.hid] = e
     M._fx_copies_n = M._fx_copies_n + 1
   end
-  if m.sig then M.fx_sig_start(m.sig, store, e.duration) end   -- W23B-03
-  if ev.tmpl == M.HOLYSTRIKE_DECAL then M.special_count("sp_shown_decal") end   -- TASK-418
+  if m.sig then M.fx_sig_start(m.sig, store, e.duration) end
+  if ev.tmpl == M.HOLYSTRIKE_DECAL then M.special_count("sp_shown_decal") end
   log.debug("[MIRROR] applied tmpl=%s hid=%d", ev.tmpl, ev.hid)
   fx_count("applied")
 end
@@ -10476,7 +9676,7 @@ local function apply_fxr(ev, store, simulation, E)
   if e == nil then return fx_drop("removal of no copy") end
   M._fx_copies[ev.hid] = nil
   M._fx_copies_n = M._fx_copies_n - 1
-  -- simulation.store differs from store while the next level loads (S75-6):
+  -- simulation.store differs from store while the next level loads:
   -- a copy from the old store is forgotten, never queued into the new one.
   if e.pending_removal or not simulation or simulation.store ~= store
       or not fx_present(e, store) then
@@ -10485,7 +9685,7 @@ local function apply_fxr(ev, store, simulation, E)
   end
   local m = M.MIRROR[e.template_name]
   if m and m.flash then
-    HR.fx_flash_fade(e, store.tick_ts or 0)   -- the tween removes it (TASK-340b)
+    HR.fx_flash_fade(e, store.tick_ts or 0)   -- the tween removes it
     log.debug("[MIRROR] flash fading hid=%d", ev.hid)
     fx_count("removed")
     return
@@ -10500,8 +9700,8 @@ local function apply_fxr(ev, store, simulation, E)
 end
 
 -- reset(): the level total, once per level entry. reset() also runs on a
--- host start_battle mid-level (security S64-2), so it clears nothing here:
--- live copies keep their entries until they leave (S75-4).
+-- host start_battle mid-level, so it clears nothing here:
+-- live copies keep their entries until they leave.
 local function log_fx_total()
   local st = M._fx
   if M._fx_total_logged or st.sent + st.applied + st.dropped + st.blocked == 0 then return end
@@ -10518,22 +9718,22 @@ end
 -- M.init (level entry): counts, the level cap, the budget, the log lines
 -- and both id maps start over.
 local function clear_fx_level()
-  M._proj_drop_n = 0           -- S90-1 (TASK-329): the proj budget line, per level
+  M._proj_drop_n = 0           -- the proj budget line, per level
   M._proj_budget, M._proj_budget_ts = M.PROJ_BUDGET_BURST, nil
-  M._proj_live, M._proj_live_n, M._proj_live_drop_n = {}, 0, 0   -- S329-1
+  M._proj_live, M._proj_live_n, M._proj_live_drop_n = {}, 0, 0
   M._fx = new_fx_stats()
   M._fx_log_n = 0
   M._fx_limit_logged = {}
   M._fx_total_logged = false
   M._fx_budget = M.FX_BUDGET_BURST
   M._fx_budget_ts = nil
-  M._item_tpm_budget, M._item_tpm_budget_ts = M.ITEM_TPM_BURST, nil   -- TASK-720
+  M._item_tpm_budget, M._item_tpm_budget_ts = M.ITEM_TPM_BURST, nil
   M._fx_tracked = {}
   M._fx_tracked_n = 0
   M._fx_copies = {}
   M._fx_copies_n = 0
   M._flash_live = {}
-  M._fx_sig, M._fx_sig_n = nil, 0   -- W23B-03
+  M._fx_sig, M._fx_sig_n = nil, 0
 end
 
 -- A whole combat_events batch dropped for a bad ev / seq: counted with the
@@ -10570,16 +9770,15 @@ local function visual_refs()
   return E, U, SU, orig_anim_start
 end
 
--- Client (W23B-03): a held MIRROR copy (M.hold_fx), drawn at its host tick
+-- Client: a held MIRROR copy (M.hold_fx), drawn at its host tick
 -- through the same checks as one drawn on arrival.
 function M.apply_held_fx(ev, store)
   local E, U = visual_refs()
   return apply_fx(ev, store, M._lockstep and M._lockstep.simulation, E, U, 1)
 end
 
--- Client (W23B-03, TASK-715 run 20261223-201502: the KRF atomic-freeze frost
--- showed on the host only): the overlay a `sig` row's item script raises on
--- the host. The first copy of a use emits "<sig>-starts" through hump.signal
+-- Client: the overlay a `sig` row's item script raises on the host (e.g.
+-- the atomic-freeze frost). The first copy of a use emits "<sig>-starts" through hump.signal
 -- (game_hooks' guard skips a game with no such layer); later copies stretch
 -- its end to their tick_ts + duration. M.update emits "<sig>-ends" at that
 -- time, at once if tick_ts went back (restart), and forgets it with no emit
@@ -10626,20 +9825,16 @@ function M.fx_sig_tick(store)
   return M.fx_sig_emit(s.name .. "-ends")
 end
 
--- Security N-1 (TASK-332): a host anim on an enemy copy freezes its script
--- 1 s (below), and the anim path had no gap: one forged anim a tick pinned
--- any enemy for good. An honest host sends none: its capture only takes
--- towers, heroes, soldiers and reinforcements (install_animation_hook), and
--- an enemy's casts go as ecast (31 client level lines in the rig reports,
--- rate drops 0). So an anim on an enemy plays at most once per
--- ENEMY_ANIM_GAP_S, counted from its last cast or anim (_mp_cast_ts, as
--- play_cast), and never on a copy that is dead or that the host killed.
--- The copy walks at least 1 - 1 s / 4 s = 75% of the time, as with casts.
+-- Security: a host anim on an enemy copy freezes its script 1 s, so one
+-- forged anim a tick could pin any enemy for good. An honest host sends none
+-- (enemy casts go as ecast). So an enemy anim plays at most once per
+-- ENEMY_ANIM_GAP_S from its last cast or anim (_mp_cast_ts), never on a
+-- dead or host-killed copy; the copy still walks at least 75% of the time.
 M.ENEMY_ANIM_GAP_S = M.CAST_MIN_GAP_S
 function M.enemy_anim_gate(e, store)
   local st = M._cast_stats
   -- The casts' clock (apply_cast: tick_ts + tick_length), so a cast and an
-  -- anim in one batch see each other (WARDEN-206).
+  -- anim in one batch see each other.
   local ts = (tonumber(store.tick_ts) or 0) + (tonumber(store.tick_length) or 0)
   local why = nil
   if e._mp_host_dead or e.pending_removal
@@ -10651,14 +9846,14 @@ function M.enemy_anim_gate(e, store)
     st.anim_gap = st.anim_gap + 1
     why = "gap"
   elseif not M.cast_hold_take(e, 1.0, ts) then
-    -- A copy with a hold budget (r2) pays for the anim's 1 s freeze too,
+    -- A copy with a hold budget pays for the anim's 1 s freeze too,
     -- so casts and anims together stay within its rate.
     st.anim_gap = st.anim_gap + 1
     why = "budget"
   end
   if not why then
     e._mp_cast_ts = ts
-    -- TASK-606 S606-1: its stand uses the run's one relaxed no-walk swing.
+    -- Its stand uses the run's one relaxed no-walk swing.
     if M.CAST_STOP_WINDOW[e.template_name] then e._mp_swing_nw = true end
     st.anim_played = st.anim_played + 1
     return true
@@ -10670,23 +9865,14 @@ function M.enemy_anim_gate(e, store)
   return false
 end
 
--- TASK-497: a soldier or reinforcement copy swung its own plain attack in
--- each gap between the host's anims. The replay's 1 s freeze is shorter
--- than a melee cooldown (paladin 1 + fts(13)), and only the copy's own
--- swings write attack.ts (all/script_utils.lua:1855-1862), so its pick
--- (:2062-2085) found the cooldown spent when the freeze ended. Each host
--- anim on such a copy now restarts its melee and ranged attack timers
--- COPY_SWING_SLACK_S ahead (TOWER_SHOT_SLACK_S's reason), so the host's
--- next swing comes first. The copy still walks to and holds its slot; only
--- its own swing (visual: its damage is cleared) waits. Heroes, towers and
--- enemies are left as they were.
--- r2 (WARDEN-423): a swing of the copy's own that the anim's freeze caught
--- mid-way writes attack.ts = its start_ts when it resumes past hit_time
--- (SU:1856 melee, :1338 ranged), undoing the hold. So the hold is also kept
--- as the copy's _mp_swing_floor, and pick_before (target_sync, before each
--- resume of a PICK_HOOKS template) raises any ts below it back up: a swing
--- that writes it ends on that resume and the next pick comes on a later
--- one. The floor is the client's own now + slack, never the old ts + slack.
+-- Soldier and reinforcement copies: the 1 s replay freeze is shorter than a
+-- melee cooldown and only the copy's own swings write attack.ts, so it swung
+-- in each gap. Each host anim restarts its melee and ranged timers
+-- COPY_SWING_SLACK_S ahead so the host's next swing comes first (the copy
+-- still walks to and holds its slot). A swing the freeze caught mid-way
+-- writes ts = start_ts on resume, so the hold is also kept as
+-- _mp_swing_floor, which pick_before (target_sync) re-asserts. The floor is
+-- the client's own now + slack. Heroes, towers and enemies are unchanged.
 M.COPY_SWING_SLACK_S = 0.5
 function M.raise_copy_swings(e, floor)
   local held = false
@@ -10731,9 +9917,9 @@ local function apply_anim_event(ev, store, U, orig_anim_start)
     entity = nil
   end
   -- A dead hero copy plays no host animation: a form end (toViking,
-  -- to_normal) may not exist under its prefix and stop its script (R73-1).
+  -- to_normal) may not exist under its prefix and stop its script.
   -- A skill anim waits for it to be alive (the host's respawn cast
-  -- arrives about 12 ticks before the copy respawns, TASK-081).
+  -- arrives about 12 ticks before the copy respawns).
   if entity and entity.hero and entity.health and entity.health.dead then
     local melee = hero_melee_skill_anim(entity, ev.n)
     if melee or (hero_skill_anim(entity, ev.n) and not M.FORM_ANIMS[ev.n]) then
@@ -10746,44 +9932,43 @@ local function apply_anim_event(ev, store, U, orig_anim_start)
   if entity then walking, toward = walking_to_target(entity, store, U) end
   if melee and walking then
     -- Not played over the walk and never a freeze while it walks:
-    -- played when it stands in its slot (apply_deferred, TASK-081).
+    -- played when it stands in its slot (apply_deferred).
     defer_anim(entity, ev, true, store)
     entity = nil
   end
   if entity and M.rush_walking(entity) and hero_skill_anim(entity, ev.n)
       and not M.rush_anim(entity, ev.n) then
-    -- TASK-578 r3: the host's hero casts it standing on the dash's end point
-    -- (kr2 GS hero_minotaur.update: rush_end, then spin/roar/daedalus at
-    -- that rally). A freeze here stopped the copy short (16426: 278 px);
-    -- kept and played when it stands there, dropped if the rush ends first.
+    -- The host's hero casts it standing on the dash's end point; a freeze
+    -- here stopped the copy short. Kept and played when it stands there,
+    -- dropped if the rush ends first.
     defer_anim(entity, ev, true, store, true)
     entity = nil
   end
   if entity and not M.anim_name_ok(entity, ev.n, ev.idx) then
-    M.drop_bad_anim(entity, ev.n)   -- Security H-4 (TASK-053)
+    M.drop_bad_anim(entity, ev.n)   -- security: unknown anim name
     entity = nil
   end
   if entity and entity.enemy and not entity.hero and not entity.tower
       and not M.enemy_anim_gate(entity, store) then
-    entity = nil   -- Security N-1 (TASK-332)
+    entity = nil   -- security: enemy anim rate gate
   end
   if entity and orig_anim_start then
     orig_anim_start(entity, ev.n, ev.fx, store.tick_ts, false, ev.idx)
-    if entity.hero then M.form_tp_hold(entity, ev.n, store) end   -- W25A-04
-    M.hold_copy_swings(entity, store.tick_ts or 0)   -- TASK-497
-    local sp = M.special_name(entity, ev.n)   -- TASK-418
+    if entity.hero then M.form_tp_hold(entity, ev.n, store) end
+    M.hold_copy_swings(entity, store.tick_ts or 0)
+    local sp = M.special_name(entity, ev.n)
     if sp then M.special_count("sp_shown_" .. sp) end
     if HR.special_copy(entity) then pcall(HR.special_sound, entity, ev.n, ev.k, store) end
-    if HR.dance_copy(entity) then pcall(HR.dance_step, entity, ev, store) end   -- TASK-419
+    if HR.dance_copy(entity) then pcall(HR.dance_step, entity, ev, store) end
     local skill = hero_skill_anim(entity, ev.n)
     if skill or melee then
-      -- Held as when standing (TASK-078); its script walks on after.
+      -- Held as when standing; its script walks on after.
       -- A newer skill anim replaces a deferred one.
       M._deferred[entity.id] = nil
       hero_anim_log(entity, ev.n, walking and toward or "no", 1, 0, store)
     end
     if walking and not skill then
-      -- Let its script walk to the slot (TASK-067); a freeze left
+      -- Let its script walk to the slot; a freeze left
       -- from its last target goes too.
       entity._mp_anim_freeze_until = nil
       M._freeze_walking = M._freeze_walking + 1
@@ -10793,7 +9978,7 @@ local function apply_anim_event(ev, store, U, orig_anim_start)
           .. "(no freeze) frozen=%d", M._freeze_walking, M._freeze_set)
       end
     elseif attack_hold_kind(entity) then
-      -- Hold only its attacks; its script runs on (TASK-140).
+      -- Hold only its attacks; its script runs on.
       local kind, now = entity.tower.type, store.tick_ts or 0
       entity._mp_attack_hold_until = now + M.ATTACK_HOLD_S
       entity.attacks.list[1].ts = now
@@ -10808,17 +9993,16 @@ local function apply_anim_event(ev, store, U, orig_anim_start)
       entity._mp_anim_freeze_until = now + 1.0
       if entity._host_spawned then M._freeze_set = M._freeze_set + 1 end
       -- A tower's attack timer restarts at the replay, as the host's script
-      -- set it at its shot (all/scripts.lua:1782), plus TOWER_SHOT_SLACK_S;
-      -- else a cooldown over 1 s (engineer 3, mage 1.5) is spent when the
-      -- freeze ends and the client's own script shoots again at its cached
-      -- target (TASK-441: 2x shoots). Not OWN_EFFECT_TOWER_TYPES.
+      -- set it at its shot, plus TOWER_SHOT_SLACK_S; else a cooldown over
+      -- 1 s is spent when the freeze ends and the client's own script
+      -- shoots again at its cached target. Not OWN_EFFECT_TOWER_TYPES.
       local list = entity.tower and type(entity.attacks) == "table" and entity.attacks.list
       if type(list) == "table" and type(list[1]) == "table"
           and not M.OWN_EFFECT_TOWER_TYPES[entity.tower.type] then
         list[1].ts = now + M.TOWER_SHOT_SLACK_S
         M.push_tower_powers(entity, ev, now, store)
         if entity.tower.type == M.STOMP_FX_TYPE then
-          M.stomp_fx_queue(entity, ev, now, store)   -- TASK-524
+          M.stomp_fx_queue(entity, ev, now, store)
         end
       end
     end
@@ -10827,12 +10011,12 @@ local function apply_anim_event(ev, store, U, orig_anim_start)
     client_dash_start(entity ~= nil and orig_anim_start ~= nil and entity or nil, ev, store)
   end
   if entity and orig_anim_start and entity.hero and M.rush_anim(entity, ev.n) then
-    M.rush_start(entity, store)   -- TASK-578
+    M.rush_start(entity, store)
   end
 end
 
 -- Client: make one host proj event's bullet (on arrival, or held to its tick).
--- Client: a pixie bullet's hit fx from its target copy's size (TASK-304),
+-- Client: a pixie bullet's hit fx from its target copy's size,
 -- as the host's decal_pixie made it; no fx when the target or the
 -- template is not here.
 function M.size_hit_fx(bullet, store, tid, E)
@@ -10852,7 +10036,7 @@ function M.size_hit_fx(bullet, store, tid, E)
   end
 end
 
--- Client (S503-1, TASK-503): a raw proj `tid` past CAST_MAX_HOST_ID aims
+-- Client: a raw proj `tid` past CAST_MAX_HOST_ID aims
 -- at an entity here only when it is a host copy (host_copy_at), so a hit's
 -- mods never land on this side's own hero or units; else nil, counted.
 function M.proj_target_here(store, id)
@@ -10865,7 +10049,7 @@ function M.proj_target_here(store, id)
   return nil
 end
 
--- Client: a loaded-bullet proj (TASK-304). True when it is done here: an
+-- Client: a loaded-bullet proj. True when it is done here: an
 -- aim given to the copy waiting under sid:pf, a removal, or a load dropped
 -- at the cap. False when a copy is to be made: a load (an older unaimed
 -- copy in that slot goes), or an aim with no copy waiting (made aimed).
@@ -10875,9 +10059,9 @@ function M.slot_apply(ev, store, simulation)
   local function drop_copy()
     M._slot_copies[key] = nil
     M._slot_copies_n = M._slot_copies_n - 1
-    -- only a copy still in this store or still queued to go in (S304-1):
-    -- one the game removed has pending_removal nil again
-    -- (all/simulation.lua:198), and a second removal runs on_remove twice
+    -- only a copy still in this store or still queued to go in:
+    -- one the game removed has pending_removal nil again,
+    -- and a second removal runs on_remove twice
     local live = store.entities[c.id] == c
     if not live then
       for _, p in ipairs(store.pending_inserts or {}) do
@@ -10905,9 +10089,9 @@ function M.slot_apply(ev, store, simulation)
   end
   if c and type(c.bullet) == "table" and c.bullet.target_id == nil then
     c.bullet.to = {x = ev.tx, y = ev.ty}
-    c.bullet.target_id = M.proj_target_here(store, ev.tid)   -- S503-1 (TASK-503)
+    c.bullet.target_id = M.proj_target_here(store, ev.tid)
     if c.bullet.target_id == nil and M.PROJ_STORE_SLOTS[c.template_name] then
-      c.bullet.target_id = M.PROJ_TARGET_NONE   -- S624-2: else it waits at its slot
+      c.bullet.target_id = M.PROJ_TARGET_NONE   -- else it waits at its slot
     end
     M._slot_copies[key] = nil
     M._slot_copies_n = M._slot_copies_n - 1
@@ -10935,9 +10119,9 @@ local function apply_proj_event(ev, store, simulation, E, SU)
     log.error("proj event: E (entity_db) not available, dropping %s", tostring(ev.tmpl))
     return
   end
-  M.rng_shot_seen(ev, store)   -- TASK-526
-  if ev.pf ~= nil and M.slot_apply(ev, store, simulation) then return end   -- TASK-304
-  -- S90-1 / S329-1 (TASK-329): a new copy needs room and budget
+  M.rng_shot_seen(ev, store)
+  if ev.pf ~= nil and M.slot_apply(ev, store, simulation) then return end
+  -- Security: a new copy needs room and budget
   if not M.proj_live_room(store) or not M.proj_budget_take(store.tick_ts) then return end
   local bullet = E:create_entity(ev.tmpl)
   if not bullet then
@@ -10955,9 +10139,9 @@ local function apply_proj_event(ev, store, simulation, E, SU)
     return
   end
 
-  -- At a barrack soldier (TASK-116): this side's soldier in that slot.
+  -- At a barrack soldier: this side's soldier in that slot.
   -- With none here the bullet is dropped and counted (the game's
-  -- arrow insert would refuse it, all/scripts.lua:2081-2087).
+  -- arrow insert would refuse it).
   local target_id = ev.tid
   local at_slot = is_slot_event(ev)
   if at_slot then
@@ -10970,11 +10154,11 @@ local function apply_proj_event(ev, store, simulation, E, SU)
     end
     target_id = s.id
   else
-    target_id = M.proj_target_here(store, target_id)   -- S503-1 (TASK-503)
+    target_id = M.proj_target_here(store, target_id)
   end
-  -- Shot by a barrack soldier (TASK-494): the source is this side's
+  -- Shot by a barrack soldier: the source is this side's
   -- soldier in that slot. With none here the bullet is dropped and counted
-  -- (a decal polling its source would throw, kr3 game_scripts.lua:22050).
+  -- (a decal polling its source would throw).
   local source_id, from_slot = ev.sid, ev.sh ~= nil or ev.ss ~= nil
   if from_slot then
     local s = find_slot_soldier(store, ev.sh, ev.ss)
@@ -10987,14 +10171,13 @@ local function apply_proj_event(ev, store, simulation, E, SU)
     source_id = s.id
   elseif source_id ~= nil and source_id > M.CAST_MAX_HOST_ID
       and M.host_copy_at(store, source_id) == nil then
-    -- N-490-3 (TASK-503): past the host id top only a host copy is the
-    -- source; a mod writing to it (mod_simple_lifesteal, all/scripts.lua:
-    -- 5676-5681) must never reach this side's own entity.
+    -- Past the host id top only a host copy is the source; a mod writing
+    -- to it (mod_simple_lifesteal) must never reach this side's own entity.
     source_id = nil
   end
 
-  -- Elora's ice storm spike (TASK-100): the host's variant, flip and
-  -- delay, set as her script does (kr1/game_scripts.lua:2381-2385);
+  -- Elora's ice storm spike: the host's variant, flip and
+  -- delay, set as her script does;
   -- event_ok has checked them. A template without the sprites is dropped.
   if ev.tmpl == M.ICE_SPIKE_TEMPLATE then
     local sp = type(bullet.render) == "table" and bullet.render.sprites
@@ -11010,8 +10193,8 @@ local function apply_proj_event(ev, store, simulation, E, SU)
     s2.name = s2.name .. ev.si
     bullet.delay = ev.sdl
   elseif ev.tmpl == M.SPINE_TEMPLATE then
-    -- Dracolich's spine (TASK-359): the host's digit, flip and delay, set as
-    -- his script does (kr2/game_scripts.lua:16203-16205); event_ok checked them.
+    -- Dracolich's spine: the host's digit, flip and delay, set as
+    -- his script does; event_ok checked them.
     local sp = type(bullet.render) == "table" and bullet.render.sprites
     local s1 = type(sp) == "table" and sp[1]
     if type(s1) ~= "table" or type(s1.prefix) ~= "string" then
@@ -11043,8 +10226,8 @@ local function apply_proj_event(ev, store, simulation, E, SU)
     if ev.dmx then bullet.bullet.damage_max = ev.dmx end
     if ev.shx ~= nil then bullet.bullet.shot_index = ev.shx end
     bullet.bullet.ts = store.tick_ts
-    if M.PROJ_SIZE_FX[ev.tmpl] then M.size_hit_fx(bullet, store, target_id, E) end   -- TASK-304
-    if ev.pf ~= nil and M.PROJ_STORE_SLOTS[ev.tmpl] then   -- TASK-624
+    if M.PROJ_SIZE_FX[ev.tmpl] then M.size_hit_fx(bullet, store, target_id, E) end
+    if ev.pf ~= nil and M.PROJ_STORE_SLOTS[ev.tmpl] then
       bullet.bullet.source_id = nil   -- sid names its tower; the game's bolt has none
       if ev.tid == nil then bullet.bullet.store = true end   -- a load: waits at its slot
     elseif ev.pf ~= nil and not M.slot_fill(bullet, ev) then
@@ -11059,13 +10242,11 @@ local function apply_proj_event(ev, store, simulation, E, SU)
         bullet.bullet.from, bullet.bullet.to,
         bullet.bullet.flight_time, bullet.bullet.g)
     end
-    -- A self-retargeting bullet (TASK-090, target_sync.BOUNCE_BULLETS):
-    -- the host sends each bounce as its own proj, so the copy makes none
-    -- (no finder call, game_scripts.lua:7141). Its blood line reads
-    -- target.unit with no nil check (:7127), and the target is set only
-    -- in the flight loop (:7096-7097): with that target not here, or a
-    -- start within one step of `to` (no loop), it would throw and stay
-    -- drawn (main_script runs = 1). That copy gets no blood fx.
+    -- A self-retargeting bullet (target_sync.BOUNCE_BULLETS): the host sends
+    -- each bounce as its own proj, so the copy makes none. Its blood line
+    -- reads target.unit unchecked and the target is set only in the flight
+    -- loop, so with no target here (or no loop) it would throw and stay
+    -- drawn. That copy gets no blood fx.
     local ts = package.loaded["mod.hooks.target_sync"]
     if ts and ts.BOUNCE_BULLETS and ts.BOUNCE_BULLETS[ev.tmpl] then
       local b = bullet.bullet
@@ -11076,19 +10257,19 @@ local function apply_proj_event(ev, store, simulation, E, SU)
         b.hit_blood_fx = nil
       end
     end
-    if ev.bm ~= nil then M.apply_proj_mod(ev, bullet, E) end   -- TASK-264
-    local cf = M.PROJ_COPY_FIELDS[ev.tmpl]                      -- TASK-274
+    if ev.bm ~= nil then M.apply_proj_mod(ev, bullet, E) end
+    local cf = M.PROJ_COPY_FIELDS[ev.tmpl]
     if cf then
       bullet[cf.field] = cf.fixed or ev.cn or 0
       local f = (cf.max and ev.cn == nil) and "pcopy_no_cn" or "pcopy_set"
       M._tally[f] = (M._tally[f] or 0) + 1
     end
-    if M.PROJ_PAYLOADS[ev.tmpl] then M.apply_proj_payload(ev, E) end   -- TASK-276
-    if M.PROJ_STR_PAYLOADS[ev.tmpl]                                    -- TASK-417
+    if M.PROJ_PAYLOADS[ev.tmpl] then M.apply_proj_payload(ev, E) end
+    if M.PROJ_STR_PAYLOADS[ev.tmpl]
         and type(bullet.bullet.payload) == "string" then
       M.apply_proj_str_payload(ev, bullet, E)
     end
-    if M.HOST_ONLY_BULLET_MODS[bullet.bullet.mod] then          -- TASK-265
+    if M.HOST_ONLY_BULLET_MODS[bullet.bullet.mod] then
       bullet.bullet.mod = nil
       M._tally.rag_own_dropped = (M._tally.rag_own_dropped or 0) + 1
     end
@@ -11098,9 +10279,9 @@ local function apply_proj_event(ev, store, simulation, E, SU)
   bullet._mp_filtered = true   -- Skip insert_entity hook (already filtered)
   bullet._mp_approved = true   -- Skip entity_insert_filter entirely
   if not simulation or not HR.queue_host_copy(simulation, bullet) then return end
-  M.proj_live_add(bullet, store)   -- S329-1 (TASK-329)
-  if ev.tmpl == M.AXE_TEMPLATE then M.special_count("sp_shown_axe") end   -- TASK-418
-  if ev.pf ~= nil and ev.tid == nil then   -- a load: waits here for its aim (TASK-304)
+  M.proj_live_add(bullet, store)
+  if ev.tmpl == M.AXE_TEMPLATE then M.special_count("sp_shown_axe") end
+  if ev.pf ~= nil and ev.tid == nil then   -- a load: waits here for its aim
     M._slot_copies[tostring(ev.sid) .. ":" .. tostring(ev.pf)] = bullet
     M._slot_copies_n = M._slot_copies_n + 1
     M.slot_tally("slot_loaded")
@@ -11116,15 +10297,12 @@ local function apply_proj_event(ev, store, simulation, E, SU)
 end
 
 --------------------------------------------------------------------------------
--- Enemy blinks (TASK-251 gap 4)
+-- Enemy blinks
 --
 -- Two enemies jump along their path by a rolled number of nodes:
--- - Origins' twilight elf harasser (kr3/game_scripts.lua:9792-9817): once
---   dodge.active (set by unit_dodges when a soldier attacks it,
---   all/script_utils.lua:131-147, so client soldiers set it on the copy too),
---   dn = math.random(dodge.min_nodes, dodge.max_nodes).
--- - Frontiers' darter (kr2/game_scripts.lua:1089-1140): when hit, off
---   cooldown and far enough from the end (ready_to_blink, its own upvalues),
+-- - Origins' twilight elf harasser: once dodge.active (client soldiers set
+--   it on the copy too), dn = math.random(dodge.min_nodes, dodge.max_nodes).
+-- - Frontiers' darter: when hit, off cooldown and far enough from the end,
 --   ni += math.random(blink.nodes_offset_min, blink.nodes_offset_max).
 -- Host: before each resume of one of these, the roll its script would make
 -- is made and pinned (min = max = dn), and put back after; a resume that
@@ -11134,7 +10312,7 @@ end
 -- the host's tick it is set, with the host's dn pinned, until its script
 -- takes it (at most BLINK_WAIT_TICKS). The darter copy is held off its
 -- own blinks (blink.ts = now before each resume) and released at or after
--- the host's tick, with the host's dn pinned (BL.release, TASK-262); a
+-- the host's tick, with the host's dn pinned (BL.release); a
 -- blink it makes anyway is its own (counted unpinned).
 --------------------------------------------------------------------------------
 
@@ -11151,7 +10329,7 @@ M.MAX_BLINK_NODES = 200       -- a blink's size bound (harasser -18..-10, darter
 M.BLINK_MISS_LOG_MAX = 10     -- missed and unknown blinks named at info a level
 M.SOLDIER_SKIP_LOG_MAX = 10   -- skipped barrack soldier HP events named at info a level
 M.BLINK_UNBLOCK_TICKS = 6     -- a due host blink not taken by then: its copy is unblocked
-M.BLINK_HP_NUDGE = 1e-3       -- hp change a released darter copy sees, one resume (TASK-262)
+M.BLINK_HP_NUDGE = 1e-3       -- hp change a released darter copy sees, one resume
 M.MAX_BLINK_KNOWN = 1024      -- ids of listed host copies seen here a level; more: not noted
 
 M._blink_pending = {}         -- client: [host id] = {k, dn}
@@ -11180,18 +10358,14 @@ function BL.pin(e, sp, t, dn)
   t[sp.min], t[sp.max] = dn, dn
 end
 
--- Client: a harasser copy waiting for a blocker that hasn't arrived here
--- (SU.y_wait_for_blocker, kr3 script_utils :2804, has no dodge check) never
--- takes the host's blink (TASK-251 run 2: both misses stood still, not
--- stunned). The host's dodge unblocked its harasser at that tick
--- (U.unblock_all, kr3 game_scripts :9809). A due blink still not taken
--- BLINK_UNBLOCK_TICKS later unblocks the copy, unless it is stunned or
--- dead: the wait sees its blocker gone and the script takes the dodge.
--- Again every BLINK_UNBLOCK_TICKS while the blink is due (TASK-262 KRF L13
--- 125207: 2 darters missed `blocked` with unblocked=3; a client soldier
--- blocks the copy again and it waits once more), at most
--- BLINK_WAIT_TICKS / BLINK_UNBLOCK_TICKS a blink. Each is named at info,
--- BLINK_MISS_LOG_MAX a level (BL.known is new at level entry and restart).
+-- Client: a copy waiting for a blocker that hasn't arrived here
+-- (y_wait_for_blocker has no dodge check) never takes the host's blink,
+-- while the host's dodge unblocked its enemy at that tick. A due blink still
+-- not taken BLINK_UNBLOCK_TICKS later unblocks the copy (unless stunned or
+-- dead), again every BLINK_UNBLOCK_TICKS while due (a client soldier may
+-- block it again), at most BLINK_WAIT_TICKS / BLINK_UNBLOCK_TICKS a blink.
+-- Each is named at info, BLINK_MISS_LOG_MAX a level (BL.known is new at
+-- level entry and restart).
 function BL.unblock_late(e, store, p, now)
   if now - (p.unblock_at or p.k) < M.BLINK_UNBLOCK_TICKS then return end
   local en = e.enemy
@@ -11218,18 +10392,14 @@ function BL.unblock_late(e, store, p, now)
   end
 end
 
--- Client, a timed blink (the darter, TASK-262): when it blinks is the
--- host's too. Its script (kr2/game_scripts.lua:1088-1096 ready_to_blink)
--- blinks on an hp change since its last check, off its own blink.ts
--- cooldown; a false check saves the hp. Batch 5 KRF L13: 13 own blinks
--- before the host's came, 2 the host never made, 4 host blinks never taken
--- (the copy's cooldown ran from its own later blink). No host blink due:
--- blink.ts = now (never off cooldown). One due: blink.ts past the cooldown
--- and hp BLINK_HP_NUDGE lower for that resume, put back after it
--- (BL.restore_hp) unless something else wrote hp. The nudge is 1x or 2x
--- BLINK_HP_NUDGE in turn (WARDEN-114): a failed check (silence, terrain,
--- path limit) saves the nudged hp, and the same nudge next resume would be
--- no change, so the host's blink was never taken. Always below the real hp.
+-- Client, a timed blink (the darter): when it blinks is the host's too. Its
+-- script blinks on an hp change since its last check, off its own blink.ts
+-- cooldown; a false check saves the hp. No host blink due: blink.ts = now
+-- (never off cooldown). One due: blink.ts past the cooldown and hp
+-- BLINK_HP_NUDGE lower for that resume, put back after (BL.restore_hp)
+-- unless something else wrote hp. The nudge alternates 1x/2x: a failed
+-- check saves the nudged hp, so the same nudge again would be no change.
+-- Always below the real hp.
 function BL.release(e, store, t)
   local cd = type(t.cooldown) == "number" and t.cooldown or 0
   t.ts = (store.tick_ts or 0) - cd - 1
@@ -11250,10 +10420,9 @@ function BL.restore_hp(e)
   if type(e.health) == "table" and e.health.hp == nh[1] then e.health.hp = nh[2] end
 end
 
--- Client, a released darter (TASK-262 KRF L13 134620: copy 9504 walked with
--- the blink due and never took it): ready_to_blink (kr2 GS:1088-1096) also
--- needs enemy.can_do_magic, and a silence here (client-made totems) is not
--- the host's: its darter could cast at k, it blinked. A silenced copy can
+-- Client, a released darter: ready_to_blink also needs enemy.can_do_magic,
+-- and a silence here (client-made totems) is not the host's: its darter
+-- could cast at k, it blinked. A silenced copy can
 -- cast for that one resume; put back after it (BL.restore_magic). Nothing
 -- else runs between blink_before and blink_after (mods update in their own
 -- system), so the silence is put back as it was.
@@ -11271,8 +10440,8 @@ function BL.restore_magic(e)
   if type(e.enemy) == "table" then e.enemy.can_do_magic = false end
 end
 
--- A due blink's age. A stunned copy's script never checks its blink
--- (kr2 GS:1110-1112; TASK-262 152516 missed `stunned`): the ticks it is
+-- A due blink's age. A stunned copy's script never checks its blink:
+-- the ticks it is
 -- stunned while due don't count, at most BLINK_WAIT_TICKS more (p.held).
 function BL.expired(p, now)
   return p.k + (p.held or 0) < now - M.BLINK_WAIT_TICKS
@@ -11347,7 +10516,7 @@ function M.blink_before(e, store)
   if p and BL.expired(p, now) then
     BL.drop(e.id)
     BL.count("blk_missed")
-    -- Named at info, a few a level (TASK-251 run 1: 1 of 100 missed).
+    -- Named at info, a few a level.
     local en, vis = e.enemy, e.vis
     local why = (type(e.health) == "table" and e.health.dead) and "dead"
       or (type(e.unit) == "table" and e.unit.is_stunned) and "stunned"
@@ -11378,7 +10547,7 @@ function M.blink_before(e, store)
     -- the host's blink unblocked its darter (:1119).
     BL.unblock_late(e, store, p, now)
   else
-    t.ts = store.tick_ts   -- held: never its own blink (TASK-262)
+    t.ts = store.tick_ts   -- held: never its own blink
   end
   e._mp_blk_ts = t.ts
 end
@@ -11395,7 +10564,7 @@ function M.blink_after(e, store)
   else
     -- Its first resume sets blink.ts too, also the first on a new
     -- main_script.co: a re-insert of the same entity (twister drop, tunnel
-    -- exit, rag doll's end) is no blink (TASK-655).
+    -- exit, rag doll's end) is no blink.
     local co = type(e.main_script) == "table" and e.main_script.co or nil
     blinked = t.ts == now_ts and e._mp_blk_ts ~= now_ts and e._mp_blk_seen
       and e._mp_blk_co == co
@@ -11447,18 +10616,17 @@ function BL.keep(ev, store)
     BL.count("blk_late")
     return
   end
-  -- Only for a live listed enemy here, and a dn in its own range (S251-1,
-  -- S251-2: no junk ids, no blink past its own roll's ends).
+  -- Only for a live listed enemy here, and a dn in its own range
+  -- (no junk ids, no blink past its own roll's ends).
   local early = false
   if type(own) ~= "table" or not own.enemy or not own._host_spawned
       or type(own.health) ~= "table" or own.health.dead then
-    -- Named at info, a few a level, with the miss lines (TASK-262 run 24).
+    -- Named at info, a few a level, with the miss lines.
     local why = type(own) ~= "table" and "absent" or not own.enemy and "not an enemy"
       or not own._host_spawned and "not host-spawned"
       or type(own.health) ~= "table" and "no health" or "dead"
     -- A darter blinks just after its tunnel exit, and the host's exit insert
-    -- of that id comes here after the blink (TASK-262 KRF L13: all named
-    -- unknowns). An id this side ran a host copy under is kept for the
+    -- of that id comes here after the blink. An id this side ran a host copy under is kept for the
     -- copy that takes it; blink_before checks dn against that copy. Never
     -- in place of a kept one (a copy dead here keeps its due blink's miss).
     early = (why == "absent" or why == "dead") and BL.known().ids[ev.eid] == true
@@ -11501,14 +10669,12 @@ function BL.keep(ev, store)
 end
 
 --------------------------------------------------------------------------------
--- Host-picked tower attacks (TASK-251 gap 5)
+-- Host-picked tower attacks
 --
--- Origins' pixie tower (kr3/game_scripts.lua:21184-21276): off its cooldown,
--- each idle pixie rolls an attack (math.random() against the attacks'
--- chances) and a target (U.find_random_enemy), then sets the pixie decal's
--- attack_ts, target_id, attack and attack_level; the decal (:21281-21330)
--- then stuns that enemy (SU.stun_inc) for its jump and makes the attack.
--- The tower copy on the client picked its own.
+-- Origins' pixie tower: off its cooldown, each idle pixie rolls an attack and
+-- a random target, then sets the pixie decal's attack fields; the decal
+-- stuns that enemy for its jump and makes the attack. The tower copy on the
+-- client picked its own.
 -- Host: after the resume of a listed tower that picked (attacks.ts = now),
 -- the pick goes as `pxp` {bh, px = the pixie (its idle offset's index), at =
 -- the attack's index, lv, eid, k = the tick}. Client: its copy's own picks
@@ -11516,25 +10682,25 @@ end
 -- after k, the host's pick is set on the same pixie of its tower on that
 -- holder (a pixie still busy, or not inserted yet, keeps it waiting, at most
 -- PICK_WAIT_TICKS), if it passes the tower's own rules (BL.px_pick_ok), with
--- this tower's own level (never the packet's: S251-5, the pickpocket gold
--- tables have levels 0..3 only, kr3 :16746).
+-- this tower's own level (never the packet's: the pickpocket gold
+-- tables have levels 0..3 only).
 --------------------------------------------------------------------------------
 
--- Helpers are in gap 4's BL table (the chunk's 200-local limit).
+-- Helpers are in the blink BL table (the chunk's 200-local limit).
 
 M.PICK_HOOKS = {tower_pixie = true}   -- target_sync calls pick_before/after on these
-M.PICK_HOOKS[M.STOMP_TEMPLATE] = true   -- TASK-524: the dwaarp copy's own attacks held
+M.PICK_HOOKS[M.STOMP_TEMPLATE] = true   -- the dwaarp copy's own attacks held
 
--- TASK-533: melee bosses whose copy swings only when the host's does. The
+-- Melee bosses whose copy swings only when the host's does. The
 -- host's swing comes as an ecast (ENEMY_CAST_ANIMS); its melee.attacks[1]
 -- is disabled on the copy, except in the resume of the host's swing tick,
 -- so the copy's own swing (anim, hit fx, its wait for the anim's end) runs
 -- at the host's tick. A copy that is not in its melee loop then (its blocker
 -- still walking up, here) stands for the host's swing instead.
--- TASK-558 r3: the saurian king (his swing's tongue eats his blocker). A
+-- The saurian king (his swing's tongue eats his blocker): a
 -- stand for his swing takes its hold from CAST_HOLD_BUDGET (swing_after);
 -- his own swing in his melee loop takes none (he stands blocked anyway).
-M.HOST_SWING = { eb_ulgukhai = "attack", enemy_swamp_thing = "attack",   -- TASK-545
+M.HOST_SWING = { eb_ulgukhai = "attack", enemy_swamp_thing = "attack",
   eb_saurian_king = "attack" }
 for tn in pairs(M.HOST_SWING) do M.PICK_HOOKS[tn] = true end
 M.SWING_TS_EPS = 1e-6
@@ -11576,25 +10742,21 @@ function M.swing_after(e, store)
     return
   end
   if e._mp_host_dead or (type(e.health) == "table" and e.health.dead) then return end
-  -- TASK-558 r3: a stop's whole hold stays banked, so swing stands never cost
-  -- a hammer. Swing r2: never behind the last take's clock (a cast's tick_ts +
-  -- tick_length can round above the next tick's tick_ts; a clock going back
-  -- refills the budget to its burst).
+  -- A stop's whole hold stays banked, so swing stands never cost a hammer.
+  -- Never behind the last take's clock (a cast's tick_ts + tick_length can
+  -- round above the next tick's tick_ts; a clock going back refills the
+  -- budget to its burst).
   local win = M.CAST_STOP_WINDOW[e.template_name]
   local ts = math.max(tonumber(store.tick_ts) or due, tonumber(e._mp_hold_ts) or -math.huge)
-  -- TASK-574: the keep needs only what the budget can't refill (rate) by the
-  -- soonest honest next stop, `next` s after its last window's end (u). Only
-  -- for a copy that has walked a window's walk since every hold: all window
-  -- holds end by u, every other ends by its take (_mp_hold_ts) + this hold.
-  -- So such a stand starts no chain, and its chain with a stop stays 6.48 s.
-  -- r3: after a swing stand, `swing_walk` s of walk will do; and the host's
-  -- next stop starts only after this swing's anim ends (his melee loop waits
-  -- for it), so the refill counts at least this hold.
-  -- r4: `swing_walk` s after the window's end too (no stand chains across it).
-  -- TASK-606 (option B, security/TASK-574-ss-security.md): one swing
-  -- with no `swing_walk` of walk since the last hold (_mp_swing_nw) gets it
-  -- too, once until the copy walks swing_walk; play_cast opens no window
-  -- within swing_walk of a no-walk swing's stand end (_mp_swing_nw_end).
+  -- The keep needs only what the budget can't refill (rate) by the soonest
+  -- honest next stop, `next` s after its last window's end (u), and only for
+  -- a copy that walked a window's walk since every hold, so no stand chain
+  -- grows (a chain with a stop stays 6.48 s). After a swing stand, or after
+  -- the window's end, `swing_walk` s of walk will do (the host's next stop
+  -- waits for the swing anim, so the refill counts at least this hold). One
+  -- swing with no walk since the last hold (_mp_swing_nw) also qualifies,
+  -- once until the copy walks swing_walk; play_cast opens no window within
+  -- swing_walk of its stand end (_mp_swing_nw_end).
   local keep, b = win and win.s, M.CAST_HOLD_BUDGET[e.template_name]
   local u, last = e._mp_stop_end, e._mp_hold_ts
   local nowalk = win and win.swing_walk and type(last) == "number"
@@ -11622,14 +10784,10 @@ function M.swing_after(e, store)
   end
 end
 
--- TASK-549: enemy charges. Origins' razorboar (kr3 game_scripts :11389-11470)
--- charges only when its own finders around node ni + 10 return something
--- (`if not enemies and not soldiers then SU.delay_attack(store, a, 1)`). On
--- the client those finders return nil (target_sync), so its copy never
--- charged (no mod_razorboar_rampage_speed x2.818 for 1.2 s, no F_BLOCK ban)
--- and stood 30-60 px behind the host's (TASK-441/20261219-181315: 7 split
--- rows). Host: after a resume in which the charge started (the F_BLOCK ban
--- newly set: its script's only writer of it, :11447), `chg` {eid, k}.
+-- Enemy charges. Origins' razorboar charges only when its own finders ahead
+-- return something; on the client they return nil, so its copy never
+-- charged and fell 30-60 px behind the host's. Host: after a resume in which
+-- the charge started (the F_BLOCK ban newly set), `chg` {eid, k}.
 -- Client: kept per host id, at most MAX_CHARGE_PER_ENEMY each and
 -- MAX_CHARGE_PENDING in all, k in the trust window. Before each resume at or
 -- after k the copy's cooldown is opened and its gate finder armed: the
@@ -11639,16 +10797,13 @@ end
 -- hit mods come as host_buff. A charge not taken CHARGE_WAIT_TICKS after k
 -- (the copy blocked or silenced here) is dropped as timed out; with no host
 -- charge the copy walks as before.
--- TASK-559: Origins' shroom breeder (kr3 game_scripts :10159-10240) casts
--- only when its own find_enemies_in_range (a.max_range) finds boomshrooms;
--- then a.ts = tick_ts, "cast" for cast_time, eats, and stands out the anim.
--- Its copy got nil and walked on. Same route: the host's start test is its
--- attack ts newly set to tick_ts in the resume (CHARGE_TS_START; delay_attack
--- never writes tick_ts, the first resume's entry write is skipped). The
--- copy's list is empty, so it eats and spawns nothing (host deaths/spawns).
--- TASK-600: the razorboar too. A stun in its charge keeps F_BLOCK set, and the
--- resume where the stun ends ends that charge and starts the next (walk's break
--- check comes before any yield), so the ban never reads newly set; a.ts does.
+-- Origins' shroom breeder casts only when its own finder sees boomshrooms;
+-- its copy got nil and walked on. Same route: the host's start test is its
+-- attack ts newly set to tick_ts in the resume (CHARGE_TS_START; the first
+-- resume's entry write is skipped). The copy's list is empty, so it eats
+-- and spawns nothing (host deaths/spawns). The razorboar uses a.ts too: a
+-- stun mid-charge keeps F_BLOCK set across charges, so the ban never reads
+-- newly set.
 M.CHARGERS = { enemy_razorboar = "trigger_range",   -- template = its gate range field
   enemy_shroom_breeder = "max_range" }
 M.CHARGE_TS_START = { enemy_shroom_breeder = true, enemy_razorboar = true }
@@ -11689,7 +10844,7 @@ function M.charge_drop_first(id)
   if #list == 0 then M._charge_pending[id] = nil end
 end
 
--- Client (TASK-561): true when host charge k comes within the template's
+-- Client: true when host charge k comes within the template's
 -- a.cooldown of the copy's last applied one (host ticks; one tick of slack for
 -- the host's summed tick_ts). The host's own gate (tick_ts - a.ts > cooldown)
 -- keeps honest starts that far apart.
@@ -11703,9 +10858,9 @@ end
 function M.charge_before(e, store)
   if M._is_host then
     e._mp_chg_was = M.charge_state(e, store)
-    -- its script's entry sets a.ts = tick_ts: never a start (TASK-559), also
+    -- its script's entry sets a.ts = tick_ts: never a start, also
     -- the entry on a new main_script.co (a re-insert: twister drop, rag doll's
-    -- end; TASK-655, as blink_after)
+    -- end; as blink_after)
     local co = type(e.main_script) == "table" and e.main_script.co or nil
     if M.CHARGE_TS_START[e.template_name]
         and (not e._mp_chg_ran or e._mp_chg_co ~= co) then
@@ -11723,9 +10878,8 @@ function M.charge_before(e, store)
     list = M._charge_pending[e.id]
   end
   local a = M.charge_attack(e)
-  -- TASK-561: a stun opens a razorboar's hold (its charge loop takes a.duration
-  -- off a.ts per stunned tick, kr3 game_scripts :11488-11494; the breeder's
-  -- stun leaves a.ts alone, S561-1)
+  -- A stun opens a razorboar's hold (its charge loop takes a.duration
+  -- off a.ts per stunned tick; the breeder's stun leaves a.ts alone)
   if e.template_name == "enemy_razorboar" and type(e.unit) == "table"
       and e.unit.is_stunned then
     e._mp_chg_last_k = nil
@@ -11767,7 +10921,7 @@ function M.charge_after(e, store)
   if e._mp_chg_took then
     e._mp_chg_took = nil
     local list = M._charge_pending[e.id]
-    e._mp_chg_last_k = list and list[1]   -- TASK-561: the applied host k
+    e._mp_chg_last_k = list and list[1]   -- the applied host k
     M.charge_drop_first(e.id)
     BL.count("chg_applied")
     if e.template_name == "enemy_shroom_breeder" then BL.count("chg_brd_applied") end
@@ -11819,8 +10973,8 @@ M.MAX_PIXIE_PICKS = 256         -- kept host picks, all towers; a new one when f
 M.MAX_PIXIE_SLOT = 8            -- pixie and attack index bound (3 pixies, 5 attacks)
 M.MAX_PIXIE_PER_HOLDER = 6      -- kept host picks a holder; more: the oldest is dropped
 -- The host's target may stand out of range here: enemy copies are never moved
--- to the host's spot (settled), and batch 5 saw them 226-401 px from the
--- tower (TASK-262). The host's pick is applied out to PICK_RANGE_CAP x the
+-- to the host's spot (settled), and runs saw them 226-401 px from the
+-- tower. The host's pick is applied out to PICK_RANGE_CAP x the
 -- tower's range (3 x 190 = 570 px) and counted as far; past that it is
 -- rejected (range). A host could kill any enemy anyway.
 M.PICK_RANGE_CAP = 3
@@ -11874,14 +11028,11 @@ function BL.px_host_after(e, store)
   end
 end
 
--- Client: the host's pick passes the tower's own rules (S251-6,
--- kr3/game_scripts.lua:21236-21262): an unlocked attack, a target within
--- PICK_RANGE_CAP x range, not an excluded template, a gold bag for
--- pickpocket, and the tower, pixie and enemy cooldowns counted on the
--- host's ticks of its earlier picks. Returns true, or false and the rule
--- that failed. Range and vis flags are the copy's, which drift (TASK-262:
--- a copy not blocked where the host's is walks on, and a bandersnatch copy
--- still rolling bans F_STUN, kr3 game_templates :11513-11515): a target out
+-- Client: the host's pick passes the tower's own rules: an unlocked attack,
+-- a target within PICK_RANGE_CAP x range, not an excluded template, a gold
+-- bag for pickpocket, and the tower, pixie and enemy cooldowns counted on
+-- the host's ticks of its earlier picks. Returns true, or false and the rule
+-- that failed. Range and vis flags are the copy's, which drift: a target out
 -- of range (within the cap) or banned by vis is the host's call, applied
 -- and counted (far, vis drift). The gold bag is checked for its shape only:
 -- the copy's own pickpocket steal is undone (BL.pp_insert), so the copy's
@@ -11905,10 +11056,9 @@ function BL.px_pick_ok(e, store, pk, attack, target)
   if not (d2 <= M.PICK_RANGE_CAP * M.PICK_RANGE_CAP) then return false, "range" end
   local vis = target.vis
   local far = d2 > 1
-  -- S262-1: a boss the attack bans is refused (vis.flags F_BOSS is the
-  -- template's, it never drifts). F_FLYING does: KRO enemy_mantaray sets and
-  -- clears it in its script (kr3 game_scripts :11226, :11362), so it counts
-  -- as drift with the target's vis.bans (the batch-5 bandersnatch).
+  -- A boss the attack bans is refused (F_BOSS is the template's, it never
+  -- drifts). F_FLYING does (KRO mantaray toggles it), so it counts as drift
+  -- with the target's vis.bans.
   local hard_bans = bit.band(attack.vis_bans or 0, rawget(_G, "F_BOSS") or 32)
   if type(vis) == "table" and bit.band(vis.flags or 0, hard_bans) ~= 0 then
     return false, "vis"
@@ -11941,9 +11091,9 @@ end
 -- pixies are the host's decals, host spawns under the host's ids (its own
 -- tower copy's are blocked as summons, host_authority), with no owner or
 -- idle offset: found by the pick's `pd` and given both here (the decal
--- needs them to jump back, kr3 :21324-21326). A busy pixie, or one not
+-- needs them to jump back). A busy pixie, or one not
 -- spawned here yet, keeps its pick waiting (dropped after PICK_WAIT_TICKS).
--- The level is this tower's own (S251-5).
+-- The level is this tower's own.
 function BL.px_client_apply(e, store)
   local list = M._pixie_picks[e.tower.holder_id]
   if not list then return end
@@ -12012,12 +11162,10 @@ function BL.px_client_apply(e, store)
   M._pixie_picks[e.tower.holder_id] = #keep > 0 and keep or nil
 end
 
--- Towers picked by enemies (TASK-251 gap 5c): Origins' twilight evoker
--- spellwrack (kr3/game_scripts.lua:10898-10925), Mactans' tower block
--- (:11726-11735) and the spider boss's tower shot and tower block
--- (:13180-13192, :13324-13336) each pick with table.random over a
--- table.filter of store.entities (lib/klua/table.lua:241: math.random(1, #t),
--- over a list in pairs order), so the copy picked another tower. While one
+-- Towers picked by enemies: Origins' twilight evoker spellwrack, Mactans'
+-- tower block and the spider boss's tower shot and block each pick with
+-- table.random over a table.filter of store.entities (pairs order), so the
+-- copy picked another tower. While one
 -- of these runs its script (between pick_before and pick_after), a
 -- table.random over towers is the host's: the host notes each pick's
 -- holder and sends them as `tpk` {eid, hs = {holder, ...}, k, lp = the
@@ -12027,11 +11175,10 @@ end
 -- PICK_WAIT_TICKS resumes), then is its own (counted own), as are its next
 -- picks for PICK_WAIT_TICKS without a wait. A host pick the
 -- client never reaches is dropped PICK_WAIT_TICKS after its k.
--- The scourger's banshee (TASK-417, kr3 enemy_twilight_scourger_banshee
--- .update) picks towers[1] of a table.filter of store.entities (pairs order),
--- flies to it, blocks it with mod_twilight_scourger_banshee and dies. Its
--- copy picked its own tower, and its own block went in beside the host's
--- host_buff (TASK-337 L10: host 29, client 39). It is a FILTER_PICKERS
+-- The scourger's banshee picks towers[1] of a table.filter of
+-- store.entities (pairs order), flies to it, blocks it and dies. Its copy
+-- picked its own tower and blocked beside the host's host_buff. It is a
+-- FILTER_PICKERS
 -- entry: during its resume a table.filter over store.entities is the
 -- host's pick. Host: the first tower of the result is noted and sent as tpk.
 -- Client: the result is this side's tower on the host's holder once the
@@ -12041,20 +11188,19 @@ end
 M.TOWER_PICKERS = {enemy_twilight_evoker = true, enemy_mactans = true, eb_spider = true,
   enemy_twilight_scourger_banshee = true}
 M.FILTER_PICKERS = {enemy_twilight_scourger_banshee = true}
--- Pickers whose script takes no tower (TASK-262 KRO L15 123359: the
--- evoker's copy cast on its own clock, own=26 `host past`, client silences
--- 25 to the host's 16). The evoker's spellwrack on a nil pick delays itself
--- 1 s (kr3 game_scripts :10904-10907, SU.delay_attack) and tries again, so
--- with no host pick its copy gets nil and casts only on the host's pick.
+-- Pickers whose script takes no tower (else the evoker's copy cast on its
+-- own clock). The evoker's spellwrack on a nil pick delays itself 1 s and
+-- tries again, so with no host pick its copy gets nil and casts only on
+-- the host's pick.
 M.NO_OWN_PICKERS = {enemy_twilight_evoker = true}
 for tn in pairs(M.TOWER_PICKERS) do M.PICK_HOOKS[tn] = true end
 M.MAX_TPK_PICKS = 8             -- holders in one tpk (the spider blocks up to 4 a round)
 M.MAX_TPK_PER_ENEMY = 4         -- kept tpk an enemy; more: the oldest is dropped
 M.MAX_TPK_KEPT = 256            -- kept tpk, all enemies; a new one when full: dropped
 M.TPK_SEEN_SLACK = 6            -- host ticks past a wait's start with no tpk: none is coming
-M.TPK_LOG_MAX = 10              -- client own and stale picks named at info a level (TASK-262)
--- Pickers the level places, not host spawns (TASK-262: Mactans is a
--- decal_scripted, kr3 game_templates :12844, one a level, no health). Their
+M.TPK_LOG_MAX = 10              -- client own and stale picks named at info a level
+-- Pickers the level places, not host spawns (Mactans is a
+-- decal_scripted, one a level, no health). Their
 -- tpk names the template (`lp`); the client's picker is its one live entity
 -- of that template, not the host's id.
 M.LEVEL_PICKERS = {enemy_mactans = true}
@@ -12072,7 +11218,7 @@ function BL.tpk_out()
   return M._tpk_log_n <= M.TPK_LOG_MAX and log.info or log.debug
 end
 
--- Client (W22B-02, TASK-262): a kept pick's towers no pick has used yet.
+-- Client: a kept pick's towers no pick has used yet.
 -- Each drop counts them in tpk_dropped_towers, so the level-end line adds up:
 -- towers = applied (fallback included) + missing + dropped + left.
 function M.tpk_left(p)
@@ -12083,7 +11229,7 @@ end
 -- the kept picks first (their towers count as dropped then); the line's
 -- `left` is this at a victory, defeat or restart.
 -- With a store, also the part of them whose picker is dead or gone here
--- (W25A-04: the boss or an evoker died before its copy reached the pick).
+-- (the boss or an evoker died before its copy reached the pick).
 function M.tpk_count_left(store)
   local left, gone = 0, 0
   local ents = type(store) == "table" and type(store.entities) == "table" and store.entities
@@ -12157,7 +11303,7 @@ function BL.tpk_random(t)
   local can_wait = co ~= nil and not is_main and (e._mp_tpk_nowait_until or -1) < now
   -- Once the host's trusted tick is past this pick's tick (plus a net tick:
   -- host_spawns and corrections can move it a batch ahead of the tpk), the
-  -- host made no pick here (S251-8, review round 2 item 3).
+  -- host made no pick here.
   local start = now
   local function host_past()
     return M._host_seen ~= nil and M._host_seen >= start + M.TPK_SEEN_SLACK
@@ -12186,7 +11332,7 @@ function BL.tpk_random(t)
       return nil
     end
     BL.count("tpk_own")
-    -- Which wait exit made it its own (TASK-262 KRO L15: own=32 waited=0).
+    -- Which wait exit made it its own.
     BL.tpk_out()("[TOWER_PICK] client own pick: %s id=%s tick %d, waited %d, host seen %s (%s)",
       tostring(e.template_name), tostring(e.id), now, waited, tostring(M._host_seen),
       not can_wait and "no wait" or host_past() and "host past" or "timed out")
@@ -12198,15 +11344,14 @@ function BL.tpk_random(t)
       return x, i
     end
   end
-  -- TASK-262 KRO L15 (TASK-720/20261223-110501, missing=20): the host's
-  -- holder has a live tower here that this side's filter left out (blocked
-  -- or the copy's spot differ for a while). The host's pick is the one: its
-  -- tower, with an index no list holds, so the caller's table.remove(t, i)
-  -- (the spider block, kr3 GS:13330-13333) takes nothing out.
+  -- The host's holder has a live tower here that this side's filter left
+  -- out (blocked, or the copy's spot differs for a while). The host's pick is
+  -- the one: its tower, with an index no list holds, so the caller's
+  -- table.remove(t, i) (the spider block) takes nothing out.
   local hx = store and BL.holder_map(store)[h]
   if M.tpk_fallback_ok(hx) then
     if M.tpk_host_blocked(store, hx, e) then
-      -- W25A-04: the host's block of this very pick landed first (host_buff
+      -- The host's block of this very pick landed first (host_buff
       -- at its k; this copy's round came later), so the filter left it out.
       BL.count("tpk_applied")
       BL.count("tpk_host_blocked")
@@ -12221,7 +11366,7 @@ function BL.tpk_random(t)
     return hx, #t + 1
   end
   BL.count("tpk_missing")
-  -- TASK-262 KRO L15 (missing=7, no line): why the host's holder isn't a candidate.
+  -- Why the host's holder isn't a candidate.
   BL.tpk_out()("[TOWER_PICK] client missing: %s id=%s tick %d holder %s is %s (%s), "
     .. "%d candidates [%s]", tostring(e.template_name), tostring(e.id), now, tostring(h),
     hx == nil and "no tower" or tostring(hx.template_name), M.tpk_state(hx), #t,
@@ -12239,9 +11384,8 @@ function M.tpk_fallback_ok(x)
     and not x.pending_removal and x.tower.can_be_mod and true or false
 end
 
--- Client (W25A-04, TASK-262 KRO L15, TASK-720/20261223-201508: fallback=8,
--- e.g. host buff on holder 12 at k=45544, the copy's pick at 45599 found it
--- blocked): true when tower x is blocked by a host_buff modifier
+-- Client (the copy's later pick can find the tower already blocked by the
+-- host's): true when tower x is blocked by a host_buff modifier
 -- (command_exec queue_host_modifier: _mp_approved) whose source is picker e,
 -- the host's block of this same pick (host_authority sends source_id, a host
 -- id, which is e's id here for a host-spawned picker).
@@ -12281,7 +11425,7 @@ function M.tpk_cands(t)
   return table.concat(out, ",")
 end
 
--- table.filter while a FILTER_PICKERS entity's script runs (TASK-417),
+-- table.filter while a FILTER_PICKERS entity's script runs,
 -- until its one pick; every other call is the game's.
 function BL.tpk_filter(t, f)
   local orig = table._mp_original_filter
@@ -12321,7 +11465,7 @@ function BL.tpk_filter(t, f)
 end
 
 function BL.install_tower_pick_hook()
-  if type(table.filter) == "function" and not table._mp_original_filter then   -- TASK-417
+  if type(table.filter) == "function" and not table._mp_original_filter then
     table._mp_original_filter = table.filter
     table.filter = BL.tpk_filter
   end
@@ -12355,7 +11499,7 @@ function BL.tpk_after(e, store)
   M._pick_entity = nil
   if not M._is_host then
     -- A tpk this resume used only part of (its block loop ended sooner):
-    -- the rest is not a later pick's (review round 2 item 4).
+    -- the rest is not a later pick's.
     local list = M._tower_picks[e.id]
     if list and list[1] and list[1].i > 1 then
       BL.count("tpk_dropped_towers", M.tpk_left(list[1]))
@@ -12403,7 +11547,7 @@ end
 
 -- Client: keep a host tpk (fields checked in event_ok); k inside the trust
 -- window; only for a live listed host-spawned enemy here, or a level picker
--- named by template (no junk ids, S251-2's shape);
+-- named by template (no junk ids);
 -- an enemy keeps its newest MAX_TPK_PER_ENEMY; a full store purges stale and
 -- gone ones (once a tick), then drops the new one.
 function BL.tpk_keep(ev, store)
@@ -12463,12 +11607,12 @@ end
 -- Called by target_sync before it resumes a listed entity.
 function M.pick_before(e, store)
   if not M._mp_active then return end
-  if not M._is_host and type(e._mp_swing_floor) == "number" then   -- TASK-497 r2
+  if not M._is_host and type(e._mp_swing_floor) == "number" then
     M.raise_copy_swings(e, e._mp_swing_floor)
   end
-  if M.stomp_copy(e) then e._mp_attack_hold_until = math.huge end   -- TASK-524
-  if M.swing_copy(e) then M.swing_before(e, store) end   -- TASK-533
-  if M.CHARGERS[e.template_name] then M.charge_before(e, store) end   -- TASK-549
+  if M.stomp_copy(e) then e._mp_attack_hold_until = math.huge end
+  if M.swing_copy(e) then M.swing_before(e, store) end
+  if M.CHARGERS[e.template_name] then M.charge_before(e, store) end
   if e.template_name == "tower_pixie" and type(e.attacks) == "table"
       and type(e.attacks.list) == "table" and type(e.tower) == "table" then
     if M._is_host then
@@ -12479,18 +11623,18 @@ function M.pick_before(e, store)
     end
   elseif M.TOWER_PICKERS[e.template_name] then
     BL.tpk_before(e)
-    if M.TPM_JUMPS[e.template_name] then BL.jump_before(e, store) end   -- TASK-499
+    if M.TPM_JUMPS[e.template_name] then BL.jump_before(e, store) end
   end
 end
 
 -- Called by target_sync after it resumed a listed entity.
 function M.pick_after(e, store)
   if M.TOWER_PICKERS[e.template_name] then BL.tpk_after(e, store) end
-  if M.stomp_copy(e) then e._mp_attack_hold_until = nil end   -- TASK-524
-  if M._mp_active and M.swing_copy(e) then M.swing_after(e, store) end   -- TASK-533
+  if M.stomp_copy(e) then e._mp_attack_hold_until = nil end
+  if M._mp_active and M.swing_copy(e) then M.swing_after(e, store) end
   if M._mp_active and M.CHARGERS[e.template_name] then M.charge_after(e, store) end
   if not M._mp_active or not M._is_host then return end
-  if M.TPM_JUMPS[e.template_name] then BL.jump_host_after(e, store) end   -- TASK-499
+  if M.TPM_JUMPS[e.template_name] then BL.jump_host_after(e, store) end
   if e.template_name == "tower_pixie" and type(e.attacks) == "table"
       and type(e.attacks.list) == "table" then
     BL.px_host_after(e, store)
@@ -12514,7 +11658,7 @@ function BL.holder_map(store)
 end
 
 -- A holder a pixie pick can be for here: its pixie tower, or a plot not
--- built yet (the host leads; S251-7: no junk holders). The enemy is checked
+-- built yet (the host leads; no junk holders). The enemy is checked
 -- when the pick is set: on a trailing client it may not be spawned yet.
 function BL.px_holder_ok(store, bh)
   local t = BL.holder_map(store)[bh]
@@ -12567,110 +11711,83 @@ function BL.px_keep(ev, store)
 end
 
 --------------------------------------------------------------------------------
--- Host-rolled teleport modifiers (TASK-251 gap 1)
+-- Host-rolled teleport modifiers
 --
--- Origins' mage upgrade mage_el_alter_reality: a mage bolt that hits rolls
--- math.random() < alter_reality_chance and queues its alter_reality_mod on
--- the target (kr3/game_scripts.lua:15296-15300, bolt_elves.update; the wild
--- magus sets it on its bullets the same way, :747-748). The client's bolt
--- copies run that hit code too, so each side rolled its own teleport and an
--- enemy jumped back 20 nodes on one side only (TASK-247 gap 1). The modifier
--- itself is not random (mod_teleport_mage: nodes_offset -20, at most 2 a
--- unit; all/scripts.lua:5714-5800 mod_teleport).
+-- Origins' mage alter_reality: a hitting bolt rolls a chance and queues a
+-- teleport mod on the target. The client's bolt copies ran that code too,
+-- so an enemy jumped back 20 nodes on one side only. The modifier itself is
+-- not random (mod_teleport_mage: nodes_offset -20, at most 2 a unit).
 -- Host: every one of these templates the game inserts on a host enemy goes
 -- as `tpm` {tmpl, eid, k = the host tick it was queued at, insert - 1}.
 -- Client: one made here (its bolt copies' rolls) is refused: its queue sets
--- no bans and its insert returns false (a refused insert's dequeue,
--- :5737-5751, then has nothing to put back). The host's is queued in the
--- client's health pass of tick k (held in the hp buckets), so it is inserted
--- at k + 1 as the host's was.
--- KR1's arcane wizard teleport (TASK-251 gap 3; kr1/game_scripts.lua:423-490,
--- its aura_teleport_arcane picks the victims with table.filter in
--- aura_apply_mod, all/scripts.lua:3974): mod_teleport_arcane rolls its jump
--- in its update, n_off = math.random(min, max) + inc * level (all/scripts.lua:
--- 5847-5858). The host makes that roll at the insert and pins it on its own
--- modifier (min = max = n, no inc), and sends n as `no`; the client pins the
--- same, so both jump the same nodes.
--- Shock and awe (TASK-251 gap 5): the engineer upgrade's 1-in-N stun,
--- mod_shock_and_awe (a mod_stun, all/templates.lua:791), rolled per enemy in
--- the KRF dwaarp's own script (kr2/game_scripts.lua:3519, so its client copy
--- rolls its own) and in bombs and missiles (all/scripts.lua:2398, :2745; the
--- client's are blocked, so the host's stuns never reached it). It rides the
--- same `tpm` path; its counts are also kept per template for its own line.
+-- no bans and its insert returns false (a refused insert's dequeue then has
+-- nothing to put back). The host's is queued in the client's health pass of
+-- tick k (held in the hp buckets), so it is inserted at k + 1 as the host's
+-- was.
+-- KR1's arcane wizard teleport: mod_teleport_arcane rolls its jump in its
+-- update (math.random(min, max) + inc * level). The host rolls at the insert,
+-- pins it on its own modifier (min = max = n, no inc) and sends n as `no`;
+-- the client pins the same, so both jump the same nodes.
+-- Shock and awe: the engineer upgrade's 1-in-N stun, rolled per enemy in the
+-- KRF dwaarp's script and in bombs and missiles (blocked on the client). It
+-- rides the same `tpm` path; its counts are also kept for its own line.
 -- The game calls a modifier's main_script.queue/insert through the entity's
--- copy of its template's main_script (all/systems.lua:894-907,
--- entity_db:create_entity copies the template), so the template's functions
--- are wrapped; the originals stay on that table.
+-- copy of its template's main_script, so the template's functions are
+-- wrapped; the originals stay on that table.
 --------------------------------------------------------------------------------
 
 M.TPM_TEMPLATES = {   -- kr3/game_templates: the alter_reality_mod of each mage bolt
   mod_teleport_mage = true,
   mod_teleport_wild_magus = true,
   mod_teleport_high_elven = true,
-  mod_teleport_arcane = true,   -- KR1 arcane wizard (gap 3), a rolled jump: `no`
-  mod_shock_and_awe = true,     -- engineer stun (gap 5), dwaarp / bomb / missile rolls
-  mod_crystal_unstable_teleport = true,   -- KRO L17/L18 crystal (TASK-337a-3): `nf`
-  -- TASK-445b: mods a KRO arrow puts on at its hit (all/scripts.lua arrow.update
-  -- :2170-2199), so the client's copy made its own only where the copy hit.
+  mod_teleport_arcane = true,   -- KR1 arcane wizard, a rolled jump: `no`
+  mod_shock_and_awe = true,     -- engineer stun, dwaarp / bomb / missile rolls
+  mod_crystal_unstable_teleport = true,   -- KRO L17/L18 crystal: `nf`
+  -- Mods a KRO arrow puts on at its hit, so the client's copy made its own
+  -- only where the copy hit.
   mod_arrow_arcane_slumber = true,   -- the arcane archer's sleep, a mod_stun
   mod_blood_elves = true,            -- the bloodletting bleed (pinned, TPM_ROLL_PINS)
-  -- TASK-443n: KRF hero mods on enemies with no client maker (the copy never
-  -- casts: its finders are nil). Stuns: the minotaur's bull rush and the
-  -- giant's stomp (both mod_shock_and_awe, kr2 game_templates :9028, :4064;
-  -- durations from level_up(initial), which the hero copy runs with hsk).
+  -- KRF hero mods on enemies with no client maker (the copy never casts:
+  -- its finders are nil). Stuns: the minotaur's bull rush and the giant's
+  -- stomp (durations from level_up(initial), which the copy runs with hsk).
   -- The maze moves its enemy to the host's node: `dp` below.
   mod_minotaur_stun = true,      -- kr2 game_scripts hero_minotaur bull rush
   mod_giant_stun = true,         -- kr2 game_scripts do_stomp :11512-11518
   mod_minotaur_daedalus = true,  -- kr2 game_scripts :17721-17729, :17766-17880
-  -- TASK-483: KRO Faustus' teleport rune and enervation (kr3 game_templates
-  -- :16222-16238): aura_apply_mod auras only the host's hero makes (the copy's
-  -- finder is nil, so it never casts). The rune's jump is the game's
-  -- mod_teleport.update on the copy, a fixed -35 nodes along its own path
-  -- (:17295-17304, all/scripts.lua :5853-5882): no roll, no host position.
-  -- Enervation (a silence) takes the template duration level_up(initial) sets
-  -- on both sides (kr3 game_scripts :4539-4553, the copy's hsk).
+  -- KRO Faustus' teleport rune and enervation: auras only the host's hero
+  -- makes. The rune's jump is a fixed -35 nodes (no roll, no host position).
+  -- Enervation (a silence) takes the template duration level_up(initial)
+  -- sets on both sides (the copy's hsk).
   mod_teleport_faustus = true,
   mod_enervation_faustus = true,
-  -- TASK-498: KRO Catha's stuns (kr3 game_templates :17432-17449, mod_stun).
-  -- Her curse comes from her melee and knives (and her tale clones' knives),
-  -- her ultimate from hero_catha_ultimate's host-only finder; the copies
-  -- never stunned, so the enemies walked on (worst 252 px). The curse's
+  -- KRO Catha's stuns. Her curse comes from her melee and knives (and her
+  -- tale clones' knives), her ultimate from a host-only finder; the copies
+  -- never stunned, so the enemies walked on. The curse's
   -- insert rolls chance and gives XP (TPM_ROLL_PINS); the ultimate's
   -- duration is set per target by its maker (`du`, TPM_DURATION_MAX).
   mod_catha_curse = true,
   mod_soldier_catha_curse = true,
   mod_catha_ultimate = true,
-  -- TASK-498b: KRO hero stuns, mod_shock_and_awe clones (kr3 game_templates
-  -- :5868, :17365, :17400) made only by host finders: Denas' celebrity
-  -- (U.find_random_enemy, kr3 game_scripts :2715-2727), Bravebark's ultimate
-  -- and Xin's strike (U.find_enemies_in_range, nil here; :5247, :5460-5517)
-  -- and Xin's ultimate (U.find_foremost_enemy, :5621-5635). No chance roll and
-  -- no XP in mod_stun.insert; durations are the template's (Denas' by
-  -- level_up(initial), :2599-2601, from the copy's hsk), so no pin and no du.
+  -- KRO hero stuns (mod_shock_and_awe clones) made only by host finders:
+  -- Denas' celebrity, Bravebark's ultimate, Xin's strike and ultimate. No
+  -- chance roll or XP in mod_stun.insert; durations are the template's
+  -- (Denas' from the copy's hsk), so no pin and no du.
   mod_elves_denas_celebrity = true,
   mod_bravebark_ultimate = true,
   mod_xin_stun = true,
-  -- TASK-528: KRO Vez'nan's casts (kr3 game_templates :8615-8654, :17470-17505)
-  -- behind host finders: shackles (U.find_enemies_in_range, kr3 game_scripts
-  -- :6626), arcane nova (find_foremost_enemy wants 2 targets, then
-  -- find_enemies_in_range, :6561-6593) and the ultimate (:6808). mod_stun and
-  -- mod_slow inserts roll nothing and give no XP (the hero gives it); durations
-  -- are the template's (the ultimate's by level_up(initial), :6513, from the
-  -- copy's hsk): no pin, no du. Shackles' dps is damage only (host HP).
+  -- KRO Vez'nan's casts behind host finders: shackles, arcane nova and the
+  -- ultimate. mod_stun and mod_slow inserts roll nothing and give no XP;
+  -- durations are the template's (the ultimate's from the copy's hsk): no
+  -- pin, no du. Shackles' dps is damage only (host HP).
   mod_veznan_shackles_stun = true,
   mod_veznan_arcanenova = true,
   mod_veznan_ultimate_stun = true,
-  -- TASK-700: KRO hero crowd control behind host-only makers (the copy's
-  -- finders are nil, so its enemies walked on). kr3 game_scripts: Lynn's
-  -- despair (find_enemies_in_range :7988-8016; insert :17215-17245 slows
-  -- max_speed by speed_factor, no roll), Bruce's roar (:7653-7681) and his
-  -- lions' stun (lion_bruce.update attack.mods :7820-7827), Rag's hammer
-  -- (:6300-6313, every fts(10) for 3-5 s), Arivan's ultimate freeze (twister
-  -- :3953-3976; mod_freeze, all/scripts.lua :4536), Durax's ultimate stun or
-  -- boss slow (:7136) and Lilith's angel stun (:7480). No insert rolls or XP.
-  -- Roar, freeze and despair durations (and despair's speed_factor) come from
-  -- level_up(initial) into the template (:7565-7567, :3532-3537, :7913-7917):
-  -- always sent (TPM_DURATION_ALWAYS, TPM_SPEED_FACTOR).
+  -- KRO hero crowd control behind host-only makers (the copy's finders are
+  -- nil, so its enemies walked on): Lynn's despair, Bruce's roar and his
+  -- lions' stun, Rag's hammer, Arivan's ultimate freeze, Durax's ultimate
+  -- and Lilith's angel stun. No insert rolls or XP. Roar, freeze and despair
+  -- durations (and despair's speed_factor) come from level_up(initial) into
+  -- the template: always sent (TPM_DURATION_ALWAYS, TPM_SPEED_FACTOR).
   mod_lynn_despair = true,
   mod_bruce_kings_roar = true,
   mod_lion_bruce_stun = true,
@@ -12681,19 +11798,17 @@ M.TPM_TEMPLATES = {   -- kr3/game_templates: the alter_reality_mod of each mage 
   mod_lilith_angel_stun = true,
 }
 -- Teleports whose maker writes the destination node into the modifier
--- (TASK-443n): the minotaur's daedalus maze sets dest_pi/spi/ni before its
--- queue, and its update puts the enemy there (kr2 game_scripts :17843-17847,
--- P:node_pos). The host sends them as dpi, dspi, dni; the client checks them
+-- (the minotaur's daedalus maze sets dest_pi/spi/ni before its queue, and
+-- its update puts the enemy there via P:node_pos). The host sends them as
+-- dpi, dspi, dni; the client checks them
 -- against its own path_db (paths[dpi][dspi] has node dni) before the copy
 -- goes in, or its update throws in P:node_pos.
 M.TPM_DEST_TEMPLATES = {mod_minotaur_daedalus = true}
--- TASK-717/720 (docs/research/shop-item-enemy-state-desync-audit.md sections 2-4):
--- shop item mods on enemies. Only the host's item runs (its finders are nil
+-- Shop item mods on enemies. Only the host's item runs (its finders are nil
 -- here), so the host's mods come as tpm. Freeze (Chill Wand 15 s, boss 7.5;
--- Frozotov 5, boss 2.5; all/scripts.lua :7147-7247) and the Timewarp slow
--- (10 s + frandom(0, 2) + 0.3 a clamped node, kr3 GS:18483-18525) carry du.
--- The Wrath slow is its template's 10 s (kr3 GT:18990). The scroll and gem
--- teleports (kr3 GT:18913-18953) carry the host's node (TPM_DEST_PIN).
+-- Frozotov 5, boss 2.5) and the Timewarp slow (10 s + random + per-node)
+-- carry du. The Wrath slow is its template's 10 s. The scroll and gem
+-- teleports carry the host's node (TPM_DEST_PIN).
 M.TPM_TEMPLATES.mod_user_item_freeze = true
 M.TPM_TEMPLATES.mod_teleport_scroll = true
 M.TPM_TEMPLATES.mod_teleport_gem = true
@@ -12716,17 +11831,14 @@ M.TPM_DEST_TEMPLATES.mod_teleport_gem = true
 M.TPM_DEST_NI0 = {mod_teleport_gem = true}
 M.MAX_TPM_PATH = 64            -- path and subpath numbers (visual_mirror MAX_PATH_INDEX)
 M.MAX_TPM_NODE = 100000
--- TASK-443n2: the maze's cast first takes every modifier off its target
--- (SU.remove_modifiers, kr2 game_scripts :17721), so the client's copy does too.
+-- The maze's cast first takes every modifier off its target
+-- (SU.remove_modifiers), so the client's copy does too.
 M.TPM_CLEARS = {mod_minotaur_daedalus = true}
--- TASK-521: the KR1 gulaemon's flight. Its script (kr1 game_scripts
--- enemy_demon_gulaemon.update :4466-4572) takes off only when its walk loop
--- gives it a blocker (:4528), 15 s after its last take-off or spawn on its own
--- clock (ready_for_takeoff :4468-4470), and a copy's blocker is this side's
--- soldier: copies flew at other times or not at all (L20: 12% of pos pairs
--- >= 32 px). mod_gulaemon_fly (game_templates :10130-10138) speeds it x3.67
--- for 2 s; its remove sets _should_land (:8776-8782), which the land branch
--- (:4489-4515) reads. Client: a copy's own take-off is off (BL.takeoff_off);
+-- The KR1 gulaemon's flight. It takes off only when its walk loop gives it
+-- a blocker, 15 s after its last take-off on its own clock, and a copy's
+-- blocker is this side's soldier, so copies flew at other times or not at
+-- all. mod_gulaemon_fly speeds it x3.67 for 2 s; its remove sets
+-- _should_land for the land branch. Client: a copy's own take-off is off (BL.takeoff_off);
 -- the host's mod comes as tpm at k, and the copy takes off then with the
 -- script's own writes (BL.copy_takeoff). Template -> its mod, and back.
 M.TPM_TEMPLATES.mod_gulaemon_fly = true
@@ -12778,13 +11890,11 @@ function BL.takeoff_action(e, tmpl)
   return a
 end
 
--- Client: the script's take-off writes on copy e (:4529-4547), once its
--- host mod is queued (apply_tpm refuses a copy in the air). The script's
--- U.cleanup_blockers drops only gone blockers; a flyer bans F_BLOCK, so the
--- host's soldiers let go (U.is_blocked_valid, all/utils.lua:985). This copy
--- walks with ignore_soldiers off, so its blockers go now (U.unblock_all).
--- SU.remove_modifiers_by_type reads modifier.mod_type, which no modifier
--- has (all/script_utils.lua:71-79), so it is left out.
+-- Client: the script's take-off writes on copy e, once its host mod is
+-- queued (apply_tpm refuses a copy in the air). A flyer bans F_BLOCK, so the
+-- host's soldiers let go; this copy walks with ignore_soldiers off, so its
+-- blockers go now (U.unblock_all). SU.remove_modifiers_by_type reads a
+-- mod_type no modifier has, so it is left out.
 function BL.copy_takeoff(e, a, store)
   local sp = e.render.sprites[1]
   local U = package.loaded["utils"] or package.loaded["all.utils"]
@@ -12809,22 +11919,22 @@ function BL.copy_takeoff(e, a, store)
   end
   M._tally.tko = (M._tally.tko or 0) + 1
 end
--- S443n-2: teleports read no duration (all/scripts.lua mod_teleport.update);
+-- Teleports read no duration (mod_teleport.update);
 -- every other tpm template's update compares against modifier.duration.
 M.TPM_UNTIMED = {mod_teleport_mage = true, mod_teleport_wild_magus = true,
   mod_teleport_high_elven = true, mod_teleport_arcane = true,
   mod_crystal_unstable_teleport = true, mod_teleport_faustus = true,
-  mod_teleport_scroll = true, mod_teleport_gem = true}   -- TASK-720
--- S443n-1: the cast's own bans (kr2 game_templates :8981, F_BOSS 32, F_FLYING 128).
+  mod_teleport_scroll = true, mod_teleport_gem = true}
+-- The cast's own bans (F_BOSS 32, F_FLYING 128).
 M.MAZE_BANS = 32 + 128
 
--- Client (S443n-1): a maze only on a walking, non-boss, non-flying target
+-- Client: a maze only on a walking, non-boss, non-flying target
 -- with a path and no host maze copy yet (in the store or queued; an own one
 -- is refused at its insert anyway): its queue stuns and bans before the
--- insert, so a refused duplicate never gives them back (kr2 game_scripts
--- :17768-17807). A stunned target is fine: the cast's F_STUN ban tests the
--- target's vis.flags, not its stun, and the cast clears its mods first.
--- S443n2-2: the queue saves vis.bans into vis._bans and restores it at the
+-- insert, so a refused duplicate never gives them back. A stunned target is
+-- fine: the cast's F_STUN ban tests the target's vis.flags, not its stun,
+-- and the cast clears its mods first. The queue saves vis.bans into
+-- vis._bans and restores it at the
 -- end, so none while the bans are already swapped (F_ALL from a teleport's
 -- or maze's queue, or a saved _bans) or a host teleport for it is queued.
 function BL.maze_target_ok(target, tmpl, store)
@@ -12851,12 +11961,11 @@ function BL.maze_target_ok(target, tmpl, store)
   end
   return true
 end
--- Client (TASK-487, TASK-483 review note 1): a host teleport (TPM_UNTIMED)
--- only on a copy whose bans are not swapped (F_ALL from a teleport's or
--- maze's queue, or a maze's saved _bans) and with no host teleport for it
--- queued or live, as maze_target_ok. The game refuses one there itself
--- (mod_teleport.queue's flags_pass fails on F_ALL, all/scripts.lua:5720, so
--- insert returns false); this keeps a crafted or doubled one from ever
+-- Client: a host teleport (TPM_UNTIMED) only on a copy whose bans are not
+-- swapped (F_ALL from a teleport's or maze's queue, or a maze's saved _bans)
+-- and with no host teleport for it queued or live, as maze_target_ok. The
+-- game refuses one there itself (flags_pass fails on F_ALL); this keeps a
+-- crafted or doubled one from ever
 -- reaching the queue, and counts it (tpm_busy): with uneven lateness the
 -- host's enemy jumps and this copy does not.
 function BL.teleport_target_ok(target, store)
@@ -12877,8 +11986,8 @@ function BL.teleport_target_ok(target, store)
   end
   return true
 end
--- TASK-445b: mod_blood_elves rolls its chance again in its insert and needs
--- the hit's damage (kr3 game_scripts :16246-16288). The host's passed both, so
+-- mod_blood_elves rolls its chance again in its insert and needs
+-- the hit's damage. The host's passed both, so
 -- the client's takes chance 1 and a damage of 0 (its dps damage is cleared here).
 M.TPM_ROLL_PINS = {
   mod_blood_elves = function(m, eid, E)
@@ -12887,8 +11996,8 @@ M.TPM_ROLL_PINS = {
     if type(d) == "table" then d.value, d.target_id = 0, eid end
     m.modifier.source_damage = d
   end,
-  -- TASK-498: mod_catha_curse.insert rolls math.random() < chance and gives
-  -- its source hero XP (kr3 game_scripts :16867-16881). The host's passed, so
+  -- mod_catha_curse.insert rolls math.random() < chance and gives
+  -- its source hero XP. The host's passed, so
   -- chance 1 here; the XP is the host's (and this copy has no source).
   mod_catha_curse = function(m)
     m.chance, m.xp_from_skill = 1, nil
@@ -12907,17 +12016,11 @@ M.TPM_ROLL_PINS = {
   end,
 }
 M.F_BOSS, M.F_STUN = 32, 4194304   -- all/constants.lua :208, :227
--- KRO's unstable crystal (TASK-337a-3; kr3/game_scripts.lua
--- crystal_unstable.update :14982-15006) rolls one jump per cast,
--- (math.random() < good_chance and -1 or 1) * math.random(min_nodes,
--- max_nodes), and writes it into each mod_crystal_unstable_teleport it queues
--- as nodes_offset (its template's is -10, kr3/game_templates.lua:18673-18682;
--- mod_teleport.update reads it when the modifier has no nodes_offset_min,
--- all/scripts.lua:5855-5866). Only the host's crystal casts (the client's
--- finders return nil), so the host's jump goes with its tpm as `nf`. The
--- largest |nf| per template: the crystal's max_nodes (kr3/game_templates.lua
--- crystal_unstable attacks.list[1].max_nodes = 20), the smallest its
--- min_nodes (= 10, S337a-3).
+-- KRO's unstable crystal rolls one signed jump per cast and writes it into
+-- each mod_crystal_unstable_teleport it queues as nodes_offset. Only the
+-- host's crystal casts (the client's finders return nil), so the host's
+-- jump goes with its tpm as `nf`. |nf| per template is bounded by the
+-- crystal's min_nodes (10) and max_nodes (20).
 M.TPM_NODES_OFFSET_MAX = {mod_crystal_unstable_teleport = 20}
 M.TPM_NODES_OFFSET_MIN = {mod_crystal_unstable_teleport = 10}
 
@@ -12927,8 +12030,8 @@ function M.tpm_nf_ok(tmpl, nf)
   return type(top) == "number" and type(low) == "number" and finite_number(nf)
     and nf == math.floor(nf) and math.abs(nf) >= low and math.abs(nf) <= top
 end
--- A maze destination (TASK-443n): whole path, subpath and node numbers. On
--- the client (with P) also a node this side's path_db has. TASK-720: node 0
+-- A maze destination: whole path, subpath and node numbers. On
+-- the client (with P) also a node this side's path_db has. Node 0
 -- for a TPM_DEST_NI0 template tmpl (node_pos draws it at node 1).
 function M.tpm_dest_ok(pi, spi, ni, P, tmpl)
   local function whole(v, lo, hi)
@@ -12946,10 +12049,10 @@ function M.tpm_dest_ok(pi, spi, ni, P, tmpl)
   return type(sub) == "table" and type(sub[math.max(ni, 1)]) == "table"
 end
 
--- Host (TASK-720): the node mod_teleport.update would put target on, by its
--- own math (all/scripts.lua:5861-5873): offset by boss flag, the previous
+-- Host: the node mod_teleport.update would put target on, by its
+-- own math: offset by boss flag, the previous
 -- path when it falls below node 1, then clamped to nodeslimit. pi, spi, ni
--- or nil. The target is stunned from the insert (:5755), so its ni then is
+-- or nil. The target is stunned from the insert, so its ni then is
 -- its ni at the jump.
 function BL.tp_dest_calc(m, target, P)
   local np = type(target) == "table" and target.nav_path or nil
@@ -12978,7 +12081,7 @@ function BL.tp_dest_calc(m, target, P)
   return pi, np.spi, n_ni
 end
 
--- Both sides (TASK-720), at the first resume of a TPM_DEST_PIN teleport with
+-- Both sides, at the first resume of a TPM_DEST_PIN teleport with
 -- a sent node: its offset is set so the game's update lands on dest_* (the
 -- target stands, stunned, until the jump). A previous-path pop the host
 -- made is made here now; node 0 must not pop a path the host had not.
@@ -13005,35 +12108,32 @@ function BL.tp_dest_pin(this, store)
   return true
 end
 M.MAX_TPM_NODES = 200         -- a pinned jump's size bound (arcane: -26..-17, -5 a level)
-M.MAX_TPM_LEVEL = 3           -- a rolled jump's range: its own min/max + inc * 0..3 (S251-1)
+M.MAX_TPM_LEVEL = 3           -- a rolled jump's range: its own min/max + inc * 0..3
 M.MAX_TPM_DURATION = 3        -- a sent duration's bound, s (monkey god palm stun: 1..3)
 M.TPM_DURATION_TEMPLATES = {mod_shock_and_awe = true,   -- those whose maker sets it
-  mod_catha_ultimate = true,   -- TASK-498
-  mod_bruce_kings_roar = true, mod_arivan_ultimate_freeze = true,   -- TASK-700
+  mod_catha_ultimate = true,
+  mod_bruce_kings_roar = true, mod_arivan_ultimate_freeze = true,
   mod_lynn_despair = true}
-M.TPM_DURATION_TEMPLATES.mod_user_item_freeze = true   -- TASK-720
+M.TPM_DURATION_TEMPLATES.mod_user_item_freeze = true
 M.TPM_DURATION_TEMPLATES.mod_slow_gem = true
 -- Its own bound per template, s: Catha's ultimate duration 1.5..6 (boss
--- 0.75..3; kr3 game_templates hero_catha skills.ultimate, levels 0..3).
--- TASK-700 (kr3 game_templates): despair 4/6/8 (:9660), Arivan's freeze
--- 1.5/2 (:6086); the roar's 1/2/3 (:9357) is MAX_TPM_DURATION's.
--- TASK-720: the item freeze's largest is the Chill Wand's 15 s (boss 7.5,
+-- 0.75..3, levels 0..3). Despair 4/6/8, Arivan's freeze 1.5/2; the roar's
+-- 1/2/3 is MAX_TPM_DURATION's. The item freeze's largest is the Chill Wand's 15 s (boss 7.5,
 -- Frozotov 5 / 2.5); the Timewarp slow's 10 + 2 + 0.3 * 50 = 27 s. Per
 -- template, so the honest 3 s bound of the other stuns stays.
 M.TPM_DURATION_MAX = {mod_catha_ultimate = 6, mod_lynn_despair = 8,
   mod_arivan_ultimate_freeze = 2}
-M.TPM_DURATION_MAX.mod_user_item_freeze = 15   -- TASK-720
+M.TPM_DURATION_MAX.mod_user_item_freeze = 15
 M.TPM_DURATION_MAX.mod_slow_gem = 30
--- TASK-700: templates whose duration only the hero's level_up(initial)
--- writes (nil in the roar's and freeze's templates, kr3 game_templates
--- :17630, :6427), so the host's equals its template and the client's may
+-- Templates whose duration only the hero's level_up(initial)
+-- writes (nil in the roar's and freeze's templates), so the host's equals
+-- its template and the client's may
 -- be nil: always sent as du (a nil one throws in the freeze's tween keys
 -- and in the stun's update).
 M.TPM_DURATION_ALWAYS = {mod_bruce_kings_roar = true, mod_arivan_ultimate_freeze = true,
   mod_lynn_despair = true}
--- TASK-700: a slow factor level_up(initial) writes (despair 0.7/0.6/0.5,
--- kr3 game_templates :9670): sent as sf, in [lo, hi] (insert and remove
--- both use the modifier's own, :17225, :17254).
+-- A slow factor level_up(initial) writes (despair 0.7/0.6/0.5): sent as
+-- sf, in [lo, hi] (insert and remove both use the modifier's own).
 M.TPM_SPEED_FACTOR = {mod_lynn_despair = {0.5, 0.7}}
 
 -- Client: sf is a slow factor the host's maker of template tmpl could set.
@@ -13042,7 +12142,7 @@ function M.tpm_sf_ok(tmpl, sf)
   return type(b) == "table" and finite_number(sf) and sf >= b[1] and sf <= b[2]
 end
 
--- Host: the du and sf a tpm of modifier m carries (TASK-498, TASK-700):
+-- Host: the du and sf a tpm of modifier m carries:
 -- du when its maker set one (not its template's), or always for
 -- TPM_DURATION_ALWAYS; sf for TPM_SPEED_FACTOR. nil when not finite.
 function BL.tpm_host_du_sf(m, renewal)
@@ -13061,8 +12161,8 @@ function BL.tpm_host_du_sf(m, renewal)
     or nil
   return du, sf
 end
-M.MAX_HELD_ROLLS = 1024       -- tpm + srv held in _held_hp (also counted in _held_n, S251-3)
-M.TPM_BUDGET_BURST = 64       -- host teleports/stuns made at once (S251-3) ...
+M.MAX_HELD_ROLLS = 1024       -- tpm + srv held in _held_hp (also counted in _held_n)
+M.TPM_BUDGET_BURST = 64       -- host teleports/stuns made at once ...
 M.TPM_BUDGET_PER_S = 32       -- ... and refilled a second on this side's clock
 
 -- Pin a teleport's rolled jump (all/scripts.lua:5847-5858) to n nodes.
@@ -13070,7 +12170,7 @@ local function tpm_pin(m, n)
   m.nodes_offset_min, m.nodes_offset_max, m.nodes_offset_inc = n, n, nil
 end
 
--- The game's own answer for a modifier with no insert (TASK-443n).
+-- The game's own answer for a modifier with no insert.
 function BL.tpm_insert_yes()
   return true
 end
@@ -13084,9 +12184,9 @@ function BL.tpm_no_ok(m, n)
   return n >= math.min(lo, lo + top) and n <= math.max(hi, hi + top)
 end
 
--- Client: one unit of the host-modifier budget (S251-3), fx_budget_take's
+-- Client: one unit of the host-modifier budget, fx_budget_take's
 -- shape: refilled on this side's own tick_ts, full again when it goes back.
--- TASK-720: item true takes from the shop items' own budget (ITEM_TPM_*).
+-- item true takes from the shop items' own budget (ITEM_TPM_*).
 function BL.tpm_budget_take(now_ts, item)
   if not finite_number(now_ts) then now_ts = 0 end
   local bk, tk = "_tpm_budget", "_tpm_budget_ts"
@@ -13112,7 +12212,7 @@ local function tpm_count(field)
   t[field] = (t[field] or 0) + 1
 end
 
--- TASK-700: the per-enemy tpm line. Host when it sends (insert or renewal),
+-- The per-enemy tpm line. Host when it sends (insert or renewal),
 -- client when it queues the host's copy: the same template, host enemy id and
 -- host tick k on both sides, so `[TPM_APPLY] <tmpl> id=<id> k=<k>` pairs
 -- (the client adds at=<its tick>). A copy the client drops for a gone target
@@ -13128,7 +12228,7 @@ function M.tpm_apply_log(key, tmpl, eid, k, tail)
     tostring(eid), tostring(k), tail or "")
 end
 
--- Client (TASK-443n2): the target's modifiers go, as the host's maze cast
+-- Client: the target's modifiers go, as the host's maze cast
 -- removes them (all/script_utils.lua remove_modifiers :61-69). The maze copy
 -- itself is still queued, not in the store, so it stays.
 function BL.tpm_clear_mods(store, target)
@@ -13141,16 +12241,14 @@ function BL.tpm_clear_mods(store, target)
   tpm_count("tpm_cleared")
 end
 
--- TASK-499: the KRO spider boss's jump (kr3 game_scripts eb_spider.update).
--- It jumps when hp <= hp_threshold (ready_to_jump :13222-13224), first
--- shooting a tower when y_destroy_tower's filter finds one (:13180-13207:
--- |dx| > 45 and inside list[3].max_range of its own pos). The copy stood
--- elsewhere, so it found towers the host didn't and took off about 130
--- ticks late (TASK-499/20261219-040639). Host: the resume that starts the
+-- The KRO spider boss's jump. It jumps when hp <= hp_threshold, first
+-- shooting a tower when its filter finds one (|dx| > 45 and inside
+-- list[3].max_range). The copy stood elsewhere, so it found other towers
+-- and took off about 130 ticks late. Host: the resume that starts the
 -- jump branch (sprite 1 plays the jump or the first tower-shot anim while
 -- ready) sends tpm {tmpl = the boss, eid, k, ds = 1 if it shot a tower}.
 -- Client: its copy's own jump is off (hp_threshold pinned to JUMP_OFF over
--- the script's writes, :13084); the host's jump, at k, sets JUMP_ON and
+-- the script's writes); the host's jump, at k, sets JUMP_ON and
 -- list[3].max_range to all (ds) or none, and its tower is the host's (tpk).
 M.TPM_JUMPS = {eb_spider = {jump = "jump", shot = "shootTower_start", attack = 3}}
 M.JUMP_OFF = -math.huge         -- hp > 0 and hp <= JUMP_OFF: never
@@ -13213,10 +12311,9 @@ end
 
 -- Client, from apply_tpm at k (target checked live and host-spawned there):
 -- kept for the copy's next resume.
--- S499-1 (TASK-541): at most one jump per boss round after the first, as
--- many as its script has (y_jump_in reads boss_rounds[round_idx], GSC
--- :13086, round_idx + 1 per jump :13291); one more would throw there and
--- end the copy's script. The honest host sends one per threshold
+-- At most one jump per boss round after the first, as many as its script
+-- has (y_jump_in reads boss_rounds[round_idx]); one more would throw there
+-- and end the copy's script. The honest host sends one per threshold
 -- (jump_host_after), and its own script can't jump past its rounds either.
 function BL.jump_keep(ev, target, store)
   if target.template_name ~= ev.tmpl or not BL.jump_attack(target) then
@@ -13253,19 +12350,19 @@ local function tpm_host_sent(this, store)
     no = math.random(this.nodes_offset_min + inc, this.nodes_offset_max + inc)
     tpm_pin(this, no)
   end
-  -- A duration its maker set (KRF monkey god palm: stun_duration by level,
-  -- kr2 :18201-18211), not the template's: sent as du. TASK-700: always for
+  -- A duration its maker set (KRF monkey god palm: stun_duration by level),
+  -- not the template's: sent as du. Always for
   -- TPM_DURATION_ALWAYS, and the slow factor as sf.
   local du, sf = BL.tpm_host_du_sf(this, false)
-  -- The jump its maker wrote (the unstable crystal, TASK-337a-3): sent as nf.
+  -- The jump its maker wrote (the unstable crystal): sent as nf.
   local nf = nil
   if M.TPM_NODES_OFFSET_MAX[this.template_name] and M.tpm_nf_ok(this.template_name,
       this.nodes_offset) then
     nf = this.nodes_offset
   end
-  -- The node its maker sent the enemy to (TASK-443n): dpi, dspi, dni.
+  -- The node its maker sent the enemy to: dpi, dspi, dni.
   local dpi, dspi, dni = nil, nil, nil
-  if M.TPM_DEST_PIN[this.template_name] then   -- TASK-720: the node its update will take
+  if M.TPM_DEST_PIN[this.template_name] then   -- the node its update will take
     this.dest_pi, this.dest_spi, this.dest_ni = BL.tp_dest_calc(this, target,
       package.loaded["path_db"])
   end
@@ -13289,14 +12386,12 @@ local function tpm_host_sent(this, store)
     target.id, store.tick - 1)
 end
 
--- Host (TASK-523): a refused insert of `this` (its dequeue, all/simulation.lua
--- :163-170) that sys.mod_lifecycle turned into a timer restart: a live mod of
--- its template and level on the same host enemy got modifier.ts = now
--- (resets_same, all/systems.lua:611-620; main_script.insert never ran). Sent
--- as the same tpm, no du: the client's copy goes through its own
--- mod_lifecycle, which restarts its copy's timer or inserts it if it has none.
--- Not teleports (resets_same false, all/templates.lua:832), the maze or the
--- gulaemon flight (their client checks refuse a second one).
+-- Host: a refused insert of `this` that sys.mod_lifecycle turned into a
+-- timer restart (resets_same: a live mod of its template and level on the
+-- same enemy got ts = now; main_script.insert never ran). Sent as the same
+-- tpm, no du: the client's own mod_lifecycle restarts its copy's timer or
+-- inserts it. Not teleports (resets_same false), the maze or the gulaemon
+-- flight (their client checks refuse a second one).
 function BL.tpm_host_renewed(this, store)
   local name, mm = this.template_name, this.modifier
   if M.TPM_UNTIMED[name] or M.TPM_DEST_TEMPLATES[name] or M.TAKEOFF_MODS[name]
@@ -13310,7 +12405,7 @@ function BL.tpm_host_renewed(this, store)
     local em = type(e) == "table" and e.template_name == name and e.modifier
     if type(em) == "table" and em.target_id == target.id and em.level == mm.level
         and em.ts == store.tick_ts then
-      -- TASK-700: a TPM_DURATION_ALWAYS one keeps its du (and sf), for a
+      -- A TPM_DURATION_ALWAYS one keeps its du (and sf), for a
       -- copy with none live whose template has no duration.
       local du, sf = BL.tpm_host_du_sf(this, true)
       push_event({t = "tpm", tmpl = name, eid = target.id, k = store.tick - 1, du = du, sf = sf})
@@ -13329,10 +12424,9 @@ local function client_side()
   return M._mp_active and not M._is_host
 end
 
--- TASK-445b r2: the insert of a host_authority HOST_ONLY_SOLDIER_MODIFIERS
--- template (mod_spider_web). Its insert rolls a soldier_blade's perfect parry
--- (kr3 game_scripts :17604-17617: dodge.chance >= math.random(), then false
--- and dodge.active). Host: sent only once its insert took, so a parried web
+-- The insert of a host_authority HOST_ONLY_SOLDIER_MODIFIERS template
+-- (mod_spider_web). Its insert rolls a soldier_blade's perfect parry
+-- (dodge.chance >= math.random()). Host: sent only once its insert took, so a parried web
 -- is never sent. Client: the host's web (approved, from its host_buff) skips
 -- the roll, with the target's dodge.chance 0 for the call, so the game goes
 -- on to mod_stun.insert as the host's did.
@@ -13392,9 +12486,9 @@ local function install_tpm_hooks()
           return oq(this, store, insertion)
         end
       end
-      -- TASK-521: an own flight's refused insert would run its dequeue (all/
-      -- systems.lua:898-903), which divides a speed its skipped queue never raised.
-      -- TASK-523: every template's dequeue (none for a stun) sends the host's renewal.
+      -- An own flight's refused insert would run its dequeue, which
+      -- divides a speed its skipped queue never raised.
+      -- Every template's dequeue (none for a stun) sends the host's renewal.
       local od = ms.dequeue
       ms._mp_original_dequeue, ms._mp_tpm_dequeue = od, true
       ms.dequeue = function(this, store, insertion)
@@ -13407,7 +12501,7 @@ local function install_tpm_hooks()
       n = n + 1
     end
   end
-  for name in pairs(M.TPM_DEST_PIN) do   -- TASK-720: the sent node, on both sides
+  for name in pairs(M.TPM_DEST_PIN) do   -- the sent node, on both sides
     local tpl = E.entities[name]
     local ms = type(tpl) == "table" and tpl.main_script or nil
     if type(ms) == "table" and type(ms.update) == "function"
@@ -13420,7 +12514,7 @@ local function install_tpm_hooks()
       end
     end
   end
-  for name in pairs(M.TAKEOFF) do   -- TASK-521: a host copy's own take-off off
+  for name in pairs(M.TAKEOFF) do   -- a host copy's own take-off off
     local tpl = E.entities[name]
     local ms = type(tpl) == "table" and tpl.main_script or nil
     if type(ms) == "table" and type(ms.update) == "function"
@@ -13438,7 +12532,7 @@ local function install_tpm_hooks()
   local ha = package.loaded["mod.net.host_authority"]
   local web = type(ha) == "table" and type(ha.HOST_ONLY_SOLDIER_MODIFIERS) == "table"
     and ha.HOST_ONLY_SOLDIER_MODIFIERS or {}
-  for name in pairs(web) do   -- TASK-445b r2 (HR.web_insert)
+  for name in pairs(web) do   -- HR.web_insert
     local tpl = E.entities[name]
     local ms = type(tpl) == "table" and tpl.main_script or nil
     if type(ms) == "table" and type(ms.insert) == "function"
@@ -13453,10 +12547,9 @@ end
 
 -- Client: the copy's pixie makes its own mod_pixie_pickpocket, whose insert
 -- rolls math.random(steal_min, steal_max), takes it from the target's
--- gold_bag and adds it to store.player_gold (kr3 game_scripts :16738-16750).
--- A queued mod is inserted in do_tick's pending_inserts loop, before any
--- system runs (kr1 simulation.lua:105-119), so the system gold guard never
--- sees it (WARDEN-107, run 2: 0 main_script GOLD_GUARD lines). The insert is
+-- gold_bag and adds it to store.player_gold. A queued mod is inserted in
+-- do_tick's pending_inserts loop, before any system runs, so the system gold
+-- guard never sees it. The insert is
 -- wrapped: gold and the bag are put back after it, and an empty bag is 1 for
 -- the call so the host's pick still shows its pop and fx. The host's gold
 -- correction stays the only gold writer.
@@ -13529,18 +12622,18 @@ local function remove_tpm_hooks()
       ms.insert, ms.queue = ms._mp_original_insert, ms._mp_original_queue
       ms._mp_original_insert, ms._mp_original_queue = nil, nil
     end
-    if type(ms) == "table" and ms._mp_tpm_dequeue then   -- TASK-521, TASK-523
+    if type(ms) == "table" and ms._mp_tpm_dequeue then
       ms.dequeue, ms._mp_original_dequeue, ms._mp_tpm_dequeue = ms._mp_original_dequeue, nil, nil
     end
   end
-  for name in pairs(M.TPM_DEST_PIN) do   -- TASK-720
+  for name in pairs(M.TPM_DEST_PIN) do
     local tpl = E.entities[name]
     local ms = type(tpl) == "table" and tpl.main_script or nil
     if type(ms) == "table" and ms._mp_original_tp_update then
       ms.update, ms._mp_original_tp_update = ms._mp_original_tp_update, nil
     end
   end
-  for name in pairs(M.TAKEOFF) do   -- TASK-521
+  for name in pairs(M.TAKEOFF) do
     local tpl = E.entities[name]
     local ms = type(tpl) == "table" and tpl.main_script or nil
     if type(ms) == "table" and ms._mp_original_takeoff_update then
@@ -13549,7 +12642,7 @@ local function remove_tpm_hooks()
   end
   local ha = package.loaded["mod.net.host_authority"]
   if type(ha) ~= "table" or type(ha.HOST_ONLY_SOLDIER_MODIFIERS) ~= "table" then return end
-  for name in pairs(ha.HOST_ONLY_SOLDIER_MODIFIERS) do   -- TASK-445b r2
+  for name in pairs(ha.HOST_ONLY_SOLDIER_MODIFIERS) do
     local tpl = E.entities[name]
     local ms = type(tpl) == "table" and tpl.main_script or nil
     if type(ms) == "table" and ms._mp_original_web_insert then
@@ -13558,15 +12651,11 @@ local function remove_tpm_hooks()
   end
 end
 
--- TASK-699 (R18a KRF L22, 43 enemy_sniper split rows): path_db's start, end
--- and visible nodes come from store.visible_coords, which game:init takes
--- from this machine's window (all/game.lua:79-95, visible_w clamped to 4:3
--- .. 16:9) and P:load turns into nodes (all/path_db.lua:90-129). The walk
--- loop calls the ranged finder only on a node P:is_node_valid passes
--- (all/script_utils.lua:2757-2762; path_db.lua:426, visible nodes). Host
--- 16:9, client 4:3: the host's sniper 4133 stood at node 15 (-150,537) for
--- 480 ticks while its copy walked to node 42 (9,479), the client's first
--- valid node, before its finder ran once. Both sides now set these nodes
+-- path_db's start, end and visible nodes come from store.visible_coords,
+-- which game:init takes from this machine's window (4:3 .. 16:9), and the
+-- walk loop calls the ranged finder only on visible nodes. With a 16:9 host
+-- and a 4:3 client, a copy walked far past where the host's enemy stood
+-- shooting before its finder ran once. Both sides now set these nodes
 -- from one view, the widest the game allows (REF_H * 16 / 9 wide, centred
 -- as the game centres it), by the game's own loop: the same on any screen.
 -- At level entry (M.init) and after a restart (P:load runs again in
@@ -13631,28 +12720,28 @@ function M.path_view_fix(store, why)
   end
 end
 
--- game:restart (TASK-292): sys.level:init runs E:load again (all/systems.lua:63),
--- which drops and re-requires script_utils, the scripts and the templates
--- (all/entity_db.lua:12-26), so the wraps on those tables are gone. This puts
+-- game:restart: sys.level:init runs E:load again, which drops and
+-- re-requires script_utils, the scripts and the templates, so the wraps on
+-- those tables are gone. This puts
 -- them on the new ones, from the restart branch of game-start. Each install
 -- skips a table that has its wrap already, so nothing is wrapped twice. The
 -- attempt's own state is reset in that branch (bm.reset, revive verdicts,
 -- pixie picks, the tally the teleport counts live in).
 function M.rewrap_after_restart()
   if not M._hooks_installed or not M._mp_active then return end
-  M.path_view_fix(M._lockstep and M._lockstep.store, "restart")   -- TASK-699
+  M.path_view_fix(M._lockstep and M._lockstep.store, "restart")
   local SU = scripts_su()
   local su_new = type(SU) == "table" and SU._mp_original_y_soldier_revive == nil
   local rev_ok, rev = pcall(install_revive_hook)
-  if not M._is_host then pcall(M.install_wait_blocker_hook) end   -- TASK-656 (E:load drops SU)
-  if not M._is_host then pcall(M.install_lifesteal_hook) end   -- TASK-655 (new templates)
+  if not M._is_host then pcall(M.install_wait_blocker_hook) end   -- E:load drops SU
+  if not M._is_host then pcall(M.install_lifesteal_hook) end   -- new templates
   local hr_ok, hr = pcall(HR.install_hero_respawn_hook)
   local bm_ok, bm = pcall(function() return HR.bm().install(SU) end)
   local tpm_ok, tpm = pcall(install_tpm_hooks)
   local pp_ok, pp = true, 0
-  local sp = "n/a"   -- TASK-418: the client's special-roll hooks
-  local dn = "n/a"   -- TASK-419: the host's dance target hook
-  local rl = "n/a"   -- TASK-543: the client's shooting-loop end
+  local sp = "n/a"   -- the client's special-roll hooks
+  local dn = "n/a"   -- the host's dance target hook
+  local rl = "n/a"   -- the client's shooting-loop end
   if M._is_host then
     local dn_ok, dn_on = pcall(HR.install_dance_hook)
     dn = dn_ok and tostring(dn_on) or "error"
@@ -13677,7 +12766,7 @@ function M.apply_tpm(ev, store, t)
   if t ~= nil then
     tpm_count(t == ev.k and "tpm_on_time" or "tpm_late")
   end
-  -- S483-1 (TASK-487), as apply_enemy_buff's S92-1: the target is read from
+  -- As apply_enemy_buff: the target is read from
   -- store and the modifier queued into simulation's, so both must be one.
   local simulation = M._lockstep and M._lockstep.simulation
   if type(simulation) ~= "table" or simulation.store ~= store then
@@ -13699,12 +12788,12 @@ function M.apply_tpm(ev, store, t)
     tpm_count("tpm_budget")
     return
   end
-  if M.TPM_JUMPS[ev.tmpl] then   -- TASK-499: a boss jump, no modifier
+  if M.TPM_JUMPS[ev.tmpl] then   -- a boss jump, no modifier
     BL.jump_keep(ev, target, store)
     return
   end
   if M.TPM_UNTIMED[ev.tmpl] and not BL.teleport_target_ok(target, store) then
-    tpm_count("tpm_busy")   -- TASK-487 (TASK-483 review note 1)
+    tpm_count("tpm_busy")
     return
   end
   local E = package.loaded["entity_db"]
@@ -13718,13 +12807,13 @@ function M.apply_tpm(ev, store, t)
     tpm_count("tpm_bad_no")
     return
   end
-  if M.TPM_DEST_TEMPLATES[ev.tmpl] then   -- TASK-443n: a node of this level's paths
+  if M.TPM_DEST_TEMPLATES[ev.tmpl] then   -- a node of this level's paths
     if not M.tpm_dest_ok(ev.dpi, ev.dspi, ev.dni, package.loaded["path_db"] or false,
         ev.tmpl) then
       tpm_count("tpm_bad_dest")
       return
     end
-    -- S443n-1; a teleport (TASK-720) passed teleport_target_ok above.
+    -- A teleport passed teleport_target_ok above.
     if not M.TPM_UNTIMED[ev.tmpl] and not BL.maze_target_ok(target, ev.tmpl, store) then
       tpm_count("tpm_bad_target")
       return
@@ -13734,23 +12823,23 @@ function M.apply_tpm(ev, store, t)
   m.modifier.target_id = ev.eid
   if ev.no ~= nil then tpm_pin(m, ev.no) end
   if ev.du ~= nil then m.modifier.duration = ev.du end
-  if ev.sf ~= nil then m.speed_factor = ev.sf end   -- TASK-700, checked on arrival
-  -- S443n-2: a stun or maze whose template duration this side lacks (nil
+  if ev.sf ~= nil then m.speed_factor = ev.sf end   -- checked on arrival
+  -- A stun or maze whose template duration this side lacks (nil
   -- until the hero's level_up(initial)) would throw in its update and stay.
   if not M.TPM_UNTIMED[ev.tmpl] and not finite_number(m.modifier.duration) then
     tpm_count("tpm_no_duration")
     return
   end
-  if ev.nf ~= nil then m.nodes_offset = ev.nf end   -- TASK-337a-3, checked on arrival
+  if ev.nf ~= nil then m.nodes_offset = ev.nf end   -- checked on arrival
   if M.TPM_ROLL_PINS[ev.tmpl] then M.TPM_ROLL_PINS[ev.tmpl](m, ev.eid, E, target) end   -- 445b
-  -- TASK-521: a flight only on a copy of its own template that the take-off can write on.
+  -- A flight only on a copy of its own template that the take-off can write on.
   local tko = M.TAKEOFF_MODS[ev.tmpl] and BL.takeoff_action(target, ev.tmpl)
   if M.TAKEOFF_MODS[ev.tmpl] and not tko then
     tpm_count("tpm_bad_target")
     return
   end
-  -- S521-1: not on a copy in the air or landing (the air prefix stays until the
-  -- land anim ends, :4489-4507): its mod's remove would run the land branch on
+  -- Not on a copy in the air or landing (the air prefix stays until the
+  -- land anim ends): its mod's remove would run the land branch on
   -- the ground. An honest copy is in the air at k only after an earlier flight.
   local tsp = tko and target.render.sprites[1]
   if tsp and tsp.prefix == tsp.prefix_air then
@@ -13761,8 +12850,8 @@ function M.apply_tpm(ev, store, t)
   m._mp_host_tpm = true
   m._mp_filtered = true   -- as a proj copy: past host_authority's insert filter
   if not HR.queue_host_copy(simulation, m) then return end
-  if M.TPM_CLEARS[ev.tmpl] then BL.tpm_clear_mods(store, target) end   -- TASK-443n2
-  if tko then BL.copy_takeoff(target, tko, store) end   -- TASK-521
+  if M.TPM_CLEARS[ev.tmpl] then BL.tpm_clear_mods(store, target) end
+  if tko then BL.copy_takeoff(target, tko, store) end
   tpm_count("tpm_applied")
   tpm_count("tpm_applied:" .. ev.tmpl)
   M.tpm_apply_log("tpm_log:" .. ev.tmpl, ev.tmpl, ev.eid, ev.k, " at=" .. tostring(store.tick))
@@ -13784,7 +12873,7 @@ local function hold_tpm(ev, store)
     tpm_count("tpm_early")
     return false
   end
-  local held = M.held_copy(ev)   -- TASK-364
+  local held = M.held_copy(ev)
   if not held then
     M.held_bad(ev)
     return false
@@ -13804,7 +12893,7 @@ local function hold_tpm(ev, store)
 end
 
 -- Client: a held anim/proj event, released in the health pass of tick t
--- (release_bucket, TASK-235).
+-- (release_bucket).
 function M.play_held_visual(ev, store, t)
   local c = M._vis_stats[ev.t]
   if ev.k == t then
@@ -13837,7 +12926,7 @@ function M.apply_events(cmd_data, store, simulation)
 
   M._events_received = M._events_received + #cmd_data.ev
 
-  -- Host tick at send time, before its events are held (TASK-026).
+  -- Host tick at send time, before its events are held.
   if death_sync_active(store) then
     note_host_tick(cmd_data.ht, store.tick or 0)
   end
@@ -13845,7 +12934,7 @@ function M.apply_events(cmd_data, store, simulation)
   local E, U, SU, orig_anim_start = visual_refs()
 
   -- Process events in order
-  local fx_n = 0   -- fx events in this batch (TASK-075 cap)
+  local fx_n = 0   -- fx events in this batch (cap)
   for _, ev in ipairs(cmd_data.ev) do
     pcall(function()
       if not event_ok(ev) then
@@ -13856,7 +12945,7 @@ function M.apply_events(cmd_data, store, simulation)
         return
       end
       if ev.t == "anim" or ev.t == "proj" then
-        -- Held to the host tick k, or played now (TASK-235).
+        -- Held to the host tick k, or played now.
         if hold_visual_event(ev, store) then return end
         if ev.t == "anim" then
           apply_anim_event(ev, store, U, orig_anim_start)
@@ -13866,97 +12955,97 @@ function M.apply_events(cmd_data, store, simulation)
 
       elseif ev.t == "dmg" or ev.t == "heal" or ev.t == "die" then
         -- Host HP value / death. Held until the client's health pass of the
-        -- host's tick ev.k (TASK-026); otherwise applied now, and a death
+        -- host's tick ev.k; otherwise applied now, and a death
         -- applied now is marked so the death gate does not hold it.
         if not hold_hp_event(ev, store) then
           apply_on_arrival(ev, store)
         end
 
       elseif ev.t == "ecast" then
-        -- An allowlisted enemy cast animation (TASK-093).
+        -- An allowlisted enemy cast animation.
         apply_cast(ev, store)
 
       elseif ev.t == "rng" then
-        -- A ranged enemy stops for, or walks on from, a soldier (TASK-116).
+        -- A ranged enemy stops for, or walks on from, a soldier.
         apply_rng_event(ev, store)
 
       elseif ev.t == "bsig" then
-        -- The level boss's next phase (TASK-129).
+        -- The level boss's next phase.
         apply_boss_signal(ev, store)
 
       elseif ev.t == "jdy" then
-        -- J.T.'s dying (TASK-120).
+        -- J.T.'s dying.
         apply_jt_dying(ev, store)
 
       elseif ev.t == "est" then
-        -- A sleeper's wake or a boss hold (TASK-272).
+        -- A sleeper's wake or a boss hold.
         HR.apply_est(ev, store)
 
       elseif ev.t == "pblk" then
-        -- A blighter's plant block (TASK-280).
+        -- A blighter's plant block.
         HR.apply_pblk(ev, store)
 
       elseif ev.t == "rev" then
-        -- The host's revive roll for a barrack soldier (TASK-245).
+        -- The host's revive roll for a barrack soldier.
         apply_revive_verdict(ev, store)
 
       elseif ev.t == "hrv" then
-        -- A listed hero's revive roll (TASK-251).
+        -- A listed hero's revive roll.
         HR.apply_hero_verdict(ev, store)
 
       elseif ev.t == "srv" then
-        -- A barrack soldier another script revived (TASK-251), held to its tick.
+        -- A barrack soldier another script revived, held to its tick.
         if not HR.hold_srv(ev, store) then M.apply_srv(ev, store, nil) end
 
       elseif ev.t == "tpk" then
-        -- Towers an enemy picked, the host's (TASK-251 gap 5c).
+        -- Towers an enemy picked, the host's.
         BL.tpk_keep(ev, store)
 
       elseif ev.t == "pxp" then
-        -- A pixie tower's pick, the host's (TASK-251 gap 5).
+        -- A pixie tower's pick, the host's.
         BL.px_keep(ev, store)
 
       elseif ev.t == "blk" then
-        -- An enemy's blink, the host's roll (TASK-251 gap 4).
+        -- An enemy's blink, the host's roll.
         BL.keep(ev, store)
 
       elseif ev.t == "chg" then
-        -- An enemy's charge start, the host's (TASK-549).
+        -- An enemy's charge start, the host's.
         M.charge_keep(ev, store)
 
       elseif ev.t == "pop" then
-        -- A host damage pop (TASK-414), held to its tick.
+        -- A host damage pop, held to its tick.
         if not M.hold_pop(ev, store) then M.pop_apply_safe(ev, store) end
 
       elseif ev.t == "tpm" then
-        -- The host's alter-reality teleport (TASK-251), held to its tick.
+        -- The host's alter-reality teleport, held to its tick.
         if not hold_tpm(ev, store) then M.apply_tpm(ev, store, nil) end
 
       elseif ev.t == "bmr" then
-        -- A Frontiers boss's teleport, tentacle or tower block (TASK-275).
+        -- A Frontiers boss's teleport, tentacle or tower block.
         HR.bm().apply(M, ev, store)
 
       elseif ev.t == "vmr" then
-        -- A host modifier on an enemy, or a hero visual (TASK-275).
+        -- A host modifier on an enemy, or a hero visual.
         HR.vm().apply(M, ev, store)
 
       elseif ev.t == "seal" then
-        -- The host's power seal, held to its tick (TASK-299).
+        -- The host's power seal, held to its tick.
         HR.ps().apply(M, ev, store)
 
       elseif ev.t == "lph" then
-        -- A Frontiers level script's enemy phase (TASK-172).
+        -- A Frontiers level script's enemy phase.
         apply_level_phase(ev, store)
 
       elseif ev.t == "fx" then
-        -- A host skill visual (TASK-075): a copy that draws, nothing else.
+        -- A host skill visual: a copy that draws, nothing else.
         fx_n = fx_n + 1
         if M.hold_fx(ev, store) then
-          return   -- W23B-03: drawn at its host tick (release_bucket)
+          return   -- drawn at its host tick (release_bucket)
         elseif ev.tmpl ~= M.EGG_TEMPLATE then
           apply_fx(ev, store, simulation, E, U, fx_n)
         else
-          -- Counted for the level-end egg line (TASK-114): shown, or not
+          -- Counted for the level-end egg line: shown, or not
           -- placed with fx_drop's reason ("error" if apply_fx threw).
           local t, dropped = M._tally, M._fx.dropped
           M._fx_drop_why = nil
@@ -13997,8 +13086,8 @@ function M.init(lockstep_ref)
   M._last_send = 0
   M._hooks_installed = false
   M._prev_hp = {}
-  M._hero_hit_seen, M._hero_hit_buf = {}, {}   -- TASK-346, level entry
-  M._hero_hit_cn = 0                            -- TASK-478
+  M._hero_hit_seen, M._hero_hit_buf = {}, {}   -- level entry
+  M._hero_hit_cn = 0
   M._replay_queue = {}
   M._last_replay_seq = 0
   M._bad_events = 0
@@ -14006,41 +13095,41 @@ function M.init(lockstep_ref)
   M._events_received = 0
   M._batches_sent = 0
   -- Soldier death info lines re-arm at level entry only, not in reset(),
-  -- which one host start_battle triggers (security S64-2).
+  -- which one host start_battle triggers (log-flood guard).
   M._soldier_log_n = 0
   M._freeze_walking = 0
   M._freeze_set = 0
   M._freeze_log_n = 0
-  M._hero_anim_log_n = 0   -- [HERO_ANIM] lines (TASK-078), init only like the above
-  M._deferred = {}         -- deferred hero skill anims (TASK-081)
-  M._stomp_fx = {}         -- pending dwaarp stomp effects (TASK-524)
-  M._dash_log_n = 0       -- [HERO_DASH] lines and drops (TASK-083), init only
+  M._hero_anim_log_n = 0   -- [HERO_ANIM] lines, init only like the above
+  M._deferred = {}         -- deferred hero skill anims
+  M._stomp_fx = {}         -- pending dwaarp stomp effects
+  M._dash_log_n = 0       -- [HERO_DASH] lines and drops, init only
   M._dash_dropped = 0
-  M._script_gold_drops = 0 -- [GOLD_GUARD] main_script lines (TASK-112), init only
-  M._mute_log_n = 0        -- [ENEMY_CAST] mute lines (TASK-118, S118-1), init only
-  M._copy_kill_log_n = 0   -- [COPY_KILL] lines (TASK-239), init only like the above
-  M._held_alive_log_n = 0  -- [DEATH_TICK] held alive lines (TASK-239), init only
-  M._late_death_log_n = 0  -- [DEATH_TICK] late death lines (TASK-251); also on restart
+  M._script_gold_drops = 0 -- [GOLD_GUARD] main_script lines, init only
+  M._mute_log_n = 0        -- [ENEMY_CAST] mute lines, init only
+  M._copy_kill_log_n = 0   -- [COPY_KILL] lines, init only like the above
+  M._held_alive_log_n = 0  -- [DEATH_TICK] held alive lines, init only
+  M._late_death_log_n = 0  -- [DEATH_TICK] late death lines; also on restart
   -- Mirror counts, the per-level copy cap, the budget, the id maps and the
-  -- log lines start over at level entry only (TASK-075), like the above.
+  -- log lines start over at level entry only, like the above.
   clear_fx_level()
   reset_death_sync()
   clear_revive_verdicts()
   M._blink_pending, M._blink_pending_n = {}, 0
-  M._charge_pending, M._charge_pending_n = {}, 0   -- TASK-549
+  M._charge_pending, M._charge_pending_n = {}, 0
   M._blk_miss_log_n = 0
   M._px_rej_log_n = 0
   M._pixie_picks, M._pixie_pick_n = {}, 0
-  BL.count("tpk_dropped_towers", M.tpk_count_left())   -- W22B-02: before the clear
+  BL.count("tpk_dropped_towers", M.tpk_count_left())   -- before the clear
   M._tower_picks, M._tower_pick_n = {}, 0
   M._lp_cache = nil
   pcall(log_cast_total, "reset")
   pcall(log_boss_total, "reset")
-  M._boss_log_n = 0        -- [BOSS_SIGNAL] lines (TASK-129), init only
-  pcall(function() HR.bm().reset(M, "reset") end)   -- Frontiers bosses (TASK-275)
-  pcall(function() HR.vm().reset(M, "reset") end)   -- host mods, hero visuals (TASK-275)
-  pcall(function() HR.ps().reset(M, "reset") end)   -- power seals (TASK-299)
-  -- W9: lockstep.init runs after game:init and tick 1, so the level-phase
+  M._boss_log_n = 0        -- [BOSS_SIGNAL] lines, init only
+  pcall(function() HR.bm().reset(M, "reset") end)   -- Frontiers bosses
+  pcall(function() HR.vm().reset(M, "reset") end)   -- host mods, hero visuals
+  pcall(function() HR.ps().reset(M, "reset") end)   -- power seals
+  -- lockstep.init runs after game:init and tick 1, so the level-phase
   -- enemies this level's tick 1 noted (L11's queen) are in already: they stay.
   local level_store = lockstep_ref and lockstep_ref.store
   local function this_store_notes(list, store)   -- in order (no top-level local: 200 cap)
@@ -14061,18 +13150,18 @@ function M.init(lockstep_ref)
       or "client", #tracked + #waiters)
   end
   -- The last level's egg and soldier counts if it ended with no victory or
-  -- defeat (a quit), then new counts for this level (TASK-114).
+  -- defeat (a quit), then new counts for this level.
   pcall(log_level_tally, "level entry")
   M._tally = new_level_tally()
-  M._slot_watch, M._slot_copies, M._slot_copies_n = {}, {}, 0   -- TASK-304
-  M.path_view_fix(level_store, "level entry")   -- TASK-699: after game:init's P:load
+  M._slot_watch, M._slot_copies, M._slot_copies_n = {}, {}, 0
+  M.path_view_fix(level_store, "level entry")   -- after game:init's P:load
   log.info("Initialized (is_host=%s, active=%s)", tostring(M._is_host), tostring(M._mp_active))
 end
 
 function M.install_hooks(simulation)
   if M._hooks_installed then return end
   if not simulation then return end
-  pcall(register_cast_signals)   -- level-end count lines (TASK-093), once per process
+  pcall(register_cast_signals)   -- level-end count lines, once per process
 
   -- Host: capture animation + health events. Client: health hook clears damage_queue.
   if M._is_host then
@@ -14081,9 +13170,9 @@ function M.install_hooks(simulation)
     local rev_ok, rev_on = pcall(install_revive_hook)
     pcall(HR.install_hero_respawn_hook)
     pcall(BL.install_tower_pick_hook)
-    pcall(function() HR.bm().install(scripts_su()) end)   -- tentacle blocks (TASK-275)
-    pcall(function() HR.vm().install(package.loaded["entity_db"]) end)   -- (TASK-275)
-    local dn_ok, dn_on = pcall(HR.install_dance_hook)   -- TASK-419
+    pcall(function() HR.bm().install(scripts_su()) end)   -- tentacle blocks
+    pcall(function() HR.vm().install(package.loaded["entity_db"]) end)
+    local dn_ok, dn_on = pcall(HR.install_dance_hook)
     log.info("[BLADE_DANCE] host dance targets sent with its hit anims: %s",
       (dn_ok and dn_on) and "installed" or "NOT installed")
     log.info("[REVIVE] host revive verdicts %s (TASK-245)",
@@ -14102,22 +13191,22 @@ function M.install_hooks(simulation)
     local guard_ok, guards = pcall(install_gold_guards, simulation)
     local kill_ok, kill_on = pcall(install_copy_kill_open, simulation)
     local rev_ok, rev_on = pcall(install_revive_hook)
-    local wb_ok, wb_on = pcall(M.install_wait_blocker_hook)   -- TASK-656
+    local wb_ok, wb_on = pcall(M.install_wait_blocker_hook)
     log.info("[SWING_LAG] client copy fights start on the host's blocker arrival: %s",
       (wb_ok and wb_on) and "installed" or "NOT installed")
-    local ls_ok, ls_n = pcall(M.install_lifesteal_hook)   -- TASK-655
+    local ls_ok, ls_n = pcall(M.install_lifesteal_hook)
     log.info("[LIFESTEAL] client host copy lifesteal heals skipped on %s templates",
       tostring(ls_ok and ls_n or "error"))
     pcall(HR.install_hero_respawn_hook)
     pcall(BL.install_tower_pick_hook)
-    pcall(function() HR.bm().install(scripts_su()) end)   -- tentacle blocks (TASK-275)
-    pcall(function() HR.vm().install(package.loaded["entity_db"]) end)   -- (TASK-275)
+    pcall(function() HR.bm().install(scripts_su()) end)   -- tentacle blocks
+    pcall(function() HR.vm().install(package.loaded["entity_db"]) end)
     local tpm_ok, tpm_n = pcall(install_tpm_hooks)
     local pp_ok, pp_n = pcall(BL.install_pickpocket_hooks)
-    local sp_ok, sp_on = pcall(HR.install_special_hooks)   -- TASK-418
+    local sp_ok, sp_on = pcall(HR.install_special_hooks)
     log.info("[BARRACK_SPECIAL] client special rolls off for paladins and barbarians: %s",
       (sp_ok and sp_on) and "installed" or "NOT installed")
-    local rl_ok, rl_on = pcall(M.install_rng_loop_hook)   -- TASK-543
+    local rl_ok, rl_on = pcall(M.install_rng_loop_hook)
     log.info("[RANGED_HOLD] client shooting loops end on the host's clear: %s",
       (rl_ok and rl_on) and "installed" or "NOT installed")
     log.info("[PIXIE] client pickpocket gold undo on %s templates (TASK-251)",
@@ -14159,7 +13248,7 @@ function M.update()
     end
     pcall(M.flush_events)
   elseif next(M._deferred) ~= nil then
-    -- Client: deferred hero skill anims (TASK-081).
+    -- Client: deferred hero skill anims.
     local ok, err = pcall(apply_deferred, M._lockstep.store)
     if not ok then
       M._deferred = {}
@@ -14167,10 +13256,10 @@ function M.update()
     end
   end
   if not M._is_host and M._dance_live_n > 0 and M._lockstep.store then
-    pcall(HR.dance_expire, M._lockstep.store)   -- TASK-419
+    pcall(HR.dance_expire, M._lockstep.store)
   end
   if not M._is_host and M._fx_sig ~= nil and M._lockstep.store then
-    pcall(M.fx_sig_tick, M._lockstep.store)   -- W23B-03
+    pcall(M.fx_sig_tick, M._lockstep.store)
   end
   if not M._is_host and next(M._stomp_fx) ~= nil and M._lockstep.store then
     local ok, err = pcall(M.stomp_fx_fire, M._lockstep.store, M._lockstep.simulation)
@@ -14192,17 +13281,17 @@ function M.reset()
     pcall(remove_copy_kill_open, M._lockstep.simulation)
   end
   pcall(remove_revive_hook)
-  pcall(M.remove_wait_blocker_hook)   -- TASK-656
-  pcall(M.remove_lifesteal_hook)   -- TASK-655
+  pcall(M.remove_wait_blocker_hook)
+  pcall(M.remove_lifesteal_hook)
   pcall(HR.remove_hero_respawn_hook)
-  pcall(HR.remove_special_hooks)   -- TASK-418
-  pcall(HR.remove_dance_hook)   -- TASK-419
-  pcall(M.remove_rng_loop_hook)   -- TASK-543
+  pcall(HR.remove_special_hooks)
+  pcall(HR.remove_dance_hook)
+  pcall(M.remove_rng_loop_hook)
   pcall(HR.dance_reset)
   pcall(BL.remove_tower_pick_hook)
   pcall(remove_tpm_hooks)
   pcall(BL.remove_pickpocket_hooks)
-  pcall(function() HR.vm().uninstall(package.loaded["entity_db"]) end)   -- TASK-275
+  pcall(function() HR.vm().uninstall(package.loaded["entity_db"]) end)
   if M._gold_suppressed_count > 0 then
     log.info("[GOLD_GUARD] level total: dropped net %+d local gold in %d changes",
       M._gold_suppressed, M._gold_suppressed_count)
@@ -14212,11 +13301,11 @@ function M.reset()
   reset_death_sync()
   clear_revive_verdicts()
   M._blink_pending, M._blink_pending_n = {}, 0
-  M._charge_pending, M._charge_pending_n = {}, 0   -- TASK-549
+  M._charge_pending, M._charge_pending_n = {}, 0
   M._blk_miss_log_n = 0
   M._px_rej_log_n = 0
   M._pixie_picks, M._pixie_pick_n = {}, 0
-  BL.count("tpk_dropped_towers", M.tpk_count_left())   -- W22B-02: before the clear
+  BL.count("tpk_dropped_towers", M.tpk_count_left())   -- before the clear
   M._tower_picks, M._tower_pick_n = {}, 0
   M._lp_cache = nil
   -- One line per level, at info: debug lines are never written
@@ -14253,14 +13342,14 @@ function M.reset()
 end
 
 -- Client, start of the tick (the level system's wrapper): a host teleport
--- due starts the boss copy's in this tick's main_script (TASK-275).
+-- due starts the boss copy's in this tick's main_script.
 function M.bm_before_scripts(store)
   local bm = package.loaded["mod.net.boss_mirror"]
   if bm and not M._is_host then bm.before_scripts(M, store) end
 end
 
 -------------------------------------------------------------------------------
--- TASK-656 decider: the [SWING_LAG] level-end line, host and client. Nothing
+-- The [SWING_LAG] level-end line, host and client. Nothing
 -- is sent. A fight is one host enemy (on the client its copy: _host_spawned,
 -- the host's id) with one first blocker. Read around the enemy's resume in
 -- target_sync's main_script loop:
@@ -14268,8 +13357,7 @@ end
 --        target_sync body's U.block_enemy; host: the soldier's own pick)
 --   arr  the first tick the blocker's motion.arrived was seen
 --   sw   the first melee attack start: a rise of a melee.attacks[i].ts
---        (y_enemy_melee_attacks writes ma.ts = tick_ts, all/script_utils.lua
---        :3001; the wait before it is SU.y_wait_for_blocker, :2791)
+--        (y_enemy_melee_attacks writes ma.ts = tick_ts)
 -- Per blocker kind: fights, mean arr-blk, sw-blk and sw-arr in ticks, fights
 -- with no swing. Samples: the first fight of each of the SWING_LAG_SAMPLES
 -- lowest enemy ids, id:kind:blk/arr/sw (kind h hero, r reinforcement, s
@@ -14355,7 +13443,7 @@ function M.swing_lag_close(sl, id, f)
     f.arr and tostring(f.arr) or "-", f.sw and tostring(f.sw) or "-")
 end
 
--- S656-1 (TASK-692): at the cap, the open fights whose enemy left the store
+-- At the cap, the open fights whose enemy left the store
 -- (an exit at the goal line never resumes dead) or is dead close first, so
 -- stale fights cannot fill it. At most one sweep a tick (O(cap)). Each id
 -- closes once here, so the close order changes no count or sample.
@@ -14415,7 +13503,7 @@ function M.swing_lag_after(e, store)
   if not f.sw and M.swing_lag_ts(e) > f.mts then f.sw = now end
 end
 
--- TASK-691 (F13): one line per side, none if no listed holder was seen. Host:
+-- The [DODGE] line: one per side, none if no listed holder was seen. Host:
 -- the dodges its holders took, by template (every PARRY_MUTE template, 0s
 -- too). Client: its copies' own rolls refused, by template; its dodges are
 -- the host's, shown by the anim replay (a copy's own can_dodge always says no).
@@ -14443,7 +13531,7 @@ function M.swing_lag_log(t, reason)
       t.parry_orig_err or 0)
   end
   M.dodge_log(t, reason)
-  if not M._is_host and (t.lifesteal_skipped or 0) > 0 then   -- TASK-655
+  if not M._is_host and (t.lifesteal_skipped or 0) > 0 then
     log.info("[LIFESTEAL] client level end (%s): host copy heals skipped=%d",
       tostring(reason), t.lifesteal_skipped)
   end
@@ -14484,27 +13572,19 @@ function M.swing_lag_log(t, reason)
 end
 
 -------------------------------------------------------------------------------
--- TASK-656 (TASK-262 class): a listed soldier copy's dodge (KRO soldier_blade's
--- perfect parry) is the host's only. unit_dodges (all/script_utils.lua
--- :131-147) rolls math.random() <= dodge.chance for every caller on this
--- side: the enemy copy's own swing (y_enemy_melee_attacks :3057; every melee
--- attack has dodge_time fts(4), all/components.lua:592), an arrow copy
--- (all/scripts.lua arrow.update, SU.unit_dodges) and more. A yes sets
--- dodge.active, and the copy's update (kr3 game_scripts soldier_blade :1887)
--- plays its own perfect_parry. Client: dodge.can_dodge, the roll's last test,
--- says no, so this side never sets active; the host's parry comes as its anim
--- event. mod_spider_web's insert rolls on its own (HR.web_insert pins it).
--- TASK-691: KR1 hero_gerald (kr1 game_scripts :1253, its own math.random()
--- for area and F_BOSS hits) and KRO soldier_ewok (kr3 game_templates :20115,
--- writes dodge.last_hit_ts, read by its update for shield_hit) hold a native
--- can_dodge: it still runs (kept on the dodge table), then the copy says no.
--- assassin/mirage/monk/archer have no native can_dodge (research s2 table), so
--- the plain mute applies.
+-- A listed soldier copy's dodge (e.g. KRO soldier_blade's perfect parry) is
+-- the host's only. unit_dodges rolls math.random() <= dodge.chance for every
+-- caller on this side (enemy copy swings, arrow copies, ...), and a yes makes
+-- the copy play its own parry. Client: dodge.can_dodge, the roll's last
+-- test, says no; the host's parry comes as its anim event. mod_spider_web's
+-- insert rolls on its own (HR.web_insert pins it). KR1 hero_gerald and KRO
+-- soldier_ewok have a native can_dodge with side effects: it still runs
+-- (kept on the dodge table), then the copy says no. Others get the plain mute.
 -------------------------------------------------------------------------------
 M.PARRY_MUTE_TEMPLATES = {soldier_blade = true, hero_gerald = true, soldier_ewok = true,
   soldier_assassin = true, hero_mirage = true, hero_monk = true, hero_elves_archer = true}
 
--- TASK-691 (F13): per-template counts for the [DODGE] level-end line.
+-- Per-template counts for the [DODGE] level-end line.
 function M.dodge_count(field, tmpl)
   local t = M._tally
   local by = t[field]
@@ -14559,7 +13639,7 @@ function M.parry_mute(e)
     return
   end
   local cd = d.can_dodge
-  if M._is_host then   -- TASK-691 (F13): count only, the verdict is the game's
+  if M._is_host then   -- count only, the verdict is the game's
     if cd == M.host_dodge_seen then return end
     if type(cd) == "function" then d._mp_orig_can_dodge = cd end
     d.can_dodge = M.host_dodge_seen
@@ -14578,7 +13658,7 @@ function M.parry_mute(e)
   t.parry_muted = (t.parry_muted or 0) + 1
 end
 
--- For net/boss_mirror.lua (TASK-275).
+-- For net/boss_mirror.lua.
 M.push_event, M.k_in_window, M.holder_ok = push_event, k_in_window, holder_ok
 
 return M

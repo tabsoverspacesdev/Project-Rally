@@ -1,11 +1,11 @@
-// Install, update and remove the co-op mod (TASK-171; built in since TASK-197).
+// Install, update and remove the co-op mod.
 //
 // The installer is StubInstaller (StubInstall.cs), a port of the repo injector's stub
 // mode that runs inside the launcher: no Python and no other program. The only value
 // that goes into it is the game exe path, and that comes from detection (FoundGame),
 // never from the page. The page can only say which game and which of the four actions.
 //
-// The installer's status fields are the injector's --status JSON (TASK-162):
+// The installer's status fields are the injector's --status JSON:
 //   {"state", "compatible", "detail", ...}; state installed | not_installed |
 //   out_of_date | error.
 //
@@ -88,7 +88,7 @@ namespace CoopLauncher
             var st = MapStatus(raw);
             if ((string)st["state"] == StateError)
                 throw new InvalidOperationException("Couldn't read the co-op state: " + ((string)st["detail"] ?? "no reason given"));
-            // TASK-434: a test build stays out_of_date (Update still works); the page and the
+            // A test build stays out_of_date (Update still works); the page and the
             // One Kingdom rule read testBuild.
             st["testBuild"] = (string)st["state"] == StateOutdated && _engine.TestBuild(exe) != null;
             return st;

@@ -1,36 +1,8 @@
--- ui/world_soon.lua: the world map's labels: "COMING SOON" over the cloud
--- corner (TASK-647 lane B; the world map design spec,
--- section 2) and each other game's title while it is hovered (W23D-01).
---
--- The owner, 2026-12-20: when the camera scrolls into regions.coming_soon or
--- the mouse points at it, show "Coming soon" in the game's red title font
--- (ObelixPro from the player's install, dark outline). The owner, 2026-12-24
--- (Rally shots): it read as faint black text (world_map's top slot is under
--- world_dark's layer, so DARK's black lay over the red): it is now unmistakable
--- red, upper case, in the slot world_dark keeps over the dark and the clouds
--- (world_dark.top()), centred on the corner its clouds blanket. And when a
--- dark game is hovered (its clouds part, it lights up), its title fades in
--- over it: KINGDOM RUSH, + FRONTIERS / ORIGINS on a second line, gold bands
--- with a dark brown outline, glow and drop shadow (the hero room's name look,
--- all-desktop/screen_map.lua:4698, the game's own shaders). Never on the live
--- game, the sea, coming soon or a grey game: the hover is world_dark's
--- (world_dark.hovered()). No logo sprite: another game's atlases are not
--- loaded while this one's map is up.
---
--- GGShaderLabels at fixed world spots: they never follow the mouse and never
--- move a flag. A title's spot is picked when its fade starts
--- (world_dark.title_spot: the largest visible part of the game's hit area),
--- kept TITLE_MARGIN inside the view. Font: the game's alias "h", which the
--- game itself maps to ObelixPro from its own exe. If that alias is not
--- ObelixPro or the font can't be made, no label at all and one log line: no
--- other font, no plain text.
---
--- "Coming soon" shows while the mouse's world point is in the region, or
--- while at least SHOW_SHARE of the label's box (plus MARGIN) is on screen
--- (hidden again under HIDE_SHARE). No label while a popup is open or the
--- world is moving. Fades in over IN s, out over OUT s after GRACE s; a title
--- in over TITLE_IN, out over TITLE_OUT (a new game's title after the old
--- one is out). Called every frame from lobby.update; never throws.
+-- ui/world_soon.lua: world map labels. "COMING SOON" over the cloud corner,
+-- each dark game's title while it is hovered, and a muted hint over an absent
+-- game. Drawn in world_dark's top slot so the dark layer never covers them.
+-- Font is the game's "h" alias (ObelixPro); if it can't be made, no label.
+-- Called every frame from lobby.update; never throws.
 
 local M = {}
 
@@ -41,7 +13,7 @@ M.FONT = "h"                -- font_subst.lua: h -> ObelixPro
 M.FONT_REAL = "ObelixPro"
 M.SIZE = 84                 -- design px (world units at the map's 1:1)
 M.BOX_W, M.BOX_H = 900, 130
--- world: the centre of world_map.COMING_SOON (v9: 1920 + 1014 / 2, 660 / 2)
+-- world: the centre of world_map.COMING_SOON (1920 + 1014 / 2, 660 / 2)
 M.CENTRE_X, M.CENTRE_Y = 2427, 330
 M.MARGIN = 24               -- world units round the box for the on-screen share
 M.SHOW_SHARE = 0.9
@@ -59,9 +31,6 @@ local function fc(r, g, b, a)
 end
 
 -- Love 0.10.2 colours are 0-255; the game's shaders take 0-1 (fc).
--- uikit contrast (big text, 3:1): the outline carries the edge, 12.3:1 on
--- the cloud tint (#CECECE), 5.4:1 against FILL_TOP and 3.4:1 against
--- FILL_BOTTOM; FILL_TOP on the dark corner (#141418) 5.1:1.
 M.FILL_TOP = { 250, 66, 44, 255 }
 M.FILL_BOTTOM = { 204, 24, 14, 255 }
 M.OUTLINE_COLOR = { 34, 4, 2, 255 }
@@ -86,6 +55,19 @@ M.TITLE_TOP = { 255, 238, 166, 255 }
 M.TITLE_BOTTOM = { 242, 160, 40, 255 }
 M.TITLE_OUTLINE_COLOR = { 72, 26, 2, 255 }
 M.TITLE_GLOW = { 0, 0, 0, 190 }
+-- Absent game hint: smaller than a title so it never reads as a travel target.
+M.ABSENT_NAME = { krf = "FRONTIERS", kro = "ORIGINS" }
+M.ABSENT_LINE = {
+  ["not installed"] = "NOT INSTALLED",
+  ["not in this session"] = "NOT IN THIS SESSION",
+}
+M.ABSENT_SIZE, M.ABSENT_SUB_SIZE = M.SUB_SIZE, 44
+M.ABSENT_H, M.ABSENT_SUB_H = 92, 70
+M.ABSENT_OUTLINE = 4
+M.MUTED_TOP = { 232, 226, 212, 255 }
+M.MUTED_BOTTOM = { 185, 177, 162, 255 }
+M.MUTED_OUTLINE = { 42, 36, 32, 255 }
+M.MUTED_GLOW = { 0, 0, 0, 190 }
 
 local function args(top, bottom, outline, glow, thick, ss)
   return {
@@ -108,6 +90,11 @@ end
 function M.title_args(ss)
   return args(M.TITLE_TOP, M.TITLE_BOTTOM, M.TITLE_OUTLINE_COLOR, M.TITLE_GLOW,
     M.TITLE_OUTLINE, ss)
+end
+
+-- The absent hint's shader args (the same four shaders, muted).
+function M.absent_args(ss)
+  return args(M.MUTED_TOP, M.MUTED_BOTTOM, M.MUTED_OUTLINE, M.MUTED_GLOW, M.ABSENT_OUTLINE, ss)
 end
 
 --------------------------------------------------------------------------------
@@ -166,10 +153,31 @@ function M.title_height(game)
   return (t and t[2]) and (M.TITLE_H + M.SUB_H) or M.TITLE_H
 end
 
+-- The absent hint's key for game and why (nil: no hint): one view per key.
+function M.absent_key(game, why)
+  if not (M.ABSENT_NAME[game] and M.ABSENT_LINE[why]) then return nil end
+  return "absent:" .. game .. ":" .. why
+end
+
+-- game and why of an absent key, else nil.
+function M.absent_parts(key)
+  if type(key) ~= "string" then return nil end
+  local game, why = key:match("^absent:([^:]+):(.+)$")
+  if not (game and M.ABSENT_NAME[game] and M.ABSENT_LINE[why]) then return nil end
+  return game, why
+end
+
+-- A title's or hint's height (world units) by its key.
+local function key_height(key)
+  if M.absent_parts(key) then return M.ABSENT_H + M.ABSENT_SUB_H end
+  return M.title_height(key)
+end
+
 -- The title box's centre for a spot x, y in the view cx, cy, vw, vh: kept
--- TITLE_MARGIN inside it (on a view too small, the view's centre).
+-- TITLE_MARGIN inside it (on a view too small, the view's centre). game is
+-- a game or an absent key.
 function M.title_pos(game, x, y, cx, cy, vw, vh)
-  local hw, hh = M.TITLE_W / 2 + M.TITLE_MARGIN, M.title_height(game) / 2 + M.TITLE_MARGIN
+  local hw, hh = M.TITLE_W / 2 + M.TITLE_MARGIN, key_height(game) / 2 + M.TITLE_MARGIN
   if 2 * hw <= vw then x = clamp(x, cx + hw, cx + vw - hw) else x = cx + vw / 2 end
   if 2 * hh <= vh then y = clamp(y, cy + hh, cy + vh - hh) else y = cy + vh / 2 end
   return x, y
@@ -289,6 +297,35 @@ local function build_title(slot, game)
   return box
 end
 
+-- An absent game's hint view (key from absent_key): the short name over
+-- "NOT INSTALLED" / "NOT IN THIS SESSION", muted. nil when the font can't
+-- set it (no other font, no plain text).
+local function build_absent(slot, key)
+  local game, why = M.absent_parts(key)
+  if not game then return nil end
+  local l1, l2 = M.ABSENT_NAME[game], M.ABSENT_LINE[why]
+  local font = M.check_font(M.ABSENT_SIZE, l1 .. " " .. l2)
+  local KView = rawget(_G, "KView")
+  if not (font and KView and rawget(_G, "GGShaderLabel")) then return nil end
+  local v = require("klua.vector").v
+  local h = M.ABSENT_H + M.ABSENT_SUB_H
+  local box = KView:new(v(M.TITLE_W, h))
+  box.id = "mp_world_absent_" .. game
+  box.anchor = v(M.TITLE_W / 2, h / 2)
+  box.pos = v(0, 0)
+  box.scale = v(M.SCALE_FROM, M.SCALE_FROM)
+  box.alpha = 0
+  box.hidden = true
+  passive(box)
+  box:add_child((shader_label(l1, M.ABSENT_SIZE, M.TITLE_W, M.ABSENT_H, M.TITLE_W / 2,
+    M.ABSENT_H / 2, M.absent_args)))
+  box:add_child((shader_label(l2, M.ABSENT_SUB_SIZE, M.TITLE_W, M.ABSENT_SUB_H, M.TITLE_W / 2,
+    M.ABSENT_H + M.ABSENT_SUB_H / 2, M.absent_args)))
+  slot:add_child(box)
+  log.info("absent hint %s (%s): built", game, why)
+  return box
+end
+
 local function popup_open(sm)
   local ok, fe = pcall(require, "mod.ui.fuse_edge")
   if ok and type(fe) == "table" and type(fe.popup_open) == "function" then
@@ -311,21 +348,40 @@ local function dark_on()
   return nil
 end
 
--- The title fade: the hovered dark game (none while blocked) in, the one
--- shown before out first; its spot picked as its fade starts.
-local function update_titles(slot, d, blocked, wm, dt)
-  local want = nil
-  if d and not blocked and type(d.hovered) == "function" then want = d.hovered() end
+-- What the title fade wants now: the hovered dark game, else the absent
+-- game under the mouse (its absent key), else nil; nil while blocked (a
+-- popup, the world moving): the shown one fades out.
+local function title_want(slot, d, blocked, sm)
+  if not d or blocked then return nil end
+  local want = type(d.hovered) == "function" and d.hovered() or nil
   if want ~= nil and not M.TITLES[want] then want = nil end
+  if want == nil and type(d.absent_at) == "function" then
+    local wx, wy = mouse_world(sm, slot)
+    if wx then want = M.absent_key(d.absent_at(wx, wy)) end
+  end
+  return want
+end
+
+-- The title fade: the hovered dark game or absent hint (none while blocked)
+-- in, the one shown before out first; its spot picked as its fade starts.
+local function update_titles(slot, d, blocked, wm, dt, sm)
+  local want = title_want(slot, d, blocked, sm)
   local was = M._t_game
   M._t_game, M._t_a = M.title_step(M._t_game, M._t_a, want, dt)
   local game = M._t_game
   if game ~= was and game ~= nil then
-    if M._titles[game] == nil then M._titles[game] = build_title(slot, game) or false end
+    local absent = M.absent_parts(game)
+    if M._titles[game] == nil then
+      M._titles[game] = (absent and build_absent(slot, game) or build_title(slot, game)) or false
+    end
     local box = M._titles[game]
     local cx, cy, vw, vh = wm.view_rect()
     local x, y
-    if box and cx and type(d.title_spot) == "function" then
+    if box and cx and absent then
+      if type(d.absent_spot) == "function" then
+        x, y = d.absent_spot(absent, cx, cy, cx + vw, cy + vh)
+      end
+    elseif box and cx and type(d.title_spot) == "function" then
       x, y = d.title_spot(game, cx, cy, cx + vw, cy + vh)
     end
     -- no visible part (a focus hover off screen): no title this time
@@ -370,7 +426,7 @@ local function update(dt)
   local sm = rawget(_G, "screen_map")
   local blocked = (wm.moving and wm.moving()) or popup_open(sm)
   dt = dt or 0
-  if M._label then update_titles(slot, d, blocked, wm, dt) end
+  if M._label then update_titles(slot, d, blocked, wm, dt, sm) end
   local lbl = M._label
   if not lbl then return end
   local wx, wy = mouse_world(sm, slot)

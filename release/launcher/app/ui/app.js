@@ -1,4 +1,4 @@
-// Launcher pages (v1), built from release/launcher/prototype/app.js.
+// Launcher pages.
 // The launcher (C#) does all detection, file reading and writing; this page asks for
 // it through window.chrome.webview.postMessage and draws the result.
 //
@@ -24,7 +24,7 @@
     scanning: true, error: null,
     settingsGame: null, settings: null, settingsInfo: null, dirty: new Set(),
     modes: null, howOpen: false, toast: null,
-    mod: null, modBusy: null, modError: null, modNote: null,   // co-op install state for kr1
+    mods: {}, modBusy: null, modStep: null, modError: null, modNote: null,   // co-op install state per game
     sel: null,                        // the game a launch preview shows
     home: null,                       // what Home shows: "rally" or a game (homePick)
     only: null,                       // preview filter from the hash, or null
@@ -33,10 +33,10 @@
     updNote: null, suSeen: false, reapplying: false,   // what the last update did (from the launcher's flags)
     launch: null,                     // the launch card while Play runs its real steps
     preview: null,                    // "launch": show the card without running anything (screenshots)
-    prog: null,                       // co-op progress per game (TASK-554), whole numbers only, or null
+    prog: null,                       // co-op progress per game, whole numbers only, or null
   };
   let drawnScreen = null;             // a screen slides in only when it changes, not on every redraw
-  // Home's co-op progress (TASK-554, askProgress): when it was last asked, whether it is due, a wait.
+  // Home's co-op progress (askProgress): when it was last asked, whether it is due, a wait.
   const PROGRESS_EVERY_MS = 2000, PROGRESS_GAMES = ["kr1", "krf", "kro"];
   let progressAt = -Infinity, progressWant = true, progressTimer = null;
   let toastTimer = null;
@@ -49,7 +49,7 @@
     host.addEventListener("message", e => {
       const m = e.data;
       if (m && m.win) { document.body.classList.toggle("maxed", !!m.win.max); return; }   // the window's state
-      if (m && m.world && m.id === undefined) { worldPush(m.world); return; }   // the world map build ended (TASK-648)
+      if (m && m.world && m.id === undefined) { worldPush(m.world); return; }   // the world map build ended
       if (!m || !pending.has(m.id)) return;
       const p = pending.get(m.id);
       pending.delete(m.id);
@@ -97,19 +97,31 @@
   const sel = () => (installed(S.sel) ? S.sel : installed("kr1") ? "kr1" : found()[0]);
   const frame = (game, id) => hasArt(game) && G(game).art.frames[id] && Object.assign({}, G(game).art.frames[id]);
   // ok | none | outdated | gameupd | test: the injector's --status when read, else what detection saw.
-  // test (TASK-434): out of date, but a whole dev or newer build is in the game; One Kingdom
+  // test: out of date, but a whole dev or newer build is in the game; One Kingdom
   // may start over it and Update still offers this launcher's version.
   const MOD_STATE = { installed: "ok", not_installed: "none", out_of_date: "outdated", game_updated: "gameupd" };
-  const coop = () => (!installed("kr1") ? null : S.mod ? (S.mod.state === "out_of_date" && S.mod.testBuild === true ? "test" : MOD_STATE[S.mod.state]) : G("kr1").coop);
+  // Per game; every found game is co-op ready (Frontiers and Origins host their own co-op).
+  const coop = (k = "kr1") => {
+    if (!installed(k) || !G(k).coopReady) return null;
+    const m = S.mods[k];
+    return m ? (m.state === "out_of_date" && m.testBuild === true ? "test" : MOD_STATE[m.state]) : G(k).coop;
+  };
   const updatable = c => c === "outdated" || c === "test";
+  const coopGames = () => found().filter(k => G(k).coopReady);
+  // The games one click of Install, Update or Remove changes: every found game that needs it.
+  const modTargets = a => coopGames().filter(k => a === "install" ? coop(k) === "none" : a === "update" ? updatable(coop(k)) : coop(k) === "ok" || updatable(coop(k)));
+  const gameNames = ks => ks.length === 1 ? G(ks[0]).title : andList(ks.map(k => k === "kr1" ? G(k).title : SHORT(k)));
   const inst = () => (S.state && S.state.installer) || { available: false, reason: "", removeReady: false };
   // Why co-op can't change right now (as of the last scan; the launcher checks again on click), or "".
-  function modBlocked() {
-    const i = inst(), k = installed("kr1") ? G("kr1") : null;
+  // k: that game only; none: every found co-op game (one click changes them all).
+  function modBlocked(k) {
+    const i = inst();
     if (!i.available) return i.reason || "No co-op installer in this launcher";
     if (S.modBusy || S.updBusy) return "Busy";
-    if (k && k.running) return "Close Kingdom Rush first";
-    if (k && k.steamBusy) return "Steam is updating Kingdom Rush";
+    for (const g of (k ? [k] : coopGames()).filter(installed)) {
+      if (G(g).running) return `Close ${G(g).title} first`;
+      if (G(g).steamBusy) return `Steam is updating ${G(g).title}`;
+    }
     return "";
   }
   // The one button that changes co-op in the game right now (Install or Update), or "".
@@ -149,7 +161,7 @@
       `<span class="label"><span>${esc(label)}</span></span></button>`;
   }
   // A game button's art has a fixed width, so a label too long for it steps down in size
-  // instead of running off the button (TASK-311).
+  // instead of running off the button.
   const LABEL_PAD = 0.14, LABEL_FS_MIN = 9;
   function fitLabels(root) {
     root.querySelectorAll(".gbtn .label > span").forEach(t => {
@@ -160,7 +172,7 @@
     });
   }
   // Where content may go on the games' panels, in the frame's own pixels [left, top, right, bottom]
-  // (TASK-311): inside the border and below the title plaque's points, measured on the KR1,
+  // inside the border and below the title plaque's points, measured on the KR1,
   // Frontiers and Origins art (Origins has the biggest plaque and vine borders). The bottom
   // inset keeps a button row about 14 px above the inner edge of the bottom border (frame y
   // 537 on KR1, 540 on Origins, of 570; the dialog's 346 of 370).
@@ -196,15 +208,15 @@
   }
   const fail = e => toast(e && e.message ? e.message : String(e));
 
-  // ---------- background: one world, the installed games' maps blended (board 41, SPEC 2) ----------
+  // ---------- background: one world, the installed games' maps blended ----------
   // Overlapping panels whose edges fade into each other (CSS masks), so the maps read as one
   // land; the shading sits over them, under the UI. Built once per set of games, so picking a
   // single campaign only dims the other panels. [left, width, art anchor across] per panel.
   const WORLD = { 1: [[0, 1280, 0.5]], 2: [[0, 760, 0.5], [620, 660, 0.5]], 3: [[0, 790, 0.7], [640, 440, 0.5], [960, 320, 0.5]] };
-  // TASK-701 (designer w9e, the owner's Option 2): Home is the in-game world map itself, the
+  // Home is the in-game world map itself, the
   // 3396 x 3396 square the launcher composes from this PC's own games (world\home, never shipped):
   // world.overview (1440 x 1440) and world.full (1:1), never cropped, slid or added to. owned: the
-  // games in that picture; the others are misted. Until it exists, board 41's panels above.
+  // games in that picture; the others are misted. Until it exists, the panels above.
   const worldInfo = () => S.state && S.state.world;
   const worldOwned = g => { const w = worldInfo(); return !!(w && w.owned && w.owned[g] === true) && installed(g); };
   const worldOv = () => {
@@ -213,7 +225,7 @@
   };
   const worldFull = () => { const w = worldInfo(); return w && typeof w.full === "string" ? w.full : ""; };
   // A picture that fails to load (missing, damaged, refused) is never shown again this session:
-  // Home falls back to board 41's panels, the status line as it is (TASK-648 review fix 3).
+  // Home falls back to the panels, the status line as it is.
   const worldBad = new Set();
   function watchWorldImg() {
     const img = document.querySelector("#bgroot .w-ov");
@@ -234,11 +246,11 @@
   // The square in canvas units (c, 0..3396; layout.json: KR1 (462, 0), Frontiers (1476, 660) over
   // KR1, Origins (0, 2316), each 1920 x 1080). .w-img is that square, placed on the stage by
   // matrix(s, 0, 0, s, tx, ty) (stage = t + s * c). The overview at 16:9: s = 1280 / 3396, the
-  // square's width exactly spans the stage, c y 740..2650 shown (the owner's crop, ty -278.916).
+  // square's width exactly spans the stage, c y 740..2650 shown (ty -278.916).
   const W_SIDE = 3396, W_S0 = 1280 / 3396, W_C0 = [1698, 740 + 955.125];
   // Each game's 1920 x 1080 rectangle's centre; at s 2/3 it fills a 16:9 stage exactly.
   const W_GAME = { kr1: [1422, 540], krf: [2436, 1200], kro: [960, 2856] }, W_GAME_S = 2 / 3;
-  // Each pin's point on its land (its pill's middle), pixel-checked on world-native-v9: KR1 on the
+  // Each pin's point on its land (its pill's middle), pixel-checked on the world-native map: KR1 on the
   // Linirea coast east of the farms, Frontiers in the jungle by the river, Origins on its north
   // coast (a side pin between the cards and the foot).
   const W_LAND = { kr1: [1247, 860], krf: [2891.9, 1429.4], kro: [902.1, 2498] };
@@ -269,8 +281,8 @@
     const hx = (640 + BX) / s, hy = (360 + BY) / s;
     return [hx * 2 >= W_SIDE ? W_SIDE / 2 : Math.min(W_SIDE - hx, Math.max(hx, c[0])), hy * 2 >= W_SIDE ? W_SIDE / 2 : Math.min(W_SIDE - hy, Math.max(hy, c[1]))];
   }
-  // A game's view: its 1920 x 1080 rectangle cover-fit to the window, on the merged map (owner
-  // 2026-12-22: no per-game picture swaps in, so Hammerhold keeps one size in every view).
+  // A game's view: its 1920 x 1080 rectangle cover-fit to the window, on the merged map (no
+  // per-game picture swaps in, so Hammerhold keeps one size in every view).
   function gameM(g) {
     const s = W_GAME_S * Math.max(wRoomX() / STAGE_W, wRoomY() / STAGE_H);
     return mOf(s, clampC(s, W_GAME[g]));
@@ -289,30 +301,30 @@
     }
     return out;
   }
-  // The missing games' coast (owner v4, designer t701-v4 spec): opaque, self-painted (no game art, nothing
+  // The missing games' coast: opaque, self-painted (no game art, nothing
   // fetched). Each missing region (its games' rectangles, minus any owned one) is pushed outward by a seeded
   // offset (coast knots + value noise), 16 c or more past its rectangle, so no straight edge is left; where it
   // meets an owned game it bites 12-100 c into that game's border instead.
   const WC_KN = {
     K1R: [[0, 120], [180, 200], [400, 90], [560, 110], [660, 90]],
-    // v5d: K1B from c x 1020 east only (K1N west of it), its bay bump at x 1180 hugs the open bay (230 -> 48)
+    // K1B from c x 1020 east only (K1N west of it), its bay bump at x 1180 hugs the open bay
     K1B: [[900, 110], [1020, 36], [1180, 48], [1290, 120], [1380, 80], [1476, 60]],
     FT: [[2382, 90], [2520, 130], [2700, 60], [2880, 40], [3050, 150], [3250, 90], [3396, 120]],
-    // v5d: FB west of c x 1850 only (FS east of it); it and FL's south hug the open bay (was 130..200 c past it)
+    // FB west of c x 1850 only (FS east of it); it and FL's south hug the open bay
     FB: [[1476, 48], [1600, 60], [1720, 34], [1850, 52]],
     FL: [[1080, 60], [1200, 70], [1290, 40], [1400, 56], [1500, 44], [1620, 60], [1740, 48]],
-    // TASK-710 (t710 spec 2.2): Origins' coast hugs its rectangle (16..72 c past it, sea-hug type "S")
+    // Origins' coast hugs its rectangle (16..72 c past it, sea-hug type "S")
     OT: [[0, 40], [160, 24], [330, 52], [520, 30], [700, 20], [880, 44], [1060, 26], [1240, 56], [1400, 30], [1560, 22], [1720, 48], [1840, 30], [1920, 44]],
-    // v5b (owner): below c y ~2470 the world fill's own rocky land runs east of Origins (to c x ~2420);
+    // Below c y ~2470 the world fill's own rocky land runs east of Origins (to c x ~2420);
     // the coast swings out over it there (knots past 72 c: base + 30 at most), the open sea north stays tight
     OR: [[2316, 44], [2380, 24], [2430, 26], [2470, 160], [2530, 175], [2590, 350], [2660, 490], [2760, 480], [2830, 520],
       [2900, 470], [2960, 500], [3020, 470], [3080, 530], [3180, 560], [3260, 490], [3340, 520], [3396, 520]],
-    // v5d (owner): the world fill's own land below KR1 (the west peninsula and the walled harbor, c x 0..~870,
+    // The world fill's own land below KR1 (the west peninsula and the walled harbor, c x 0..~870,
     // to c y ~2005) and below Frontiers (mesa, beach, delta and the twin jungle temples, to c y ~2316 at the
     // east edge). Measured on world_fill_v5.png: per knot the land's furthest reach within 24 c, past the
     // edge, + 34 c (sea-hug type "S": its noise stays within 29.25 c), so the coast stops at the sea.
     // KR1: K1W its south coast and the harbor (an edge along y 1700, by x).
-    // v5e (owner: "this vertical line needs to go"): the bay cuts west under KR1's rectangle, so the coast follows it
+    // The bay cuts west under KR1's rectangle, so the coast follows it
     // in three edges (+ 30 c, within 12 c, 30 c or more so the noise never clamps flat): K1N the rectangle's fake edge
     // west to x 460 (KR1's corner is 462), K1C the cove's west side (down x 460 to y 1250, by y), K1H the headland's
     // north shore (along y 1250 east to x 760, by x), K1E its east coast, the notch at y ~1470 and the harbor (down
@@ -333,7 +345,7 @@
       [2930, 513], [2970, 533], [3010, 545], [3050, 540], [3090, 533], [3130, 502], [3170, 407], [3210, 459], [3250, 485],
       [3290, 501], [3330, 605], [3370, 610], [3396, 610]],
   };
-  // v5d: Frontiers' two islets moved off its new south coast, out in the open sea (were (2610, 2085), (1890, 1985))
+  // Frontiers' two islets sit off its south coast, out in the open sea
   const WC_ISLE = { kr1: [[1080, 1380, 30]], krf: [[2560, 2260, 40], [1700, 1930, 30]], kro: [] };
   const WC_CLOUD = { kro: [[700, 2700, 520, 260], [1450, 3000, 420, 220]], kr1: [[900, 500, 500, 240], [1700, 300, 420, 200]],
     krf: [[2700, 1100, 520, 250], [3100, 1500, 420, 200]], u: [[900, 500, 500, 240], [2700, 1100, 520, 250]] };
@@ -341,7 +353,7 @@
   function wcRegions(own) {
     const out = [];
     if (!own.kro) out.push(["kro", ["kro"], [[0, 2316, "S", "OT"], [1920, 2316, "S", "OR"], [1920, 3396, "W", ""], [0, 3396, "W", ""]]]);
-    // v5d: KR1's region runs to the world's west edge and down its peninsula (v5e: K1N, K1C, K1H, K1E, K1W west of
+    // KR1's region runs to the world's west edge and down its peninsula (K1N, K1C, K1H, K1E, K1W west of
     // c x 1020); Frontiers' bottom follows its south land (FS) east of c x 1850
     const k1w = [[1476, 1080, "F", "K1B"], [1020, 1080, "S", "K1N"], [460, 1080, "S", "K1C"], [460, 1250, "S", "K1H"], [760, 1250, "S", "K1E"],
       [760, 1700, "S", "K1W"], [0, 1700, "W", ""]];
@@ -393,7 +405,7 @@
     }
     // cav[i]: a left turn on screen (a concave corner) where edge i-1 ends and edge i starts
     const cav = E.map((q, i) => { const p = E[(i + n - 1) % n]; return p.ux * q.uy - p.uy * q.ux < 0; });
-    // v5e: "S" has a tight fillet (KR1's bay cove, its only concave "S" corners: FS, OT and OR have none)
+    // "S" has a tight fillet (KR1's bay cove, its only concave "S" corners: FS, OT and OR have none)
     const dc = t => t === "F" ? 90 : t === "S" ? 24 : 48, rr = t => t === "F" ? 90 : t === "S" ? 24 : 60;
     const win = t => t === "F" ? 120 : t === "S" ? 40 : 80;
     let s = 0;
@@ -413,7 +425,7 @@
       }
       s += e.L;
       if (e.ux === q.ux && e.uy === q.uy) {
-        // v5d: a straight joint (one side split into two coasts, K1B | K1N, FS | FB): no corner, the next coast starts here
+        // A straight joint (one side split into two coasts, K1B | K1N, FS | FB): no corner, the next coast starts here
       } else if (cEnd) {   // concave corner: a fillet of radius R tangent to both offset lines
         const D = dc(e.type), R = rr(e.type), Qx = e.bx + (D + R) * (e.nx + q.nx), Qy = e.by + (D + R) * (e.ny + q.ny), a0 = Math.atan2(-e.ny, -e.nx);
         for (let k = 1; k < 15; k++) { const a = a0 - Math.PI / 2 * k / 15; pts.push([Qx + R * Math.cos(a), Qy + R * Math.sin(a)]); }
@@ -439,7 +451,7 @@
     return pts;
   }
   const wcPath = pts => "M" + pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L") + "Z";
-  // Each missing region's coast, computed once per render for the mist and the cloud layer (TASK-710).
+  // Each missing region's coast, computed once per render for the mist and the cloud layer.
   const wcShapes = own => wcRegions(own).map(([g, games, verts]) => { const pts = wcCoast(verts, WC_SEED[g]); return { g, games, pts, main: wcPath(pts) }; });
   // sky: the real clouds are drawn (skyHtml), so the old haze ellipses are left out (one cloud system).
   function mistSvg(regs, sky) {
@@ -454,7 +466,7 @@
       const isles = games.flatMap(x => WC_ISLE[x]).map(([x, y, r], j) => wcPath(wcIsle(x, y, r, seed * 8 + 16 + 2 * j))).join("");
       const all = main + isles, xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
       const x0 = Math.min(...xs) - 220, y0 = Math.min(...ys) - 220, w = Math.max(...xs) + 220 - x0, h = Math.max(...ys) + 220 - y0;
-      // Origins' fog rim is narrower (t710 2.2 f), so the pale band doesn't undo the tight coast
+      // Origins' fog rim is narrower, so the pale band doesn't undo the tight coast
       const fog = g === "kro" ? [48, 8] : [80, 12];
       defs.push(`<clipPath id="wm-k-${g}"><path d="${main}"/></clipPath><clipPath id="wm-a-${g}"><path d="${all}"/></clipPath><clipPath id="wm-i-${g}"><path d="${isles}"/></clipPath>`,
         `<filter id="wm-f-${g}" filterUnits="userSpaceOnUse" x="${x0}" y="${y0}" width="${w}" height="${h}"><feGaussianBlur stdDeviation="${fog[1]}"/></filter>`);
@@ -469,11 +481,11 @@
     return `<svg class="w-mist" width="${W_SIDE}" height="${W_SIDE}" viewBox="0 0 ${W_SIDE} ${W_SIDE}" aria-hidden="true"><defs>${defs.join("")}</defs>${body}</svg>`;
   }
   // The square: the overview under it, the 1:1 merged picture (world_full) over it once loaded, the mist over both.
-  // TASK-710 (t710 spec 1.3-1.4): the player's own games' map clouds (cut by the launcher into
+  // The player's own games' map clouds (cut by the launcher into
   // art\world\clouds, never shipped), drifting left to right over each missing region only: each
   // region's layer is clipped to its coast, under every control, pointer-events none. Lanes are
   // fixed per region, every value seeded by wcHash, so shots repeat.
-  // v5b (owner: "use enough of these to cover the entire continent"): lanes blanket the whole region, top
+  // Lanes blanket the whole region, top
   // to bottom, in two depths (big, faint, slow puffs behind; smaller, brighter, faster ones between them).
   // A lane runs the coast's width at its height; its clouds share one speed and are evenly spaced, so the
   // drift never bunches them or opens a gap (and under reduced motion they sit evenly spread).
@@ -580,7 +592,7 @@
     }
     updateBg();
   }
-  // A single campaign picked on Home: board 41's other maps dim (shot 33). On the world map the
+  // A single campaign picked on Home: the other maps dim. On the world map the
   // view flies onto it instead (syncWorld, from fit()).
   function updateBg() {
     const p = homePick(), one = S.s === "games" && !!p && p !== "rally" && withArt().length > 1;
@@ -591,7 +603,7 @@
     document.body.classList.toggle("w9", w && S.s === "games");
   }
 
-  // ---------- the world map's view: the overview, or one game's own map (TASK-701, w9e section 2) ----------
+  // ---------- the world map's view: the overview, or one game's own map ----------
   // wView: what the map shows or flies to; Home's pick sets it (homeView), Esc and Back undo it.
   let wView = "overview", wAnim = null, wTimer = 0, wToken = 0;
   const homeView = () => { const h = S.home; return worldOv() && h && h !== "rally" && worldOwned(h) ? h : "overview"; };
@@ -663,7 +675,7 @@
     render();
   }
 
-  // ---------- top bar (board 41, SPEC 6): the same on every screen ----------
+  // ---------- top bar: the same on every screen ----------
   // Our own line icons (UI chrome only; every picture of a game comes from the game).
   const ICONS = {
     coop: '<circle cx="9" cy="8.5" r="3.2"/><circle cx="17" cy="9.5" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15.5 15c2.8-.5 5.5 1.3 5.5 5"/>',
@@ -677,7 +689,7 @@
     const rows = [["coop", "Co-op"], ["changelog", "What's new"], ["settings", "Settings"], ["about", "About"]];
     const u = S.updates, newer = u && u.state === "newer";
     const cur = k => S.s === k ? ` aria-current="page"` : "";
-    // v5b (owner): off Home the logo pulses gold (the way back); the delay keeps the pulse's phase through redraws
+    // Off Home the logo pulses gold (the way back); the delay keeps the pulse's phase through redraws
     const glow = S.s !== "games" ? ` tb-home-glow" style="animation-delay: -${(performance.now() % 850 / 1000).toFixed(3)}s" title="Back to Home` : "";
     return `<header class="topbar"><button class="tb-logo${glow}" data-act="nav" data-arg="games" aria-label="Rally, home"${cur("games")}><span class="tb-mark"></span><b>Rally</b></button>` +
       `<nav class="tb-nav">${rows.map(([k, l]) => `<button class="tb-link ${S.s === k ? "on" : ""}" data-act="nav" data-arg="${k}"${cur(k)}` +
@@ -685,8 +697,8 @@
   }
 
   // ---------- Games ----------
-  function coopStatus() {
-    const c = coop();
+  function coopStatus(k) {
+    const c = coop(k);
     if (c === "ok") return [`<span class="dot ok"></span>Co-op installed`, "ok"];
     if (c === "gameupd") return [`<span class="dot warn"></span>Game updated · co-op waits for a new version`, "warn"];
     if (c === "outdated") return [`<span class="dot warn"></span>Co-op installed · an update is ready`, "warn"];
@@ -698,13 +710,14 @@
     o = o || {};
     return `<button class="${o.cls || "pillbtn"}" data-act="${act}" data-arg="${esc(o.arg || "")}" ${o.disabled ? "disabled" : ""} title="${esc(o.title || "")}">${esc(label)}</button>`;
   }
-  // Board 41: the left menu (One Kingdom, or the picked game), the dock of campaigns, a marker on
-  // each found game's part of the world, and the status line. Phase 2 (TASK-554): the stars
+  // Home: the left menu (One Kingdom, or the picked game), the dock of campaigns, a marker on
+  // each found game's part of the world, and the status line. The stars
   // plates, the markers' captions and the One Kingdom total come from the launcher's read-only
   // `progress` (each co-op save's stars, stars available and next co-op level).
   // Short names: Frontiers, Origins; a title without the prefix stays whole.
   const SHORT = k => G(k).title.replace(/^Kingdom Rush (?=\S)/, "");
-  const rallyHome = () => found().length >= 2;    // One Kingdom is the headline from two games up
+  // One Kingdom is the headline from two games up, Kingdom Rush one of them (it runs in KR1's exe)
+  const rallyHome = () => installed("kr1") && found().length >= 2;
   // What Home shows: "rally" or a found game's key.
   function homePick() {
     if (S.home === "rally" && rallyHome()) return "rally";
@@ -712,7 +725,7 @@
     return rallyHome() ? "rally" : found()[0];
   }
   const NUM = { 2: "two", 3: "three" };
-  // TASK-710: the two rulesets (classic_coop in rally-settings.txt; default One Kingdom Rebalanced).
+  // The two rulesets (classic_coop in rally-settings.txt; default One Kingdom Rebalanced).
   const RULES = { okr: "One Kingdom Rebalanced", classic: "Classic Co-op" };
   const RULES_NOTE = {
     okr: "Towers and heroes from every game, kept hero levels, the three-game Gnome Shop and split gold, with ReBBBorn's balance tuned for co-op.",
@@ -721,16 +734,16 @@
   const REBBB_AUTHORS = "the ReBBBorn team";
   const REBBB_CREDIT = `One Kingdom Rebalanced is built on ReBBBorn / ReBBBalanced, the community balance mod for Kingdom Rush, by ${REBBB_AUTHORS}. Thank you for the groundwork.`;
   const rulesId = () => S.state && S.state.classicCoop === true ? "classic" : "okr";
-  // Home's one boxless rules line (t710 spec 3.4): only with Kingdom Rush found and no update card.
+  // Home's one boxless rules line: only with Kingdom Rush found and no update card.
   const rulesLine = () => installed("kr1") ? `<button class="hm-rules" data-act="rules" title="Click to open Rules in Settings">Rules:<b>${esc(RULES[rulesId()])}</b><i aria-hidden="true">›</i></button>` : "";
   const PLAY_ICON = `<svg class="hm-tri" viewBox="0 0 10 12" aria-hidden="true"><path d="M0 0l10 6-10 6z"/></svg>`;
   const andList = xs => xs.length > 1 ? xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1] : xs.join("");
-  // A found game's hero, cut round (SPEC 3, 5).
+  // A found game's hero, cut round.
   function portrait(k, px) {
     const f = frame(k, "hero");
     return `<span class="port" style="width:${px}px;height:${px}px">${f ? spr(k, "hero", px / f.w, "", true) : ""}</span>`;
   }
-  // The seal (SPEC 3): a wedge of each found game's map with gold seams and ring, the Rally mark
+  // The seal: a wedge of each found game's map with gold seams and ring, the Rally mark
   // in the middle. Seam angles in degrees, clockwise from 3 o'clock; two games make two halves.
   const SEAL_SEAMS = { 2: [-90, 90], 3: [-90, 30, 150] };
   function seal(px) {
@@ -746,19 +759,21 @@
     return `<span class="seal" style="width:${px}px;height:${px}px">${wedges}<svg viewBox="0 0 64 64" aria-hidden="true">${lines}</svg>` +
       `<span class="sl-mid"><span class="mark"></span></span></span>`;
   }
-  // Install or Update co-op, when Kingdom Rush needs one.
-  function coopPill() {
-    const c = coop();
-    if (!installed("kr1") || (c !== "none" && !updatable(c))) return "";
-    const why = modBlocked();
-    return pill(c === "none" ? "Install co-op" : "Update co-op", "modask", { arg: c === "none" ? "install" : "update", disabled: !!why, title: why, cls: "ghostbtn" });
+  // Install co-op when any found game has none (one click: all of them), else Update co-op when any
+  // is out of date (in a game's own menu, shown when that game needs it). Tooltip: the games it changes.
+  function coopPill(k) {
+    const a = modTargets("install").length ? "install" : (k ? updatable(coop(k)) : modTargets("update").length) ? "update" : "";
+    if (!a) return "";
+    const why = modBlocked(), list = modTargets(a);
+    const title = why || `${a === "install" ? "Adds co-op to" : "Updates co-op in"} ${gameNames(list)}`;
+    return pill(a === "install" ? "Install co-op" : "Update co-op", "modask", { arg: a, disabled: !!why, title, cls: "ghostbtn" });
   }
   const homeBusy = () => !!(S.updBusy || S.modBusy);
-  // Update in progress (shot 38): no percentage comes back, so the bar only shows it is moving.
+  // Update in progress: no percentage comes back, so the bar only shows it is moving.
   function updCard() {
     const u = S.updates || {};
     const title = S.updBusy === "restarting" ? "Restarting with the new version…" : S.updBusy ? `Updating Rally to ${u.latest}`
-      : { install: "Installing co-op", update: "Updating co-op", remove: "Removing co-op" }[S.modBusy];
+      : { install: "Installing co-op", update: "Updating co-op", remove: "Removing co-op" }[S.modBusy] + (S.modStep ? ` (${S.modStep[0]} of ${S.modStep[1]})` : "");
     const sub = S.updBusy ? `Every player needs ${u.latest} for co-op. Solo still works while this finishes.` : "Keep the game closed until this finishes.";
     return `<div class="hm-upd" role="status"><b>${esc(title)}</b><div class="hm-bar"><i></i></div><small>${esc(sub)}</small></div>`;
   }
@@ -767,7 +782,7 @@
     return S.updBusy && k ? `<button class="hm-link" data-act="launch" data-arg="${k}" ${S.launch && !S.launch.done ? "disabled" : ""}>Play solo now</button>` : "";
   }
   // The reason Host is off (rallyWhy), the co-op button that fixes it, and co-op's last message.
-  // Owner v4b: when the button already names the step ("Install co-op first" + Install co-op), show only the
+  // When the button already names the step ("Install co-op first" + Install co-op), show only the
   // button, flush left; if it is disabled its reason is spelled out after it, not only in the tooltip.
   function whyLine(why) {
     const test = !why && coop() === "test";
@@ -786,11 +801,11 @@
       `<div class="hm-btns"><button class="hm-host" data-act="rally" ${why || busy || upd ? "disabled" : ""}>${PLAY_ICON}<span>${upd ? "Host after update" : "Host One Kingdom"}</span></button></div>` +
       (upd ? soloLink() : whyLine(why) + rulesLine()) + `</div>`;
   }
-  // A single campaign as it shipped (SPEC 4, shot 33), or the one game found (state 6).
+  // A single campaign as it shipped, or the one game found.
   function gameMenu(k) {
-    const info = G(k), c = coop(), co = !!info.coopReady, ready = co && (c === "ok" || c === "test");
+    const info = G(k), c = coop(k), co = !!info.coopReady, fresh = neverRan(k), ready = co && (c === "ok" || c === "test") && !fresh;
     const upd = homeBusy(), busy = !!(S.launch && !S.launch.done), n = found().length;
-    let status = co ? coopStatus()[0] : `<span class="dot off"></span>${rallyHome() && installed("kr1") ? "Solo here · co-op in One Kingdom" : "Solo here · co-op needs Kingdom Rush (One Kingdom)"}`;
+    let status = coopStatus(k)[0];
     if (info.running) status += " · running";
     if (info.steamBusy) status += " · Steam is updating it";
     const main = `<button class="hm-play" data-act="launch" data-arg="${k}" ${busy || (ready && upd) ? "disabled" : ""}>${PLAY_ICON}<span>${ready ? (upd ? "Host after update" : "Host co-op") : "Play"}</span></button>`;
@@ -798,13 +813,13 @@
     const back = rallyHome() && !upd ? `<button class="hm-back" data-act="pick" data-arg="rally">${seal(44)}<span class="hm-back-t">` +
       `<b>${esc(andList(others))} ${others.length > 1 ? "join" : "joins"} in One Kingdom</b>` +
       `<small>Here, ${esc(SHORT(k))} plays as it shipped. Switch to One Kingdom for ${n === 2 ? "both" : "all " + NUM[Math.min(n, 3)]}.</small></span><i aria-hidden="true">›</i></button>` : "";
-    // TASK-701: one game found and zoomed onto it: the way back to the world map.
+    // One game found and zoomed onto it: the way back to the world map.
     const backW = !rallyHome() && homeView() === k ? `<button class="hm-link" data-act="wback">Back to the world map</button>` : "";
     return `<div class="hm-menu game"><div class="hm-status">${status}</div><h1 class="hm-title">${esc(info.title)}</h1>${upd ? updCard() : ""}` +
-      `<div class="hm-btns">${main}${co && !upd ? coopPill() : ""}</div>` +
-      (upd ? soloLink() : (S.modError || S.modNote ? `<div class="hm-why">${modLine()}</div>` : "") + rulesLine()) + back + backW + `</div>`;
+      `<div class="hm-btns">${main}${co && !upd ? coopPill(k) : ""}</div>` +
+      (upd ? soloLink() : (fresh || S.modError || S.modNote ? `<div class="hm-why">${fresh ? `<span>${esc(firstRunWhy(k))}</span>` : ""}${S.modError || S.modNote ? modLine() : ""}</div>` : "") + rulesLine()) + back + backW + `</div>`;
   }
-  // The single-campaign cards, bottom left over the bay (designer w9 section 3): each campaign
+  // The single-campaign cards, bottom left over the bay: each campaign
   // alone; the menu is One Kingdom's entry. One game found shows it alone; on the world map all
   // three show (a missing game's card is .gone), so the realms can be switched from here.
   function dock() {
@@ -812,7 +827,7 @@
     return `<div class="dock">${(rallyHome() || worldOv() ? order() : found()).map(k => dockTile(k, pick)).join("")}</div>`;
   }
   const PLATE_W = 140, PLATE_W_DOCK = 120, PLATE_W_SIDE = 110;
-  // Co-op progress (TASK-554): asked when Home is drawn after another screen or a scan, and when
+  // Co-op progress: asked when Home is drawn after another screen or a scan, and when
   // the window gets the focus back; at most once per 2 s (the launcher caches it 2 s as well).
   function askProgress() {
     if (!progressWant || S.s !== "games" || !S.state || progressTimer) return;
@@ -831,7 +846,7 @@
     }, () => {});
   }
   const prog = k => (S.prog && installed(k) && S.prog[k]) || null;
-  // The marker's caption from a game's progress (wording from the design review, TASK-554 r1).
+  // The marker's caption from a game's progress.
   const progCaption = p => !p.started ? "Not started in co-op yet" : p.next > 0 ? `Next in co-op: level ${p.next | 0}` : "All unlocked levels won in co-op";
   // A game's own stars plate (140 px) with a count on it; nothing without art.
   function starPlate(k, text, cls, pw) {
@@ -844,14 +859,14 @@
     if (!installed(k)) {
       const act = k === "kr1" ? pill("Locate…", "modal", { arg: "locate", cls: "ghostbtn" }) : pill("Steam store", "store", { arg: k, cls: "ghostbtn" });
       return `<div class="dk-tile gone"><span class="dk-name">${esc(SHORT(k))}</span>` +
-        `<span class="dk-sub">${info.problem ? esc("Found, but " + info.problem) : "Not on this PC"}</span>${act}</div>`;
+        `<span class="dk-sub">${info.problem ? esc("Found, but " + info.problem) : k === "kr1" && found().length >= 2 ? "Needed for One Kingdom" : "Not on this PC"}</span>${act}</div>`;
     }
     const f = frame(k, "stars"), p = prog(k);
     return `<button class="dk-tile ${pick === k ? "on" : ""}" data-act="pick" data-arg="${k}" aria-pressed="${pick === k}">` +
       `<span class="dk-art">${mapFill(k, 158, 124)}</span><span class="dk-name">${esc(SHORT(k))}</span>` +
       `<span class="dk-plate">${p ? starPlate(k, `${p.stars | 0} / ${p.max | 0}`, "", PLATE_W_DOCK) : f ? spr(k, "stars", PLATE_W_DOCK / f.fw) : ""}</span><span class="dk-sub">Single campaign</span></button>`;
   }
-  // Map markers (SPEC 5): [x centre, y top] on the stage, by how many games have art. fitMarkers()
+  // Map markers: [x centre, y top] on the stage, by how many games have art. fitMarkers()
   // keeps each one clear of what the left menu draws and inside the window.
   const MARKS = { 1: [[930, 230]], 2: [[690, 300], [1010, 170]], 3: [[640, 300], [905, 150], [1125, 290]] };
   const MARK_GAP = 12, MARK_EDGE = 16, MARK_PILL_MID = 23;
@@ -859,20 +874,14 @@
   // otherwise the progress. The stars plate shows either way.
   function coopCaption(k) {
     const p = prog(k);
-    if (G(k).coopReady) {
-      const c = coop();
-      if (p && (c === "ok" || c === "test")) return progCaption(p);
-      return c === "ok" ? "Co-op ready" : c === "test" ? "Co-op test build" : c === "none" ? "Install co-op" : c === "outdated" ? "Update co-op" : "Co-op waits for a game update";
-    }
-    // One Kingdom can't start: the step that unblocks it (design r1), as rallyWhy() orders them.
-    if (!installed("kr1")) return "Co-op needs Kingdom Rush";
-    const c = coop();
-    if (c !== "ok" && c !== "test") return c === "none" ? "Install co-op" : "Update co-op";
-    return p ? progCaption(p) : "Co-op in One Kingdom";
+    // Every game is co-op ready, so each caption is its own game's co-op state.
+    const c = coop(k);
+    if (p && (c === "ok" || c === "test")) return progCaption(p);
+    return c === "ok" ? "Co-op ready" : c === "test" ? "Co-op test build" : c === "none" ? "Install co-op" : c === "outdated" ? "Update co-op" : "Co-op waits for a game update";
   }
   // The road, tied to the markers (ks: each one's [centre, pill top] as fitMarkers placed it,
   // after a small window, a long name or the stage's edge moved it; null: where the background
-  // puts them). Board 41's runs through the pills' middles. On the world map (roadW) it runs from
+  // puts them). Off the world map it runs through the pills' middles. On the world map (roadW) it runs from
   // under KR1's pill to the bottom of Frontiers' and the right middle of Origins' side pill, its
   // control points in c through the overview's matrix.
   const rp = v => +v.toFixed(1);
@@ -901,7 +910,7 @@
       `<span class="mk-pill">${portrait(k, 38)}<span class="mk-name">${esc(SHORT(k))}</span></span><i class="mk-ptr"></i>` +
       `${prog(k) ? starPlate(k, `${prog(k).stars | 0} / ${prog(k).max | 0}`, "mk-plate") : ""}<span class="mk-cap">${esc(coopCaption(k))}</span></button>`).join("");
   }
-  // On the world map (w9e section 5): a pin for each of the three games, on its land (data-cx,
+  // On the world map: a pin for each of the three games, on its land (data-cx,
   // data-cy: the pill's middle in c), owned or not, so the layout is the same on every PC. A game
   // not in the map: a dashed pin, "Not on this PC", focusable but aria-disabled; it shows a toast
   // and never zooms. Origins' is the side layout (its plate and caption left of the pill).
@@ -957,14 +966,14 @@
         m.classList.toggle("edge", (pillTop + MARK_PILL_MID - wm.ty) / wm.s < 2316 + MARK_PILL_MID / wm.s);
       }
       let left = Math.min(side ? x - (w - pill.offsetWidth / 2) : x - w / 2, STAGE_W - MARK_EDGE - w), top = Math.max(MARK_EDGE, Math.min(pillTop - pt, STAGE_H - MARK_EDGE - h));
-      // Board 71: KR1's marker sits in the top bar's empty middle; when the nav reaches it (a small
+      // KR1's marker sits in the top bar's empty middle; when the nav reaches it (a small
       // window moves the nav left, --wb-clear; or a long name) it steps down below the bar, still on KR1.
       const underBar = () => bar.forEach(b => { if (b[1] < top + h && b[3] > top && b[0] < left + w + MARK_GAP && b[2] + MARK_GAP > left) top = Math.max(top, b[3] + MARK_GAP); });
       underBar();
       // Step right past any menu box it would touch; the window's edge still wins.
       boxes.forEach(b => { if (b[1] < top + h && b[3] > top && b[0] < left + w + MARK_GAP && b[2] + MARK_GAP > left) left = Math.max(left, b[2] + MARK_GAP); });
       left = Math.max(MARK_EDGE, Math.min(left, STAGE_W - MARK_EDGE - w));
-      // TASK-701: stepped right (one game's title reaches the bar's middle), it may now reach the nav: below the bar then.
+      // Stepped right (one game's title reaches the bar's middle), it may now reach the nav: below the bar then.
       if (wm) underBar();
       m.style.top = top + "px";
       m.style.left = left + "px";
@@ -1009,8 +1018,8 @@
   }
   function screenGames() {
     const pick = homePick();
-    // DOM order is the Tab order: Host, Join, the links, then (designer w9 section 5, on the world
-    // map) the cards, the pins, the foot; board 41: the markers, then the tiles.
+    // DOM order is the Tab order: Host, Join, the links, then (on the world
+    // map) the cards, the pins, the foot; else the markers, then the tiles.
     const menu = pick === "rally" ? rallyMenu() : pick ? gameMenu(pick) : "", mk = `<div class="mk-layer">${markers()}</div>`;
     return `<div class="home ${drawnScreen === "games" ? "" : "enter"}">${menu}${worldOv() ? dock() + mk : mk + dock()}${statusLine()}</div>`;
   }
@@ -1056,7 +1065,7 @@
     const actions = q(".lc-actions"), close = L.done ? pill("Close", "launchclose", { cls: "ghostbtn" }) : "";
     if (actions.innerHTML !== close) actions.innerHTML = close;
     // One Kingdom's 11 steps outgrow the box: keep the newest in view. After the actions,
-    // because the Close button shrinks the box (WARDEN-275 item 1).
+    // because the Close button shrinks the box.
     box.scrollTop = box.scrollHeight;
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1070,15 +1079,15 @@
       applyState(await call("scan"), true);
       if (!installed(g)) throw new Error(`${G(g).title} was not found on this PC`);
       L.step = 1;
-      if (g === "kr1" && inst().available) {
+      if (G(g).coopReady && inst().available) {
         line("Checking co-op files");
         try {
-          S.mod = await call("mod_status", { game: g });
+          const m = S.mods[g] = await call("mod_status", { game: g });
           line({ installed: "Co-op files match this version", not_installed: "Co-op is not installed; the game starts without it",
             game_updated: "The game was updated; co-op waits for a matching version, so it starts without it",
-            out_of_date: S.mod.testBuild === true ? "A co-op test build is in the game; it starts with it" : "Co-op needs an update (Settings, Rally)" }[S.mod.state] || "Couldn't tell the co-op state; the game starts as it is");
+            out_of_date: m.testBuild === true ? "A co-op test build is in the game; it starts with it" : "Co-op needs an update (Settings, Rally)" }[m.state] || "Couldn't tell the co-op state; the game starts as it is");
         } catch (e) { line("Couldn't check co-op: " + e.message, "!"); }
-      } else line(G(g).coopReady ? "Co-op check skipped (no installer in this build)" : "Co-op for this campaign runs in One Kingdom; it starts as usual");
+      } else line("Co-op check skipped (no installer in this build)");
       L.step = 2;
       line("Starting through Steam");
       await call("play", { game: g });
@@ -1103,7 +1112,7 @@
     render();
   }
 
-  // ---------- One Kingdom (TASK-384, docs/design/fuse.md 2) ----------
+  // ---------- One Kingdom ----------
   // One button opens Linirea with Frontiers and/or Origins joined in. The launcher writes the
   // request file and reads the mod's progress file (Fuse.cs); only numbers come back here, and
   // every word on screen is the page's own.
@@ -1115,8 +1124,12 @@
     const c = coop();
     if (c !== "ok" && c !== "test") return c === "none" ? "Install co-op first" : "Update co-op first";
     if (!rallySet().length) return "Needs Frontiers or Origins on this PC";
+    if (neverRan("kr1")) return firstRunWhy("kr1");
     return "";
   }
+  // A found game with no save folder yet has never run; co-op hosting waits for its first normal start.
+  function neverRan(k) { return installed(k) && G(k).launched === false; }
+  function firstRunWhy(k) { return `Launch ${G(k).title} once normally first, then close it before hosting ${k === "kr1" ? "One Kingdom or co-op" : "co-op"}.`; }
   function joinsLine(set) {
     const s = ["kr1"].concat(set).map(k => REALM[k]);
     return "Joins " + s.slice(0, -1).join(", ") + " and " + s[s.length - 1];
@@ -1184,13 +1197,15 @@
       step(0);
       applyState(await call("scan"), true);
       if (inst().available) {
-        try { S.mod = await call("mod_status", { game: "kr1" }); } catch (e) { /* the scan's co-op state stands */ }
+        try { S.mods.kr1 = await call("mod_status", { game: "kr1" }); } catch (e) { /* the scan's co-op state stands */ }
       }
       const why = rallyWhy();
       if (why) throw new Error(why);
       L.set = rallySet(); L.sub = joinsLine(L.set);
       step(1);
-      await call("fuse_request");
+      // H1: the launcher's own set (a folder picked by hand the mod can't see stays out of it).
+      const fr = await call("fuse_request");
+      if (fr && Number.isInteger(fr.set)) { L.set = ["krf", "kro"].filter((k, i) => fr.set & (1 << i)); L.sub = joinsLine(L.set); }
       step(2);
       await call("play", { game: "kr1" });
       try { localStorage.setItem("lastPlayed", JSON.stringify({ game: "kr1", t: Date.now() })); } catch (e) { /* storage off */ }
@@ -1248,7 +1263,7 @@
   }
 
   // ---------- Co-op ----------
-  // w25b-02: the Co-op page. The two wood panels are a how-to for the game's own co-op lobby
+  // The Co-op page. The two wood panels are a how-to for the game's own co-op lobby
   // (it works now); the launcher's own lobby, join-with-a-code and co-op campaign are greyed with
   // the Add-ons tab's Coming soon badge until they exist.
   const COOP_SAMPLE_ID = "12345678901234567";   // an example lobby ID, never a real one
@@ -1265,15 +1280,20 @@
       .replace(/<\/button>$/, SOON_BADGE + "</button>");
   }
   function screenCoop() {
-    const g = chrome(), ready = installed("kr1") && (coop() === "ok" || coop() === "test");
-    const why = !installed("kr1") ? "Co-op needs Kingdom Rush installed."
-      : coop() === "gameupd" ? "Co-op is off until a version matching your game is out."
-      : coop() === "outdated" ? "Update co-op first (Settings, Rally), so all players run the same version."
-      : !ready ? "Co-op is not in your game yet. Install it from Home or Settings, Rally." : "";
-    // One Kingdom when it can start; with Kingdom Rush alone, the same co-op start as Home's Host co-op.
+    // Co-op in any found game; Host goes to One Kingdom when it can start, else to Home's
+    // pick (or the first game whose co-op is ready), the same start as that game's Host co-op.
+    const g = chrome(), coopOn = k => coop(k) === "ok" || coop(k) === "test", isReady = k => coopOn(k) && !neverRan(k);
+    const pick = homePick(), solo = pick && pick !== "rally" && isReady(pick) ? pick : found().find(isReady);
+    const ready = !!solo, first = pick && pick !== "rally" ? pick : installed("kr1") ? "kr1" : found()[0];
+    const why = !found().length ? "No game found on this PC."
+      : ready ? ""
+      : coopOn(first) && neverRan(first) ? firstRunWhy(first)
+      : coop(first) === "gameupd" ? "Co-op is off until a version matching your game is out."
+      : coop(first) === "outdated" ? "Update co-op first (Settings, Rally), so all players run the same version."
+      : "Co-op is not in your game yet. Install it from Home or Settings, Rally.";
     const ok = !rallyWhy(), busy = !!(S.launch && !S.launch.done);
     const act = ok || !ready ? "rally" : "launch", off = !(ok || ready) || busy;
-    const how = `data-act="${act}" data-arg="${ok || !ready ? "" : "kr1"}" ${off ? "disabled" : ""} title="${esc(why)}"`;
+    const how = `data-act="${act}" data-arg="${ok || !ready ? "" : solo}" ${off ? "disabled" : ""} title="${esc(why)}"`;
     const pin = inset(PANEL_IN, COOP_SC), kick = `<div class="cg-kick ink">In the game · works now</div>`;
     const save = `<span class="cg-save">${spr(g, "hero", 0.45, "", true)}<b>CO-OP</b></span>`;
     const mp = `<span class="cg-mp"><span class="cg-mp-art"></span><b>Multiplayer</b></span>`;
@@ -1347,30 +1367,37 @@
       srow("Large mouse pointer", combo("large_pointer", onoff(), st.large_pointer, 0.9)) + fileNote + warn + save;
   }
   function coopTab() {
-    const [status] = coopStatus();
-    const c = coop(), i = inst(), blocked = modBlocked(), has = installed("kr1");
+    // One status row per found game; the buttons change every game that needs it (modTargets).
+    const list = coopGames(), i = inst(), blocked = modBlocked(), has = list.length > 0;
     const off = (label, title) => btn(label, "noop", { disabled: true, title, scale: 0.6, cls: "sm" });
     const can = (label, act, ok, title) => ok && !blocked
       ? btn(label, "modask", { arg: act, scale: 0.6, cls: "sm" }) : off(label, blocked || title);
-    const remove = can("Remove", "remove", c === "ok" || updatable(c), "Co-op is not installed");
-    const buttons = !has ? "" : can("Install", "install", c === "none", c === "gameupd" ? "Waits for a version made for this game update" : "Already installed") +
-      can("Update", "update", updatable(c), "Nothing to update") + remove;
+    const remove = can("Remove", "remove", modTargets("remove").length > 0, "Co-op is not installed");
+    const buttons = !has ? "" : can("Install", "install", modTargets("install").length > 0, list.some(k => coop(k) === "gameupd") ? "Waits for a version made for this game update" : "Already installed") +
+      can("Update", "update", modTargets("update").length > 0, "Nothing to update") + remove;
     const removeNote = `Remove puts back the original game file; saves stay.`;
     const why = !has ? "" : !i.available ? `<div class="section-note ink">Installing from this launcher: ${esc(i.reason)}.</div>`
       : blocked && !S.modBusy ? `<div class="section-note ink warn-note">${esc(blocked)}, then Rescan (Settings, Games).</div>` : "";
-    const detail = S.mod && S.mod.detail && !S.modError ? `<small>${esc(S.mod.detail)}</small>` : "";
-    return `<div class="rally-tab"><div class="mod-only">Rally · not game settings</div>` +
-      srow("In Kingdom Rush", `<div class="ink st-val">${has ? status : "Kingdom Rush not found"}${detail}</div>`) +
+    const detail = k => S.mods[k] && S.mods[k].detail && !S.modError ? `<small>${esc(S.mods[k].detail)}</small>` : "";
+    // One row whatever the count (three rows run over the frame): the status of the game that needs
+    // the most (Install, then Update, then the rest), and under it the games in that state.
+    const NEED = ["none", "outdated", "test", "gameupd", "ok"];
+    const r = has ? list.slice().sort((x, y) => NEED.indexOf(coop(x)) - NEED.indexOf(coop(y)))[0] : null;
+    const names = r ? `<small>${esc(gameNames(list.filter(k => coop(k) === coop(r))))}</small>` : "";
+    const rows = !has ? srow("In Kingdom Rush", `<div class="ink st-val">Kingdom Rush not found</div>`)
+      : list.length === 1 ? srow("In " + esc(SHORT(r)), `<div class="ink st-val">${coopStatus(r)[0]}${detail(r)}</div>`)
+      : srow("In your games", `<div class="ink st-val">${coopStatus(r)[0]}${names}</div>`);
+    return `<div class="rally-tab"><div class="mod-only">Rally · not game settings</div>` + rows +
       (has ? srow("Change it", buttons) : "") +
       (has ? srow("Ping in game", combo("showPing", onoff(), S.state.showPing !== false, 0.9), "the ms counter, top left") : "") +
       (has ? srow("Lock cursor to window", combo("lockCursor", onoff(), S.state.lockCursor !== false, 0.9), "for edge panning; Alt+Tab frees it") : "") +
-      (has ? rulesRow() : "") +
+      (installed("kr1") ? rulesRow() : "") +
       modLine() + why +
       `<div class="section-note ink">Close the game before changing co-op. ${removeNote}</div></div>`;
   }
-  // TASK-710 (t710 spec 3.3): the rules, classic_coop in rally-settings.txt (the launcher reads it back each
+  // The rules, classic_coop in rally-settings.txt (the launcher reads it back each
   // time). Two wood buttons as one radio group; the note for the pick, the credit always, then the saves note.
-  // v5b (owner): Home's rules line lands on the Rules row: centred in its scrolling page (never the stage
+  // Home's rules line lands on the Rules row: centred in its scrolling page (never the stage
   // itself) and highlighted for a moment.
   const RULES_HL_MS = 2600;
   function rulesReveal(row) {
@@ -1394,7 +1421,7 @@
     const note = running ? `<div class="section-note ink warn-note">Close the game before changing the rules.</div>`
       : S.rulesBusy ? `<div class="section-note ink">Saving…</div>`
       : S.rulesError ? `<div class="section-note ink warn-note">${esc(S.rulesError)}</div>` : "";
-    // v5b: the row Home's rules line opened stays highlighted for RULES_HL_MS (through redraws)
+    // The row Home's rules line opened stays highlighted for RULES_HL_MS (through redraws)
     const hl = S.rulesHl && performance.now() - S.rulesHl < RULES_HL_MS ? " rs-hl" : "";
     return srow("Rules", `<div class="rs-pick" role="radiogroup" aria-label="Rules">${radio("okr")}${radio("classic")}</div>`, "the host's rules are everyone's rules", "rs-rules" + hl) + note +
       `<div class="section-note ink rs-note">${RULES_NOTE[cur]}</div>` +
@@ -1409,7 +1436,7 @@
       toast(`Rules: ${RULES[rulesId()]}. Takes effect the next time the game starts.`);
     }, e => { S.rulesBusy = false; S.rulesError = e && e.message ? e.message : String(e); render(); });
   }
-  // Addons (TASK-259): what the game will load from rally-addons, read only. The kinds and
+  // Addons: what the game will load from rally-addons, read only. The kinds and
   // reasons come from the launcher's twin of the mod's own scan.
   const ADDON_KIND = {
     look: ["ok", "Look", "only on your screen; other players don't need it"],
@@ -1422,8 +1449,8 @@
     call("addons_list", { game: "kr1" }).then(r => { S.addonsBusy = false; S.addons = r; render(); },
       e => { S.addonsBusy = false; S.addons = { error: e.message }; render(); });
   }
-  // SEC3: turning a Rules addon on sends the pin this screen showed; Rally checks it against
-  // the files as they are now.
+  // Turning a Rules addon on sends the pin shown on screen; Rally checks it against
+  // the files on disk.
   function reask(a) { return a.reconsent ? Object.assign({}, a, { enabled: false, kind: a.rawKind, why: null }) : a; }
   function setAddon(a) {
     S.addonBusy = true; S.addonAsk = null; S.addonError = null; render();
@@ -1432,7 +1459,7 @@
       toast(`${a.name} is ${a.enabled ? "off" : "on"} the next time the game starts`);
     }, e => { S.addonBusy = false; S.addonError = e.message; render(); });
   }
-  // "Add a mod" (TASK-314): Rally opens its own file picker; the page never sends a path.
+  // "Add a mod": Rally opens its own file picker; the page never sends a path.
   function importAddon(mode) {
     S.addonBusy = true; S.addonError = null; S.addonImport = null; render();
     call("addons_import", { mode }).then(r => {
@@ -1454,7 +1481,7 @@
       `${r.unchanged ? `, ${r.unchanged} unchanged game files left out` : ""}. ${r.kind === "rules" ? testedTag(r) + ". " + TESTED_NOTE : ""} Only add mods from places you trust.</div>` +
       `<div class="section-note">${list("Not imported:", r.notImported)}${list("Program files Rally doesn't use:", r.programFiles)}${list("Files of a type the game doesn't use:", r.otherTypes)}${script}</div>`;
   }
-  // Owner 2026-12-24: adding other mods and towers doesn't work yet, so the tab is greyed out with
+  // Adding other mods and towers doesn't work yet, so the tab is greyed out with
   // a Coming soon badge and its controls are off. addonsTab and the C# handlers stay for later.
   const ADDONS_SOON = true;
   const SOON_BADGE = `<span class="soon-badge">Coming soon</span>`;
@@ -1485,7 +1512,7 @@
     // Rule C1: past a cap every addon is off and nothing is listed, so the note alone says why.
     if (r.capped) return head + note + where + buttons;
     const rows = r.addons.map(a0 => {
-      // SEC4: an addon whose kind or files changed since the yes is on in enabled.json but the
+      // An addon whose kind or files changed since approval is on in enabled.json but the
       // game refuses it. Asking again shows it as the off addon it now is, with its new kind.
       const a = a0.reconsent && S.addonAsk === a0.id ? reask(a0) : a0;
       const [dot, label, about] = ADDON_KIND[a.kind] || ADDON_KIND.unchecked;
@@ -1499,26 +1526,26 @@
       const sw = a.enabled ? btn("Turn off", "addontoggle", { arg: a.id, scale: 0.5, cls: "sm", disabled: busy }) +
           (a.reconsent ? btn("Ask again", "addonreask", { arg: a.id, scale: 0.5, cls: "sm", disabled: busy || !canAgain, title: canAgain ? "Turn it on again as it is now" : "Can't load: " + (a.blocked || "its files can't be checked now; refresh") }) : "")
         : btn("Turn on", "addontoggle", { arg: a.id, scale: 0.5, cls: "sm", disabled: busy || !canOn, title: canOn ? "" : offWhy });
-      // A Rules addon runs code and changes how the game plays. Turning one on shows the consent
-      // words (SEC1; Look addons run no code, so not for them) and, both ways, that friends must match.
+      // A Rules addon runs code and changes gameplay. Turning one on shows the consent
+      // warning (Look addons run no code) and notes that friends must match.
       const consent = a.enabled || a.kind !== "rules" ? "" : `<b>This add-on runs code on your PC with the same access you have, including your files and your Steam account while the game runs. Only turn it on if you trust where it came from.</b> `;
       const ask = S.addonAsk === a.id
         ? `<div class="ink kind ask">${consent}${a.enabled ? "Every player must turn it off too" : `Every player needs it on too, at v${esc(a.version)}`}, or the game refuses the join. ${testedTag(a)}. ${TESTED_NOTE}` +
           `<div class="ask-row">${btn(a.enabled ? "Turn off" : "Turn on", "addonset", { arg: a.id, scale: 0.5, cls: "sm", disabled: busy })}${btn("Cancel", "addoncancel", { scale: 0.5, cls: "sm" })}</div></div>`
         : `<div class="ink kind"><span class="dot ${dot}"></span>${esc(text)}${a.kind === "rules" ? " · " + testedTag(a) : ""}${a.blocked ? " · Can't turn on: " + esc(a.blocked) : unpinned && !a.enabled ? " · " + esc(offWhy) : ""}</div><div class="sw">${sw}</div>`;
-      // <bdi>: a name's own direction marks can't reorder the rest of the line (S259L-5).
+      // <bdi>: a name's own direction marks can't reorder the rest of the line.
       return `<div class="srow"><div class="k ink"><bdi>${esc(a.name)}</bdi><small>v${esc(a.version)} · ${esc(a.id)} · ${a.enabled ? "On" : "Off"}</small></div>${ask}</div>`;
     }).concat(r.others.map(o =>
       `<div class="srow"><div class="k ink"><bdi>${esc(o.folder)}</bdi><small>folder</small></div><div class="ink kind"><span class="dot off"></span>${esc(o.why)}</div></div>`)).join("");
     const rules = r.addons.filter(a => a.enabled && a.kind === "rules").length;
     const summary = rules ? `<div class="section-note ink warn-note">${rules} Rules addon${rules > 1 ? "s" : ""} on: every player needs the same Rules addons at the same versions, or the game refuses the join.</div>` : "";
     const unread = r.enabledUnreadable ? `<div class="section-note ink warn-note">enabled.json isn't a list the game can read, so every addon is off. Delete it to start over.</div>` : "";
-    // CM4/SEC1: the note goes wherever a Tested tag shows.
+    // Show the tested disclaimer wherever a Tested tag appears.
     const testedNote = r.addons.some(a => a.kind === "rules") ? `<div class="section-note ink">${TESTED_NOTE}</div>` : "";
     // The list takes the room the notes leave above the buttons, and scrolls inside it.
     return `<div class="addons-tab">` + head + (S.addonImport ? importReport(S.addonImport) : "") + (rows ? `<div class="games-list addons-list">${rows}</div>` : `<div class="section-note ink">The folder has no addons.</div>`) +
       testedNote + summary + unread + note +
-      // <bdi>: a refusal can name an entry from a downloaded file (CM2.3, S259L-5).
+      // <bdi>: a refusal can name an entry from a downloaded file.
       (S.addonError ? `<div class="section-note ink warn-note"><bdi>${esc(S.addonError)}</bdi></div>` : "") +
       `<div class="section-note ink">New addons start off. Close the game before switching; changes count the next time it starts.</div></div>` +
       buttons;
@@ -1548,20 +1575,20 @@
       `<div class="save-row">${btn("Uninstall Rally", "uninstall", { scale: 0.6, cls: "sm", disabled: !!S.uninstalling || !!uninstallBusy(), title: uninstallBusy() || "" })}</div>` +
       (uninstallBusy() ? `<div class="section-note ink">${esc(uninstallBusy())}</div>` : "");
   }
-  // WARDEN-192: no uninstall while an update downloads or co-op is being changed.
+  // No uninstall while an update downloads or co-op is being changed.
   function uninstallBusy() {
     if (S.updBusy) return "Uninstall waits until the launcher update has finished.";
     if (S.modBusy) return "Uninstall waits until co-op has finished installing, updating or removing.";
     return null;
   }
-  // The mod's in-game ms counter (TASK-300c): rally-settings.txt in Kingdom Rush's save folder.
+  // The mod's in-game ms counter: rally-settings.txt in Kingdom Rush's save folder.
   function setShowPing(on) {
     call("coop_options_set", { showPing: on }).then(r => {
       S.state.showPing = r.showPing; render();
       toast(r.showPing ? "The ms counter shows in game" : "The ms counter is hidden in game");
     }, e => { render(); fail(e); });
   }
-  // w24c: lock_cursor in the same file (default on; the mod keeps the cursor in the window for edge panning).
+  // lock_cursor in the same file (default on; the mod keeps the cursor in the window for edge panning).
   function setLockCursor(on) {
     call("coop_options_set", { lockCursor: on }).then(r => {
       S.state.lockCursor = r.lockCursor; render();
@@ -1631,7 +1658,7 @@
         // A game button holds a short word; the Version line beside it names the version.
         : b(pri, game ? "Update" : `Update to v${u.latest}`, "updask", "", !!S.modBusy);
     }
-    // TASK-176 step 9: the last check failed, so the line above is from the check before it.
+    // The last check failed, so the line above is from the check before it.
     if (u && u.message && /^(newer|same|older)$/.test(u.state)) h += `<span class="upd-note">${esc(u.message)}</span>`;
     if (S.updError) h += `<span class="upd-note warn">${esc(S.updError)}</span>` +
       (S.state && S.state.releasePage ? b(sec, "Release page", "relpage") : "");
@@ -1713,7 +1740,7 @@
   }
 
   // ---------- About ----------
-  // Where text may go on the book art, in the frame's own pixels (TASK-311). Measured on the
+  // Where text may go on the book art, in the frame's own pixels. Measured on the
   // KR1, Frontiers and Origins books, which share this layout: inside the vine borders, clear
   // of the left page's corner flourish, above the name plate (left) and the ornament (right).
   const BOOK_LEFT = [250, 98, 340, 368], BOOK_RIGHT = [708, 98, 352, 360], BOOK_PLATE = [300, 478, 194, 46];
@@ -1731,7 +1758,7 @@
       pages.forEach(p => { p.style.fontSize = fs + "px"; });
     }
   }
-  // w25b-07: the About book's pitch and the version's feature list (the audit's A1), also the plain About's pitch.
+  // The About book's pitch and the version's feature list, also the plain About's pitch.
   const ABOUT_PITCH = "Play Kingdom Rush, Frontiers and Origins together on one world map, each on your own PC, over Steam.";
   const ABOUT_FEATURES = [
     "One world map for all three games",
@@ -1774,10 +1801,12 @@
 
   // ---------- modal (locate) ----------
   const MOD_ASK = {
-    install: ["Install co-op", "Install co-op into Kingdom Rush? The launcher changes the game's own file and keeps a copy of the original next to it first. Close the game before you go on.", "Install"],
-    update: ["Update co-op", "Put the new co-op version into Kingdom Rush? Every player needs the same version to play together. Close the game before you go on.", "Update"],
-    remove: ["Remove co-op", "Take co-op out of Kingdom Rush and put back the original game file? Your saves are not touched. Close the game before you go on.", "Remove"],
+    install: ["Install co-op", n => `Install co-op into ${n}? The launcher changes the game's own file and keeps a copy of the original next to it first. Close the game before you go on.`, "Install"],
+    update: ["Update co-op", n => `Put the new co-op version into ${n}? Every player needs the same version to play together. Close the game before you go on.`, "Update"],
+    remove: ["Remove co-op", n => `Take co-op out of ${n} and put back the original game file? Your saves are not touched. Close the game before you go on.`, "Remove"],
   };
+  // The games the asked action changes (every found game that needs it), named for the modal.
+  const modAskNames = a => { const l = modTargets(a); return l.length ? gameNames(l) : "Kingdom Rush"; };
   function modal() {
     const ask = S.modal && S.modal.indexOf("mod-") === 0 ? MOD_ASK[S.modal.slice(4)] : null;
     if (S.modal !== "locate" && !ask) return "";
@@ -1785,7 +1814,7 @@
     const [w, h] = size(g, "panel_wide", sc);
     const close = `<button class="close-x" data-act="modal" data-arg="" style="right:${44 * sc}px;top:${46 * sc}px" aria-label="Close">${spr(g, "close", 1)}<span class="h">${spr(g, "close_hover", 1)}</span></button>`;
     const title = ask ? ask[0] : "Locate a game";
-    const body = ask ? `<div class="note ink" style="font-size:16px">${esc(ask[1])}</div>`
+    const body = ask ? `<div class="note ink" style="font-size:16px">${esc(ask[1](modAskNames(S.modal.slice(4))))}</div>`
       : `<div class="note ink" style="font-size:16px">Choose the game's folder, the one with its .exe in it. The launcher checks the file is a supported game before using it.</div>`;
     const actions = (ask ? btn(ask[2], "mod", { arg: S.modal.slice(4) }) : btn("Browse…", "browse")) + btn("Cancel", "modal", { arg: "" });
     return `<div class="backdrop" data-act="modal" data-arg=""></div>` +
@@ -1824,7 +1853,7 @@
       `<button class="${S.s === k ? "active" : ""}" data-act="nav" data-arg="${k}">${l}</button>`).join("")}</span></div><div class="pbody">${body}</div></div>`;
   }
 
-  // ---------- startup: the first scan (TASK-302) ----------
+  // ---------- startup: the first scan ----------
   // No game art is read yet, so the launcher's own dark and gold, and a bar that moves while
   // the launcher looks (the scan reports no steps, so the bar doesn't claim a percentage).
   const BOOT_NOTE = "Fan-made co-op for the games on your PC. Not made or endorsed by Ironhide Game Studio.";
@@ -1837,7 +1866,7 @@
         : `<div class="boot-bar"><i></i></div><div class="boot-sub">${esc(bootText()[1])}</div>`) +
       `</div><div class="boot-foot">${esc(BOOT_NOTE)}</div></div>`;
   }
-  // TASK-683: the world map is built while this screen shows (world_status, fixed texts and a
+  // The world map is built while this screen shows (world_status, fixed texts and a
   // number only); updated in place so the bar's animation never restarts.
   function bootText() {
     const w = S.world;
@@ -1872,9 +1901,9 @@
     } else {
       if (!document.getElementById("bgroot")) stage.innerHTML = `<div id="bgroot"></div><div id="ui"></div><div id="lcroot"></div><div id="wbroot"></div>`;
       const scr = { games: screenGames, coop: screenCoop, settings: screenSettings, changelog: screenChangelog, about: screenAbout }[S.s] || screenGames;
-      // Board 41 (TASK-553): Home has no Friends column and keeps no room for one.
+      // Home has no Friends column and keeps no room for one.
       let fafter = "";
-      // TASK-710: a rules radio keeps the keyboard focus through a redraw (Settings' own reads answer after the rules line opened it).
+      // A rules radio keeps the keyboard focus through a redraw (Settings' own reads answer after the rules line opened it).
       const fa = document.activeElement, rf = fa && fa.closest && fa.closest('.rs-pick [role="radio"]') ? fa.dataset.arg : "";
       document.getElementById("ui").innerHTML = topbar() + scr() + modal() + fafter +
         (S.toast ? `<div class="toast">${esc(S.toast)}</div>` : "");
@@ -1891,7 +1920,7 @@
     if (S.s === "changelog" && !loading) fillChangelog();
     if (S.s === "about" && !loading && !plain) fitBook();
     if (S.s === "games" && !loading && !plain) { fit(); fitTitles(); fitMarkers(); }   // fit first: the nav's place (--wb-clear)
-    // Only Home with art shows progress; the plain page never asks (r1: it asked every 2 s, S554-8).
+    // Only Home with art shows progress; the plain page never asks.
     if (S.s === "games" && !loading && !plain && drawnScreen !== "games") progressWant = true;
     if (!loading && !plain) askProgress();
     if (!loading && !plain) fitLabels(stage);
@@ -1921,22 +1950,24 @@
     st.style.setProperty("--by", `${BY}px`);
     st.style.setProperty("--cov", String(cov));
     // The window buttons keep their window size (3 x 46 px) while the stage scales: the stage
-    // width they cover, plus a margin, for rows that must stay clear of them (TASK-294). The
+    // width they cover, plus a margin, for rows that must stay clear of them. The
     // buttons sit at the window's edge, BX past the stage's.
     st.style.setProperty("--wb-clear", `${Math.max(0, 3 * 46 + 16 - BX * s) / s}px`);
     syncWorld();
   }
 
-  // Reads co-op's state from the injector (--status), for the installed KR1 only.
+  // Reads co-op's state from the injector (--status), for each found co-op game.
   function refreshMod() {
-    if (!installed("kr1") || !inst().available || S.modBusy) { S.mod = null; return; }
-    call("mod_status", { game: "kr1" }).then(r => { S.mod = r; render(); },
-      e => { S.mod = null; S.modError = S.modError || e.message; render(); });
+    const list = coopGames();
+    Object.keys(S.mods).forEach(k => { if (!list.includes(k)) delete S.mods[k]; });
+    if (!inst().available || S.modBusy) { S.mods = {}; return; }
+    list.forEach(k => call("mod_status", { game: k }).then(r => { S.mods[k] = r; render(); },
+      e => { delete S.mods[k]; S.modError = S.modError || e.message; render(); }));
   }
   function applyState(st, quiet) {
     if (st && worldLatest && (!st.world || (st.world.gen | 0) < (worldLatest.gen | 0))) st.world = worldLatest;
     S.state = st; S.scanning = false;
-    progressWant = true;   // a scan can find or lose a game: progress again (TASK-554)
+    progressWant = true;   // a scan can find or lose a game: progress again
     gameFont();
     afterUpdate(st);
     loadExtras();
@@ -1961,7 +1992,7 @@
     if (S.s === "settings" && !S.settingsGame && list.length) { loadSettings(list[0]); return; }
     render();
   }
-  // ---------- the world map build (TASK-646): a small bar while the launcher builds the sea ----------
+  // ---------- the world map build: a small bar while the launcher builds the sea ----------
   // between the three maps from the player's own games. world_status carries a state word and
   // step numbers only; the bar shows fixed texts, never a value from the launcher as HTML.
   const WORLD_POLL_MS = 400, WORLD_DONE_MS = 2500;
@@ -2007,7 +2038,7 @@
     if (su.reapplyDue && !S.reapplying) {
       S.reapplying = true; S.modBusy = "update";
       setTimeout(() => call("coop_reapply").then(r => {
-        S.modBusy = null; S.mod = null;
+        S.modBusy = null; S.mods = {};
         const res = r.reapply || [], bad = res.filter(x => x.result === "failed"), done = res.filter(x => x.result === "updated");
         if (bad.length) S.modError = bad.map(x => `Co-op wasn't updated in ${x.title}: ${x.message} Try Update in Settings, Rally.`).join(" ");
         else S.modNote = res.filter(x => x.message).map(x => x.message).join(" ") || null;
@@ -2044,23 +2075,37 @@
       S.dirty.forEach(k => { values[k] = S.settings[k]; });
       call("settings_save", { game: g, values }).then(r => {
         S.dirty = new Set();
-        if (S.settingsInfo) S.settingsInfo.exists = true;   // a missing file was just made (TASK-323b)
+        if (S.settingsInfo) S.settingsInfo.exists = true;   // a missing file was just made
         toast(r.changed.length ? `Saved to ${G(g).title}'s settings` : "Nothing to change: the file already has these values");
       }, fail);
     },
     rescan: () => { S.modError = null; scan().then(() => toast("Looked through your Steam libraries again")); },
     modask: a => { if (MOD_ASK[a] && !S.modBusy) go({ modal: "mod-" + a }); },
-    mod: a => {
+    // One click changes every found game that needs it, one after another; the first
+    // failure stops there (the games before it keep the change) and names the game.
+    mod: async a => {
       if (!MOD_ASK[a] || S.modBusy || S.updBusy) return;
-      S.modal = null; S.modBusy = a; S.modError = null; S.modNote = null; writeHash(); render();
-      call("mod_" + a, { game: "kr1" }).then(r => {
-        S.modBusy = null; S.mod = r.mod; S.modNote = r.mod.message || null;
-        applyState(r);
-        toast({ install: "Co-op is installed", update: "Co-op is updated", remove: "Co-op is removed" }[a]);
-      }, e => {
-        S.modBusy = null; S.modError = e.message; S.mod = null;
-        scan();
-      });
+      const list = modTargets(a);
+      if (!list.length) list.push("kr1");   // nothing to change: the launcher's own refusal says why
+      S.modal = null; S.modBusy = a; S.modStep = null; S.modError = null; S.modNote = null; writeHash(); render();
+      let last = null;
+      const notes = [];
+      for (let i = 0; i < list.length; i++) {
+        if (list.length > 1) { S.modStep = [i + 1, list.length]; render(); }
+        try {
+          last = await call("mod_" + a, { game: list[i] });
+          S.mods[list[i]] = last.mod;
+          if (last.mod && last.mod.message) notes.push(last.mod.message);
+        } catch (e) {
+          S.modBusy = null; S.modStep = null; S.mods = {};
+          S.modError = (list.length > 1 ? G(list[i]).title + ": " : "") + e.message;
+          scan();
+          return;
+        }
+      }
+      S.modBusy = null; S.modStep = null; S.modNote = notes.join(" ") || null;
+      applyState(last);
+      toast({ install: "Co-op is installed", update: "Co-op is updated", remove: "Co-op is removed" }[a]);
     },
     logs: () => call("open_logs").catch(fail),
     addonsrefresh: () => { if (!S.addonsBusy) { S.addons = null; S.addonAsk = null; S.addonError = null; loadAddons(); render(); } },
@@ -2101,7 +2146,7 @@
     rally: () => { if (!rallyWhy()) rally(); },
     store: a => { if (a === "krf" || a === "kro") call("store_open", { game: a }).catch(fail); },
     launchclose: () => { if (S.launch && S.launch.done) { S.launch = null; render(); } },
-    // TASK-315 c: Rally asks in its own window, then closes and removes itself.
+    // Rally asks in its own window, then closes and removes itself.
     uninstall: () => {
       if (S.uninstalling || uninstallBusy()) return;
       S.uninstalling = true; render();
@@ -2132,9 +2177,9 @@
       if (a !== "rally") S.sel = a;
       render();
     },
-    // TASK-701: back to the world map (one game found); a pin of a game not in the map.
+    // Back to the world map (one game found); a pin of a game not in the map.
     wback: () => toOverview(),
-    // TASK-710: Home's rules line opens Settings, Rally, focus on the picked rules; the radios pick.
+    // Home's rules line opens Settings, Rally, focus on the picked rules; the radios pick.
     rules: () => {
       S.tab = "coop"; S.rulesFocus = true; ACT.nav("settings");
     },
@@ -2181,7 +2226,7 @@
   addEventListener("resize", () => { fit(); if (S.s === "games" && document.querySelector(".mk")) fitMarkers(); });
   // Esc on Home's zoomed world map: back to the overview (a dialog takes Esc first).
   addEventListener("keydown", e => { if (e.key === "Escape" && S.s === "games" && !S.modal && wView !== "overview") toOverview(); });
-  // TASK-710: Left/Right move the focus between the two rules radios (Space/Enter picks, as any button).
+  // Left/Right move the focus between the two rules radios (Space/Enter picks, as any button).
   stage.addEventListener("keydown", e => {
     const t = e.target.closest && e.target.closest('.rs-pick [role="radio"]');
     if (!t || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
@@ -2189,10 +2234,10 @@
     const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
     if (n) { e.preventDefault(); n.focus(); }
   });
-  // Back from the game: its co-op save may have changed (TASK-554).
+  // Back from the game: its co-op save may have changed.
   addEventListener("focus", () => { progressWant = true; askProgress(); });
 
-  // ---------- the window's own title bar (TASK-283) ----------
+  // ---------- the window's own title bar ----------
   // A press in the top 32 px where no control sits, or on the top edge, starts the system's own
   // move or size; the launcher checks the left button is still down, and tells a double-click
   // (maximize) from a drag itself. Controls under the bar keep their clicks.
@@ -2217,6 +2262,6 @@
   readHash();
   writeHash();
   render();
-  watchWorld();   // TASK-683: the loading screen shows the world map's build (the scan waits for it)
+  watchWorld();   // the loading screen shows the world map's build (the scan waits for it)
   scan();
 })();

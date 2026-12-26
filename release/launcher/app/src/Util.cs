@@ -10,7 +10,7 @@ namespace CoopLauncher
 {
     internal static class AppInfo
     {
-        // The mod's name (owner, 2026-12-16), in one place. The exe and data folder names stay neutral.
+        // The mod's name, in one place. The exe and data folder names stay neutral.
         public const string DisplayName = "Rally";
         public const string DataFolderName = "CoopModLauncher";
         public const string Version = BuildInfo.Version;   // from the repo's VERSION file
@@ -28,20 +28,20 @@ namespace CoopLauncher
                 return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DataFolderName);
             }
         }
-        // For tests (TASK-671, the rig's world build): runs before the real data folder is looked
+        // For tests (the rig's world build): runs before the real data folder is looked
         // up, so the test exe can refuse the lookup; always null in the launcher.
         internal static Action TestOnDataDir { get; set; }
 #if RIG_SHOTS
-        // TASK-671 (f), the test exe's shot run only (tests/RigShots.cs). build.ps1 defines RIG_SHOTS
+        // The test exe's shot run only (tests/RigShots.cs). build.ps1 defines RIG_SHOTS
         // for the test compile only, never for a player exe, and scans every player exe for these
-        // names. The data folder (fenced in the repo's studio\test-reports\_lshots), the launcher
+        // names. The data folder (fenced in the repo's test-reports\_lshots), the launcher
         // build whose ui\ and WebView2 DLLs the page uses, the save folder Home's progress reads
         // (null: the real one), and the last word on the games found (null: as detected).
         internal static string RigShotsDataDir { get; set; }
         internal static string RigShotsAppDir { get; set; }
         internal static string RigShotsSaveFolder { get; set; }
         internal static Func<Dictionary<string, FoundGame>, Dictionary<string, FoundGame>> RigShotsGames { get; set; }
-        // TASK-683: called on the world worker after each build step (null: nothing); the shot run holds
+        // Called on the world worker after each build step (null: nothing); the shot run holds
         // the last building step here so "3_building" is shot while the world still builds.
         internal static Action<int> RigShotsWorldStep { get; set; }
 #endif
@@ -63,9 +63,9 @@ namespace CoopLauncher
         public Dictionary<string, string> located = new Dictionary<string, string>();
         public bool checkUpdates = true;   // Settings, Launcher: "Check for updates" (a missing key stays on)
 #if FRIENDS
-        // TASK-379: FRIENDS builds only. A build without them drops both keys from launcher.json on its next save.
-        public bool steamFriends = false;  // TASK-313 R6: the Steam friends helper; the Friends panel's first-run note and switch turn it on
-        public List<string> friendMutes = new List<string>();   // TASK-313 L2: muted friends' Steam IDs; never logged or exported
+        // FRIENDS builds only. A build without them drops both keys from launcher.json on its next save.
+        public bool steamFriends = false;  // the Steam friends helper; the Friends panel's first-run note and switch turn it on
+        public List<string> friendMutes = new List<string>();   // muted friends' Steam IDs; never logged or exported
 #endif
         public string discordInvite = "";  // the Discord invite link (DiscordLink.Valid); empty hides it
 
@@ -89,7 +89,7 @@ namespace CoopLauncher
             return new LauncherConfig();
         }
 
-        // Every change to a LauncherConfig and every save hold this one lock (TASK-313 4c review):
+        // Every change to a LauncherConfig and every save hold this one lock:
         // the temp file name is shared, so two saves at once would collide.
         public static readonly object SaveLock = new object();
 

@@ -5,7 +5,7 @@
 
 local M = {}
 
--- TASK-380: the MENU's FRIENDS button (TASK-313 friends tab) waits for
+-- The MENU's FRIENDS button (friends tab) waits for
 -- account linking and Steam friends lists; until then the lobby has no way
 -- into the tab. Set true to bring the button back; M.show_friends is kept.
 local SHOW_FRIENDS = false
@@ -52,7 +52,7 @@ local function log(fmt, ...)
   pcall(logger_log.info, fmt, ...)
 end
 
--- A Steam ID for an info line (TASK-188 S188-8a: info lines go to the peer
+-- A Steam ID for an info line (info lines go to the peer
 -- and into copied logs): only its last 4 digits, as in mod/net. Anything that
 -- is not an all-digit ID (a loopback key, "?") is shown as is.
 local function short_sid(v)
@@ -97,7 +97,7 @@ local function load_dependencies()
     return false
   end
 
-  -- In-level "NOT ENOUGH GOLD" notice (TASK-089) listens to lockstep.
+  -- In-level "NOT ENOUGH GOLD" notice listens to lockstep.
   pcall(function() require("mod.ui.gold_notice").attach(lockstep) end)
 
   -- Install main hooks (for love.update/love.draw interception)
@@ -109,8 +109,7 @@ local function load_dependencies()
     end
   end)
 
-  -- DON'T load luasteam here - let steam_host.lua handle it
-  -- We'll get Steam info from the transport layer after it initializes
+  -- Steam info comes from the transport layer after it initializes
   Steam = nil
   log("Steam will be initialized by transport layer")
 
@@ -153,15 +152,10 @@ end
 -- Native UI Helpers
 --------------------------------------------------------------------------------
 
--- TASK-336j: every view is laid out in the map's panel units: the panel is
--- 720x570 and text uses the map's font units (screen_map.lua:59
--- ref_h 1080). In a level the game loads its atlases for GUI_REF_H 768
--- (game_gui.lua:73), so options_bg_notxt, the wood buttons and the header
--- come out 768/1080 the size (the log's "panel size 512x405") while the rows
--- kept their 720x570 places: the Onward screen's STEAM STORE sat off the
--- panel and the lobby rows ran into READY, the hint and CLOSE. fit_panel
--- draws the panel's sprite at PANEL_W wide (KView image_scale, kui.lua:676,
--- :839), 570 high, and M.unit_k scales the game's own views to map size.
+-- Every view is laid out in the map's panel units (720x570, map font units,
+-- ref_h 1080). In a level the game loads its atlases for GUI_REF_H 768, so
+-- its sprites come out 768/1080 the size; fit_panel draws the panel's sprite
+-- at PANEL_W wide and M.unit_k scales the game's own views back to map size.
 local PANEL_W = 720
 local MAP_REF_H = 1080
 M.unit_k = 1        -- map size / this screen's sprite size (1 on the map)
@@ -193,8 +187,7 @@ end
 
 -- The panel's header (GGPanelHeader), centred at the top at y. Without
 -- GGPanelHeader the view has no header and still builds: no plain-text
--- stand-in (the mod's no-fallback rule). The old fallback called
--- create_label above its definition, so it threw and the view never built.
+-- stand-in.
 local function add_header(text, width, y)
   if not GGPanelHeader then
     log("ERROR: GGPanelHeader is nil; view built without its header")
@@ -217,7 +210,7 @@ local function create_label(text, width, height, font_size)
   lbl.font_size = (font_size or 14) * rs
   lbl.text_align = "center"
   lbl.vertical_align = "middle"
-  -- TASK-311: text drawn at the panel's own scale (fit_panel). The map's
+  -- Text drawn at the panel's own scale (fit_panel). The map's
   -- font_scale (h/1080) drew it small and magnified, soft below 1080p.
   if M.panel_scale then lbl._font_scale = M.panel_scale end
   return lbl
@@ -227,13 +220,13 @@ end
 -- UI State Builders
 --------------------------------------------------------------------------------
 
--- TASK-300b: ms to the host, in the level HUD and the lobby rows.
+-- Ms to the host, in the level HUD and the lobby rows.
 local function get_ping_display()
   local ok, pd = pcall(require, "mod.ui.ping_display")
   return ok and type(pd) == "table" and pd or nil
 end
 
--- TASK-429d: the power 1 pick (rain or thunder) and the level button's look.
+-- The power 1 pick (rain or thunder) and the level button's look.
 -- Resolved once (M.update runs every frame): nil = not tried yet, false =
 -- failed to load (logged once), else the module.
 local thunder_pick_mod = nil
@@ -246,7 +239,7 @@ local function get_thunder_pick()
   return thunder_pick_mod or nil
 end
 
--- TASK-479: the tower wheel's pages (ui/tower_pages.lua). Resolved once.
+-- The tower wheel's pages (ui/tower_pages.lua). Resolved once.
 local tower_pages_mod = nil
 local function get_tower_pages()
   if tower_pages_mod == nil then
@@ -257,7 +250,7 @@ local function get_tower_pages()
   return tower_pages_mod or nil
 end
 
--- TASK-488: the hero room's pages per game (ui/hero_pages.lua). Resolved once.
+-- The hero room's pages per game (ui/hero_pages.lua). Resolved once.
 local hero_pages_mod = nil
 local function get_hero_pages()
   if hero_pages_mod == nil then
@@ -268,7 +261,7 @@ local function get_hero_pages()
   return hero_pages_mod or nil
 end
 
--- TASK-702: KR1 hero room skill panel (ui/kr1_hero_skills.lua). Resolved once.
+-- KR1 hero room skill panel (ui/kr1_hero_skills.lua). Resolved once.
 local kr1_skills_mod = nil
 local function get_kr1_skills()
   if kr1_skills_mod == nil then
@@ -279,7 +272,7 @@ local function get_kr1_skills()
   return kr1_skills_mod or nil
 end
 
--- TASK-708: tutorial balloons hidden during the hero intro
+-- Tutorial balloons hidden during the hero intro
 -- (ui/intro_balloons.lua). Resolved once.
 local intro_balloons_mod = nil
 local function get_intro_balloons()
@@ -291,7 +284,7 @@ local function get_intro_balloons()
   return intro_balloons_mod or nil
 end
 
--- TASK-704: Origins hero spell HUD button (ui/kro_ult_hud.lua). attach()
+-- Origins hero spell HUD button (ui/kro_ult_hud.lua). attach()
 -- needs game_gui loaded, so it is retried until it hooks. Keyed on the live
 -- game_gui table: fuse_switch.drop_screens reloads it on a game switch, and
 -- the new table needs the hooks again.
@@ -310,7 +303,7 @@ local function attach_kro_ult()
   if ok and hooked == true then kro_ult_attached = gg end
 end
 
--- TASK-718: the in-battle item bag (ui/shop_bag_hud.lua), latched exactly as
+-- The in-battle item bag (ui/shop_bag_hud.lua), latched exactly as
 -- kro_ult above: keyed on the live game_gui table, retried until attach()
 -- hooks it. attach() wraps that table's update (the bag's tick(dt), once a
 -- frame), keypressed (on_key: Q, Tab, F1-F6, Esc) and deselect_all, so the
@@ -332,8 +325,7 @@ local function attach_shop_bag()
   if ok and hooked == true then shop_bag_attached = gg end
 end
 
--- A ported hero in a player row (TASK-360d; TASK-488 step 2: picked on the
--- hero room's pages, ui/hero_pages.lua, no longer in the lobby): its
+-- A ported hero in a player row (picked on the hero room's pages): its
 -- roster row (xgame_heroes.ROSTER, exact id; roster literals only) and the
 -- module, or nil.
 local function ported_row(t)
@@ -352,7 +344,7 @@ local function ported_name(t)
 end
 
 -- The loaded frame of a ported hero's home-game portrait, or nil (then no
--- portrait, P5: no stand-in art). Loads it on first use
+-- portrait: no stand-in art). Loads it on first use
 -- (xgame_heroes.lobby_portrait, once per session, from the player's own
 -- install). Either row, any screen.
 local function ported_portrait(t)
@@ -366,11 +358,11 @@ local function ported_portrait(t)
   return frame
 end
 
--- TASK-443u: a peer's hero away from Linirea, where it lives only in
+-- A peer's hero away from Linirea, where it lives only in
 -- hero_picks until the next start sets player_heroes: the pick the next
 -- start takes first (hero_picks.resolve steps 1-2, as autotest/runner.lua
 -- peers_ready counts it), or nil. Read from package.loaded only.
--- TASK-443u2: nil too when another row shows that hero or it is this
+-- Nil too when another row shows that hero or it is this
 -- side's own pick, as resolve's H5 step moves the later claim off it.
 local LOBBY_ROWS = 2   -- build_connected draws P1 and P2
 
@@ -413,7 +405,7 @@ local function picks_seq()
   return tonumber(hp.seq)
 end
 
--- S441-2: a peer that keeps switching picks rebuilds the rows at most once
+-- A peer that keeps switching picks rebuilds the rows at most once
 -- per PICKS_REBUILD_GAP s (the first change at once, the last within a gap).
 local PICKS_REBUILD_GAP = 0.2
 
@@ -431,7 +423,7 @@ end
 
 local PING_LABEL_W = 110
 
--- TASK-311 layout (panel units, options_bg_notxt 720x570).
+-- Layout (panel units, options_bg_notxt 720x570).
 -- Lines that can hold a Steam name (up to 32 characters, any script) are
 -- inset from the panel's frame and shrink to one line (GGLabel fit_lines,
 -- all/gg_views.lua:88-153) instead of running past it.
@@ -440,7 +432,7 @@ local LINE_MARGIN = 60
 -- ms label (ping_display: name's right + 14, at most panel - 16 - 110)
 -- never lands on it: 720/2 + 440/2 + 14 = 594 = 720 - 16 - 110.
 local NAME_ROW_W = 440
-local ROW_START_Y = 100     -- header plate at 40 ends near 90 (TASK-278 shots)
+local ROW_START_Y = 100     -- header plate at 40 ends near 90
 local ROW_STEP = 130
 -- The hint sits above CLOSE/DISCONNECT (centre sh - 90, top about sh - 122),
 -- and the client's READY button ends READY_GAP above the hint.
@@ -448,14 +440,14 @@ local HINT_OFFSET = 156     -- hint top = sh - 156, 20 high
 local HINT_H = 20
 local READY_GAP = 12
 local READY_H_DEFAULT = 76  -- options_button_bg size if the view has none
--- TASK-710 spec 3.6: the session's rules, read-only, under row 2's status
+-- The session's rules, read-only, under row 2's status
 -- line (row_y + 62, 20 high) and above the client's READY (top near 344).
 local RULES_Y = ROW_START_Y + ROW_STEP + 62 + 20 + 4
 local RULES_H = 20
 local RULES_COLOR = { 230, 224, 212, 255 }
 local RULES_NAMES = { okr = "One Kingdom Rebalanced", classic = "Classic Co-op" }
 
--- W34B-02: 3 to 6 seats. Two seats keep the rows above; more go in a
+-- 3 to 6 seats. Two seats keep the rows above; more go in a
 -- 2-column grid of compact cells (portrait left, three lines right) that
 -- ends above the rules line: 3 rows end at 100 + 2 * 70 + 62 = 302 < 316.
 -- One table: the main chunk is near Lua's 200-local limit.
@@ -551,8 +543,8 @@ local function clear_panel()
   if pd then pd.clear_lobby() end
 end
 
--- TASK-148: the player setting "save progress from other players' lobbies to
--- my co-op save" (docs/design/coop-save.md item 9), on by default. No
+-- The player setting "save progress from other players' lobbies to
+-- my co-op save", on by default. No
 -- checkbox sprite is loaded on the map screen, so it is an ON/OFF toggle in
 -- the READY button's style: gold options_button_bg_0002 = on, dark _0001 = off.
 -- The toggle is a GGButton, anchored at its centre (all/gg_views.lua:373-375),
@@ -560,10 +552,8 @@ end
 -- level with the text. Same centre placing as HOST/JOIN/CLOSE.
 local PROGRESS_TOGGLE_POS = { x = 118, y = 358 }
 local PROGRESS_TOGGLE_SCALE = 0.6               -- 194x76 -> 116x46
--- TASK-336j: the text wraps to two lines of font 13 (2 x 26.5 = 53 panel
--- units), which ran past the old 46-high box, and a 490-wide line could end
--- at x 680, on the frame (the wood ends near 673). Now 470 x 56, still
--- centred on the toggle (y 358), shrinking only if a line more is needed.
+-- The text wraps to two lines of font 13 (53 panel units); 470 x 56 keeps it
+-- inside the wood (which ends near x 673), centred on the toggle (y 358).
 local PROGRESS_TEXT_POS = { x = 190, y = 330 }
 local PROGRESS_TEXT_SIZE = { x = 470, y = 56 }
 local PROGRESS_TEXT_LINES = 2
@@ -606,10 +596,9 @@ local function add_progress_toggle(rebuild)
   M.panel:add_child(text)
 end
 
--- TASK-258: host's refused-joiner lines in HOSTING, below the status line
+-- Host's refused-joiner lines in HOSTING, below the status line
 -- (y 328) and above CANCEL (centre sh - HOST_CANCEL_DY).
--- TASK-311: HOSTING rows re-spaced so each label sits 26 above its value
--- (the Steam ID pair was 25 apart and touched; the lobby pair 35).
+-- HOSTING rows: each label sits 26 above its value.
 local HOST_LOBBY_LABEL_Y = 132
 local HOST_LOBBY_VALUE_Y = 158
 local HOST_SID_LABEL_Y = 194
@@ -617,16 +606,14 @@ local HOST_SID_VALUE_Y = 220
 local HOST_COPY_Y = 290           -- GGOptionsButton centre
 local HOST_STATUS_Y = 328
 local REFUSAL_LINE_Y = 360        -- host: below the status line, above CANCEL
--- TASK-311: 44 held two lines of font 12 only at 15 (2 x 24.4 > 44), and two
--- refusals with 32-character names (4 lines) shrank to 10. With CANCEL at
--- sh - 90 (top ~449, as CLOSE in the lobby) the box is 360..438: two lines
--- at full size, four at about 13 (fit_size).
+-- With CANCEL at sh - 90 (top ~449) the box is 360..438: two lines at full
+-- size, four at about 13 (fit_size).
 local REFUSAL_LINE_H = 78
 local HOST_CANCEL_DY = 90
--- TASK-319: MENU's message line, below HOST/JOIN (centre 180, about 31 down
+-- MENU's message line, below HOST/JOIN (centre 180, about 31 down
 -- to the art's edge) and above the help line (280).
 local MESSAGE_Y, MESSAGE_H = 232, 24
-local MESSAGE_MAX = 40            -- bytes; WARDEN-191: each text 40 or fewer
+local MESSAGE_MAX = 40            -- bytes; each text 40 or fewer
 
 local function build_menu()
   if not M.panel then return end
@@ -673,7 +660,7 @@ local function build_menu()
   help.colors.text = {160, 160, 160, 255}
   M.panel:add_child(help)
 
-  -- TASK-319: a short message from outside the lobby (show_message), red
+  -- A short message from outside the lobby (show_message), red
   -- like the join panel's error line, between the buttons and the help line.
   if M.message then
     M.message_label = fit_one_line(create_label(M.message,
@@ -685,8 +672,8 @@ local function build_menu()
 
   add_progress_toggle(build_menu)
 
-  -- TASK-313: FRIENDS and CLOSE share the bottom row, under JOIN and HOST.
-  -- TASK-380: with SHOW_FRIENDS off, CLOSE sits alone, centred.
+  -- FRIENDS and CLOSE share the bottom row, under JOIN and HOST;
+  -- with SHOW_FRIENDS off, CLOSE sits alone, centred.
   if SHOW_FRIENDS then
     local friends_btn = create_button("FRIENDS", function(self, button, x, y)
       pcall(function() S:queue("GUIButtonCommon") end)
@@ -811,7 +798,7 @@ local function build_hosting()
   M.panel:add_child(M.status_label)
   log("build_hosting: status_label added")
 
-  -- TASK-258: joiners refused for their build, for 30 s (filled by M.update).
+  -- Joiners refused for their build, for 30 s (filled by M.update).
   M.refusal_label = create_label("", sw - 80, REFUSAL_LINE_H, 12)
   M.refusal_label.pos = v(40, REFUSAL_LINE_Y)
   M.refusal_label.colors.text = {220, 80, 80, 255}
@@ -888,17 +875,17 @@ local function build_connected()
   local sw = M.panel.size.x
   local sh = M.panel.size.y
 
-  -- TASK-429d: the pick's answer now (M.update rebuilds when it changes).
+  -- The pick's answer now (M.update rebuilds when it changes).
   local tp_now = get_thunder_pick()
   local tp_ok, tp_wanted = false, false
   if tp_now then tp_ok, tp_wanted = pcall(tp_now.shown) end
   M._pick_wanted = tp_ok and tp_wanted == true
-  M._picks_seq = picks_seq()   -- TASK-443u: a peer's pick off Linirea
+  M._picks_seq = picks_seq()   -- a peer's pick off Linirea
 
   -- Header
   add_header("LOBBY", 170, 40)
 
-  -- Player list with hero selections: every seat, 2..6 (W34B-02).
+  -- Player list with hero selections: every seat, 2..6.
   local seats, pids = seat_count()
   M._built_seats = table.concat(pids, ",")
   local compact = seats > SEATS.min
@@ -958,7 +945,7 @@ local function build_connected()
     p_label.text_shadow = true
     M.panel:add_child(p_label)
 
-    -- "<ms> ms" right of the name (TASK-300b, ui/ping_display.lua); in a
+    -- "<ms> ms" right of the name (ui/ping_display.lua); in a
     -- compact cell at the status line's right end instead.
     local pd = get_ping_display()
     if pd then
@@ -982,7 +969,7 @@ local function build_connected()
     if not hero_template and not is_local then hero_template = peer_pick(pid) end
     local hero_portrait_num = nil
     local hero_display_name = "No hero selected"
-    -- TASK-360d: a ported hero's home portrait frame (never KR1's icon of
+    -- A ported hero's home portrait frame (never KR1's icon of
     -- the same number), or nil: then no portrait, as any hero without one.
     local ported_frame = nil
 
@@ -1066,9 +1053,8 @@ local function build_connected()
     status_label.colors.text = status_color
     M.panel:add_child(status_label)
 
-    -- TASK-429d: this player's power 1 pick, left of the portrait, only
-    -- while thunder is open in this lobby (ui/thunder_pick.lua). A compact
-    -- cell has no room for it (W34B-02): two seats only for now.
+    -- This player's power 1 pick, left of the portrait, only while thunder
+    -- is open in this lobby. A compact cell has no room: two seats only.
     if is_local and M._pick_wanted and not compact then
       local ok, err = pcall(tp_now.add, M.panel, row_y, {
         v = v, unit_k = M.unit_k, label = create_label, rebuild = build_connected })
@@ -1076,7 +1062,7 @@ local function build_connected()
     end
   end
 
-  -- TASK-710: the session's rules, both sides, no picker (owner ruling).
+  -- The session's rules, both sides, read-only.
   local rules = rules_text()
   M._rules_built = rules or false
   if rules then
@@ -1106,9 +1092,8 @@ local function build_connected()
       ready_btn = create_button(M.local_ready and "READY" or "READY UP", nil)
     end
     if ready_btn then
-      -- Top-centre anchor; its bottom ends READY_GAP above the hint (it
-      -- used to start at 365 and run into the hint, TASK-278 client shot).
-      -- TASK-336j: map size on every screen (create_button's are already).
+      -- Top-centre anchor; its bottom ends READY_GAP above the hint.
+      -- Map size on every screen (create_button's are already).
       at_map_size(ready_btn)
       local ready_h = ready_btn.size and ready_btn.size.y or READY_H_DEFAULT
       ready_btn.pos = v(sw / 2, sh - HINT_OFFSET - READY_GAP - ready_h * M.unit_k)
@@ -1147,8 +1132,7 @@ local function build_connected()
     end
   end
 
-  -- Hint text. Sentences, not " | ": the panel's font draws no "|" and left
-  -- a wide gap (TASK-278 shots).
+  -- Hint text. Sentences, not " | ": the panel's font draws no "|".
   local hint_text = "Use HERO ROOM to select your hero."
   if M.local_player_id == 1 then
     hint_text = hint_text .. " Close and pick a level."
@@ -1178,8 +1162,8 @@ local function build_connected()
 end
 
 --------------------------------------------------------------------------------
--- TASK-258: "can't join" view (joiner) and refused-joiner line (host).
--- Texts are docs/design/addons-and-versions.md R3. Reasons and fields come from
+-- "Can't join" view (joiner) and refused-joiner line (host).
+-- Reasons and fields come from
 -- transport.get_version_refusal() / get_recent_refusals(); every field there
 -- already passed version_check's shape checks (nil when it did not).
 --------------------------------------------------------------------------------
@@ -1189,17 +1173,15 @@ local VERSION_HEADER_W = 220
 local VERSION_FRIEND_Y = 105
 local VERSION_YOU_Y = 135
 local VERSION_MSG_POS = { x = 60, y = 175 }
--- TASK-311: 165 high shrank the longest addon list (6 lines of 32-character
--- ids and 16-character versions, then "and N more") to font 10.7 of 19.7.
 -- The button sits at sh - 90 (top ~449, as CLOSE in the lobby), so the box
 -- runs 175..425.
 local VERSION_MSG_SIZE = { x = 600, y = 250 }
 local VERSION_BUTTON_DY = 90
 local VERSION_MSG_FONT = 14
-local SHORT_BUILD_LEN = 6         -- R3 shows builds as 6 hex
-local MAX_ADDON_LINES = 6         -- R3: then "and N more"
+local SHORT_BUILD_LEN = 6         -- builds shown as 6 hex
+local MAX_ADDON_LINES = 6         -- then "and N more"
 local MAX_SHOWN_PATH = 60
-local MAX_SHOWN_ADDON_ID = 32     -- S258-3: host text on screen is clipped
+local MAX_SHOWN_ADDON_ID = 32     -- host text on screen is clipped
 local MAX_SHOWN_ADDON_VER = 16
 local MAX_SHOWN_NAME = 32
 local FRIEND_COLOR = {255, 150, 100, 255}   -- the lobby's peer colour
@@ -1219,7 +1201,7 @@ local HOST_REFUSAL_TEXT = {
   host_shadow = "files in your save folder change the co-op mod",
   content = "different game files; both need the same mods",
   custom_script = "different script mods; both need the same ones",
-  ruleset = "they started in Classic Co-op",   -- W15 fix-now 1 (TASK-710)
+  ruleset = "they started in Classic Co-op",
   bad = "version details this build can't read",
 }
 
@@ -1229,7 +1211,7 @@ local function get_version_check()
   return nil
 end
 
--- Host line for our own shadow files, by kind (TASK-259 WARDEN-179 b).
+-- Host line for our own shadow files, by kind.
 local HOST_SHADOW_TEXT = {
   boot = "a file in your boot folder changes the co-op mod; delete it, restart",
   capped = "too many files in your save folder to check",
@@ -1273,8 +1255,8 @@ local function clip(s, n)
   return cut .. "..."
 end
 
--- TASK-311: an error for a one-line label: no control characters (a newline
--- faked a second line) and cut by character, not by byte (see clip).
+-- An error for a one-line label: no control characters (a newline
+-- fakes a second line) and cut by character, not by byte (see clip).
 local function error_text(e, n)
   return clip((tostring(e):gsub("%c", " ")), n)
 end
@@ -1310,7 +1292,7 @@ local function parse_addons(a)
   return map, ids
 end
 
--- R3 addon lines: Missing / Different / Extra, at most MAX_ADDON_LINES.
+-- Addon lines: Missing / Different / Extra, at most MAX_ADDON_LINES.
 local function addon_lines(mine_a, host_a)
   local mine, mine_ids = parse_addons(mine_a)
   local host, host_ids = parse_addons(host_a)
@@ -1341,7 +1323,7 @@ local function addon_lines(mine_a, host_a)
   return table.concat(shown, "\n")
 end
 
--- TASK-287: the custom_script message. cs_name gives "" for none, nil for a
+-- The custom_script message. cs_name gives "" for none, nil for a
 -- script that side can't check; the name is already a short plain file name.
 local function script_lines(mine_cs, host_cs)
   local vc = get_version_check()
@@ -1369,8 +1351,7 @@ local function script_lines(mine_cs, host_cs)
     .. "Install the same ones on both, or remove them."
 end
 
--- TASK-405: on-screen campaign names (docs/design/fuse.md: release order,
--- never the series name). The one table for every One Kingdom refusal line.
+-- On-screen campaign names (release order, never the series name). The one table for every One Kingdom refusal line.
 local CAMPAIGN_NAMES = { kr2 = "Frontiers", kr3 = "Origins" }
 local CAMPAIGN_ORDER = { "kr2", "kr3" }
 
@@ -1397,21 +1378,60 @@ local function in_one_kingdom()
   return ok2 and on == true
 end
 
--- TASK-405 (fuse.md J3, WARDEN-281): version_check's "missing=<ids>" and
--- "version=<id>". A One Kingdom fuses every campaign this PC has, so a
--- missing one there is one we don't have. Outside a One Kingdom nothing else
--- is loaded, so the joiner may own it: tell them to start a One Kingdom,
--- never that they don't have it. nil for any other reason.
+-- True when this PC has the campaign id installed (world_map.installed, the
+-- mod's own finder, by its game id); false when it can't tell (the safe
+-- text then).
+local function have_campaign(id)
+  local wm = package.loaded["mod.coop.world_map"]
+  if type(wm) ~= "table" then
+    local ok, m = pcall(require, "mod.coop.world_map")
+    wm = ok and type(m) == "table" and m or nil
+  end
+  local game = ({ kr2 = "krf", kr3 = "kro" })[id]
+  if not (wm and game and type(wm.installed) == "function") then return false end
+  local ok, on = pcall(wm.installed, game)
+  return ok and on == true
+end
+
+-- The missing ids this PC doesn't have, as "a,b" (nil: it has them all).
+local function lacking(ids)
+  local out = {}
+  for id in tostring(ids or ""):gmatch("[^,]+") do
+    if CAMPAIGN_NAMES[id] and not have_campaign(id) then out[#out + 1] = id end
+  end
+  return #out > 0 and table.concat(out, ",") or nil
+end
+
+-- version_check's "missing=<ids>" and
+-- "version=<id>". The missing= line, first match wins: (1) this side runs
+-- Frontiers or Origins on its own (One Kingdom runs in the first game);
+-- (2) this PC lacks a missing campaign: name it, ask for single-game co-op;
+-- (3) it has them all but isn't in a One Kingdom: start one; (4) in a One
+-- Kingdom that didn't load them: restart it. Never sends a joiner to the
+-- launcher for something it can't do. nil for any other reason.
 local function campaign_message(reason)
   local ids = reason:match("^missing=(.*)$")
   if ids then
     local names = campaign_list(ids)
     if not names then return nil end
+    local live = rawget(_G, "KR_GAME")
+    if type(live) == "string" and live ~= "kr1" then
+      return "Your friend is playing One Kingdom, which runs in Kingdom Rush.\n"
+        .. "Ask them to host single-game co-op, or start One Kingdom in Rally "
+        .. "if you own Kingdom Rush."
+    end
+    local lack = lacking(ids)
+    if lack then
+      return "Your friend is playing One Kingdom with " .. names .. ".\n"
+        .. "You don't have " .. campaign_list(lack) .. ". "
+        .. "Ask them to host single-game co-op instead."
+    end
     if not in_one_kingdom() then
       return "Your friend is playing One Kingdom.\n"
-        .. "Start One Kingdom from the launcher to join."
+        .. "Quit, start One Kingdom in Rally, then join again."
     end
-    return "You don't have: " .. names .. "."
+    return "Your friend is playing One Kingdom with " .. names .. ".\n"
+      .. names .. " didn't load here. Restart One Kingdom in Rally, then join again."
   end
   local id = reason:match("^version=(.*)$")
   local name = id and CAMPAIGN_NAMES[id]
@@ -1422,8 +1442,8 @@ local function campaign_message(reason)
   return nil
 end
 
--- The R3 message for a refusal. Older/newer break after the first sentence so
--- the action never wraps alone (batch 4 shot: a lone "update.").
+-- The message for a refusal. Older/newer break after the first sentence so
+-- the action never wraps alone.
 local function refusal_message(r)
   local mine, host = r.mine or {}, r.host or {}
   local reason = r.reason
@@ -1471,7 +1491,7 @@ local function refusal_message(r)
   elseif reason == "custom_script" then
     return script_lines(mine.cs, host.cs)
   elseif reason == "ruleset" then
-    -- W15 fix-now 1 (TASK-710): the text lives with the reason code.
+    -- The text lives with the reason code.
     local vc = get_version_check()
     local text = vc and vc.RULESET_REFUSAL_TEXT
     if type(text) == "string" and text ~= "" then return text end
@@ -1490,7 +1510,7 @@ local function quit_game()
   if not ok then pcall(love.event.quit) end
 end
 
--- R1.3: note the host's release version for the launcher, then quit.
+-- Note the host's release version for the launcher, then quit.
 local function quit_and_update(r)
   local vc = get_version_check()
   local host_v = r and r.host and r.host.v
@@ -1589,13 +1609,13 @@ local function show_version_refusal(r)
 end
 
 -- Host: the refused-joiner lines for the HOSTING panel, newest last.
--- S258-2: the Steam ID is only a lookup key here; the line shows the Steam
+-- The Steam ID is only a lookup key here; the line shows the Steam
 -- name (or "A player") and the ID never reaches the screen or a log line.
--- S258S-2: cleared by build_hosting and M.hide (lobby closed, level start).
+-- Cleared by build_hosting and M.hide (lobby closed, level start).
 M._refusal_names = {}   -- steam_id -> shown name
 local UNKNOWN_PLAYER = "A player"
 
--- S258S-1, TASK-563: a Steam name goes through the shared name filter (bad
+-- A Steam name goes through the shared name filter (bad
 -- UTF-8, control, invisible or bidi characters give "A player"). It keeps
 -- one character over MAX_SHOWN_NAME so clip still marks a cut with "...".
 local function refused_name(sid)
@@ -1652,18 +1672,17 @@ end
 --------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
--- TASK-313: the friends tab (docs/design/steam-friends-invites.md build step
--- 5; security S325-2). MENU's FRIENDS button opens it.
+-- The friends tab. MENU's FRIENDS button opens it.
 -- - A name is only ever a label's text: never a format string, never logged
 --   (log lines give counts), clipped by character like the lobby's other
 --   peer text. Only the shown page's rows are built, so at most
 --   FRIENDS_PAGE_ITEMS names are ever drawn.
 -- - With no Steam friend online the tab shows one dim line (FRIENDS_EMPTY).
 -- - In an autotest run names show as "Friend 1", "Friend 2" (screenshots).
--- - Steam friends (design R1) come first, from transport.friend_rows()
---   (TASK-313 step 5 reader): groups In Rally, Playing Kingdom Rush and
+-- - Steam friends come first, from transport.friend_rows():
+--   groups In Rally, Playing Kingdom Rush and
 --   Online, with the reader's own group labels and lines. An In Rally row
---   may have INVITE or JOIN; each runs only from its click (S308-M6), with
+--   may have INVITE or JOIN; each runs only from its click, with
 --   the row's handle read at click time. Closing the tab calls
 --   clear_friend_rows(). Invite and join results show on the tab's own
 --   result line in fixed words (show_message works on MENU only).
@@ -1684,7 +1703,7 @@ local FRIENDS_PAGE_X, FRIENDS_PAGE_W = 460, 200    -- "Page n of m", x 460..660
 local FRIENDS_BUTTONS_DY = 90         -- as CLOSE/DISCONNECT in the lobby
 local FRIENDS_BUTTONS_DX = 110
 local FRIENDS_REFRESH_S = 2
-local STEAM_GROUPS = { "rally", "playing", "online" }   -- design R1 order
+local STEAM_GROUPS = { "rally", "playing", "online" }   -- display order
 local FRIENDS_EMPTY = "None of your Steam friends are online."
 local FRIENDS_SHOT_NAME = "Friend "
 local FRIENDS_RESULT = {
@@ -1871,7 +1890,7 @@ local function friends_join(idx)
   elseif res == false then
     set_friends_result(FRIENDS_RESULT[why] and why or "join_failed")
   elseif M.state == "FRIENDS" then
-    -- WARDEN-194: on to JOINING, as a typed Steam ID in submit_join, so
+    -- On to JOINING, as a typed Steam ID in submit_join, so
     -- M.update pumps transport.update() (the reply and the timeout). The
     -- connect has started, so the rows (and handles) can go now.
     log("Friends tab: direct connect started")
@@ -1893,7 +1912,7 @@ local function friends_label(text, x, y, w, h, size, color, align)
   return lbl
 end
 
--- SENTINEL-134: a name is cut by pixel width at the label's own font
+-- A name is cut by pixel width at the label's own font
 -- (GGLabel:get_text_width, gg_views.lua:303), a character at a time, so
 -- fit_lines never has to shrink it. The text stays the label's text only.
 local function clip_name_to_width(lbl, w)
@@ -2018,7 +2037,7 @@ local function refresh_friends()
     steam_rows = srows           -- same rows keep the page; handles stay current
     return
   end
-  -- S313T-1: the new rows are kept only if the page built from them; a
+  -- The new rows are kept only if the page built from them; a
   -- failed build goes back to the old rows and rebuilds their page, so no
   -- button points at a row it wasn't built for. If that fails too, the
   -- tab closes.
@@ -2030,18 +2049,17 @@ local function refresh_friends()
   if not pcall(build_friends) then M.leave_friends() end
 end
 
--- TASK-311: the lobby window is not scaled with the screen; the panel is
--- 720x570 screen px at every size. Below about 590 px high (the game allows
--- windows down to 640x480) its header and bottom row ran off the screen. The
--- panel now shrinks to fit (never grows), and the window is centred on it.
+-- The lobby window is not scaled with the screen; the panel is 720x570
+-- screen px, so on short windows (the game allows 640x480) it shrinks to fit
+-- (never grows), and the window is centred on it.
 -- KView hit tests divide by a child's scale, so clicks still land.
 local PANEL_SCREEN_MARGIN = 8
 M.panel_scale = nil
 
--- TASK-319 (WARDEN-191 item 1): a one-line message in MENU that a release
+-- A one-line message in MENU that a release
 -- build draws, for callers outside the lobby (the invite code's host
 -- failures). Cleared by the next lobby action: a click or key in the lobby,
--- or closing it. The text is shown as plain text only (S325-2): never a
+-- or closing it. The text is shown as plain text only: never a
 -- format string, never logged.
 M.message = nil
 M.message_label = nil
@@ -2051,7 +2069,7 @@ local function clear_message()
   if M.message_label then M.message_label.text = "" end
 end
 
--- TASK-336j: the panel at map size on this screen. The sprite's size here
+-- The panel at map size on this screen. The sprite's size here
 -- is ss.size x ss.ref_scale (kui.lua:676-683); image_scale stretches the
 -- draw to PANEL_W wide and the panel (and window) take that size, so every
 -- view's 720x570 layout fits the wood on the map and in a level alike.
@@ -2113,7 +2131,7 @@ function M.show()
     M.window.origin.x, M.window.origin.y, M.panel.size.x, M.panel.size.y, M.panel_scale)
 
   -- Restore CONNECTED state if we were connected before hiding
-  -- A hidden hop screen (TASK-297) comes back as the player list; the hop
+  -- A hidden hop screen comes back as the player list; the hop
   -- code shows it again with its next status.
   local should_restore = (M._hidden_from_state == "CONNECTED" or M._hidden_from_state == "HOP")
       and transport and transport.is_connected and transport.is_connected()
@@ -2137,10 +2155,10 @@ function M.show()
 end
 
 function M.hide()
-  -- Closing the hop screen (Esc) is leaving it, as BACK is (TASK-297).
+  -- Closing the hop screen (Esc) is leaving it, as BACK is.
   local hop_actions = M.state == "HOP" and M._hop_actions or nil
   M._hop_actions = nil
-  if M.state == "FRIENDS" then drop_friends() end   -- TASK-313: tab closed
+  if M.state == "FRIENDS" then drop_friends() end   -- tab closed
   M._hidden_from_state = M.state
   M.state = "HIDDEN"
   M._refusal_names = {}
@@ -2153,7 +2171,7 @@ function M.toggle()
   if M.state == "HIDDEN" then M.show() else M.hide() end
 end
 
--- TASK-319: shows text in MENU's message line, opening the lobby if it is
+-- Shows text in MENU's message line, opening the lobby if it is
 -- closed. Control characters are dropped and the text is cut by character
 -- to MESSAGE_MAX bytes ("..." included), as the lobby's own errors. True
 -- when it is on screen; false for no text, or when the lobby is on another
@@ -2163,7 +2181,7 @@ function M.show_message(text)
   if M.state == "HIDDEN" then M.show() end
   local shown = error_text(text, #text <= MESSAGE_MAX and MESSAGE_MAX or MESSAGE_MAX - 3)
   if M.state == "FRIENDS" and M._friends_result_label then
-    -- TASK-313: the friends tab shows it on its own result line.
+    -- The friends tab shows it on its own result line.
     show_friends_result(shown, false)
     log("Lobby message shown on the friends tab (%d bytes)", #shown)
     return true
@@ -2179,7 +2197,7 @@ function M.show_message(text)
   return true
 end
 
--- TASK-297: the hop's Onward screen (ui/hop_panel.lua). The hop code opens
+-- The hop's Onward screen (ui/hop_panel.lua). The hop code opens
 -- it with show_hop(status, actions) and refreshes it with update_hop(status)
 -- on each H0 recheck (every 5 s); update_hop never reopens a closed lobby.
 -- Leaving the screen, by BACK or by Esc (M.hide), runs actions.on_back once.
@@ -2208,7 +2226,7 @@ local function build_hop(status)
       end
       if a and a.on_back then pcall(a.on_back) end
     end,
-  }, { unit_k = M.unit_k, text_rs = text_rs() })   -- TASK-336j: map size in a level
+  }, { unit_k = M.unit_k, text_rs = text_rs() })   -- map size in a level
   if not ok then log("show_hop: build failed: %s", tostring(err)) end
   return ok
 end
@@ -2432,14 +2450,14 @@ end
 
 function M.handle_key(key)
   if M.state == "HIDDEN" then return false end
-  clear_message()                -- TASK-319: the next lobby action clears it
+  clear_message()                -- the next lobby action clears it
 
   if key == "escape" then
     if M.state == "JOINING" then
       M.state = "MENU"
       build_menu()
     elseif M.state == "FRIENDS" then
-      M.leave_friends()          -- TASK-313: Esc is BACK
+      M.leave_friends()          -- Esc is BACK
     else
       M.hide()
     end
@@ -2480,7 +2498,7 @@ end
 
 function M.handle_click(x, y, button)
   if M.state == "HIDDEN" or not M.window then return false end
-  clear_message()                -- TASK-319: the next lobby action clears it
+  clear_message()                -- the next lobby action clears it
   pcall(function() M.window:mousepressed(x, y, button, false) end)
   return true
 end
@@ -2500,7 +2518,7 @@ M._auto_join_checked = false
 M._auto_join_lobby_id = nil
 M._auto_join_wait_frames = 0
 
--- TASK-311: the count is a game label on the map (ui/countdown_banner.lua).
+-- The count is a game label on the map (ui/countdown_banner.lua).
 local function get_countdown_banner()
   local ok, cb = pcall(require, "mod.ui.countdown_banner")
   return ok and type(cb) == "table" and cb or nil
@@ -2515,7 +2533,7 @@ local function update_countdown()
 
   local remaining = M._countdown_end_time - os.clock()
   if remaining <= 0 then
-    -- Display only (TASK-111): command_exec's delayed start enters the level.
+    -- Display only: command_exec's delayed start enters the level.
     M._countdown_active = false
     M._countdown_level = nil
     M._countdown_end_time = nil
@@ -2525,40 +2543,40 @@ local function update_countdown()
 end
 
 function M.update(dt)
-  -- TASK-441i: one line per lobby state change, from every path that sets
+  -- One line per lobby state change, from every path that sets
   -- M.state (buttons, Esc, peers, game_hooks.reset), seen once a frame.
   local last_state = M._logged_state or "HIDDEN"
   if M.state ~= last_state then
     log("LOBBY state %s -> %s", tostring(last_state), tostring(M.state))
     M._logged_state = M.state
   end
-  -- Loading screen names the co-op level and difficulty (TASK-110).
+  -- Loading screen names the co-op level and difficulty.
   -- update() never throws; it only acts while the loading screen is up.
   local ll_ok, loading_label = pcall(require, "mod.ui.loading_label")
   if ll_ok then loading_label.update() end
-  -- Map edge fog (TASK-386): its debug switch, or a One Kingdom (TASK-387b).
+  -- Map edge fog: its debug switch, or a One Kingdom.
   local fe_ok, fuse_edge = pcall(require, "mod.ui.fuse_edge")
   if fe_ok then fuse_edge.update(dt) end
-  -- World map "Coming soon" (TASK-647); never throws, idle off the world map.
+  -- World map "Coming soon"; never throws, idle off the world map.
   local ws_ok, world_soon = pcall(require, "mod.ui.world_soon")
   if ws_ok then world_soon.update(dt) end
   local pd = get_ping_display()
   if pd then pd.update() end
-  -- TASK-479: wraps each level's tower wheel once; never throws.
+  -- Wraps each level's tower wheel once; never throws.
   local tw_pages = get_tower_pages()
   if tw_pages then pcall(tw_pages.update) end
-  -- TASK-488: the arrow on the map's hero room and its pages; never throws.
+  -- The arrow on the map's hero room and its pages; never throws.
   local hr_pages = get_hero_pages()
   if hr_pages then pcall(hr_pages.update) end
-  -- TASK-702: KR1 room skill panel hooks and map star; never throws.
+  -- KR1 room skill panel hooks and map star; never throws.
   local kr1_skills = get_kr1_skills()
   if kr1_skills then pcall(kr1_skills.update) end
-  -- TASK-708: no tutorial balloon over a hero during the intro; never throws.
+  -- No tutorial balloon over a hero during the intro; never throws.
   local intro_balloons = get_intro_balloons()
   if intro_balloons then intro_balloons.update() end
-  -- TASK-704: hooks each game_gui table once it is loaded; no-op after that.
+  -- Hooks each game_gui table once it is loaded; no-op after that.
   attach_kro_ult()
-  -- TASK-718: the item bag, the same latch; no-op once hooked.
+  -- The item bag, the same latch; no-op once hooked.
   attach_shop_bag()
 
   -- Rebuild the player rows once when a peer's Steam name arrives late.
@@ -2571,7 +2589,7 @@ function M.update(dt)
     for pid in pairs(M._built_names) do
       if transport.peers[pid] == nil then changed = true end
     end
-    -- TASK-429d: the pick comes or goes as thunder opens in the lobby.
+    -- The pick comes or goes as thunder opens in the lobby.
     -- Compared with the answer at build time, not with what was added, so a
     -- row that could not take it never rebuilds every frame.
     local tp = get_thunder_pick()
@@ -2579,14 +2597,14 @@ function M.update(dt)
       local ok, shown = pcall(tp.shown)
       if ok and shown ~= M._pick_wanted then changed = true end
     end
-    -- TASK-443u: a peer's home pick (send_ahead) arrives without a refresh.
+    -- A peer's home pick (send_ahead) arrives without a refresh.
     if not changed and picks_due(picks_seq()) then changed = true end
-    -- W34B-02: a seat joined or left (lockstep's list moves after the rows).
+    -- A seat joined or left (lockstep's list moves after the rows).
     if not changed and M._built_seats ~= nil
         and table.concat(select(2, seat_count()), ",") ~= M._built_seats then
       changed = true
     end
-    -- TASK-710: the joiner adopts the host's rules after the rows are up.
+    -- The joiner adopts the host's rules after the rows are up.
     -- nil: no build_connected yet set it (it always does), so no rebuild.
     if not changed and M._rules_built ~= nil
         and (rules_text() or false) ~= M._rules_built then
@@ -2594,13 +2612,13 @@ function M.update(dt)
     end
     if changed then build_connected() end
   end
-  -- TASK-429d: power 1 in a level takes the thunderbolt's look when picked.
+  -- Power 1 in a level takes the thunderbolt's look when picked.
   local tp_button = get_thunder_pick()   -- the cached module, no require
   if tp_button then pcall(tp_button.update_button) end
 
-  -- TASK-313: the friends tab re-reads its rows while it is open.
+  -- The friends tab re-reads its rows while it is open.
   if M.state == "FRIENDS" and M.panel then refresh_friends() end
-  -- WARDEN-193: any path that left the tab without BACK, Esc or hide
+  -- Any path that left the tab without BACK, Esc or hide
   -- (show_hop, the auto-joins) drops the names here.
   if M.state ~= "FRIENDS" and friends_sig ~= nil then drop_friends() end
 
@@ -2670,7 +2688,7 @@ function M.update(dt)
     pcall(function() lockstep.update() end)
   end
 
-  -- TASK-258: a refused join shows why; the host lists refused joiners.
+  -- A refused join shows why; the host lists refused joiners.
   if M.state == "JOINING" and transport and transport.get_version_refusal then
     local ok, r = pcall(transport.get_version_refusal)
     if ok and type(r) == "table" and r ~= M._shown_refusal then show_version_refusal(r) end
@@ -2714,7 +2732,7 @@ end
 
 function M.draw()
   -- The level countdown is a game label on the map window, drawn by the
-  -- game (ui/countdown_banner.lua, TASK-311), not here.
+  -- game (ui/countdown_banner.lua), not here.
   if M.state == "HIDDEN" or not M.window then return end
 
   -- Draw semi-transparent overlay (0-255 color range for older Love2D)
@@ -2782,7 +2800,7 @@ function M.draw()
             local fw = (frame.size and frame.size[1] or 64) * ref_scale
             local fh = (frame.size and frame.size[2] or 64) * ref_scale
             local target_size = info.size or SEATS.row_portrait
-            local ps = M.panel_scale or 1           -- TASK-311 fit_panel
+            local ps = M.panel_scale or 1           -- fit_panel
             local scale = target_size / math.max(fw, fh) * ps
             local dx = ox + (info.cx or (sw / 2 + SEATS.row_portrait_dx)) * ps
             local dy = oy + (info.cy or (info.row_y + SEATS.row_portrait_dy)) * ps

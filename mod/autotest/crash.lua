@@ -80,7 +80,7 @@ end
 local function handle_error(msg)
   if not handling then
     handling = true
-    -- P1-c: free the ballast first so an out-of-memory error still has room
+    -- Free the ballast first so an out-of-memory error still has room
     -- to build the trace and write the crash file.
     M._ballast = nil
     collectgarbage()

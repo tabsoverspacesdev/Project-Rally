@@ -1,5 +1,4 @@
--- Origins' Thunderbolt in KR1 and Frontiers (TASK-429a; docs/design/
--- cross-game-heroes.md T5, docs/research/thunderbolt-column.md section 4).
+-- Origins' Thunderbolt in KR1 and Frontiers.
 -- Origins' power 1 (`power_thunder_control`), its script, fx, slow, pops,
 -- frames, sound, strings and upgrade icons come from the player's own Origins
 -- install, mounted at kro/ by mod/content/xgame.lua, read at run time and
@@ -25,23 +24,22 @@
 --   sounds     CommonLightning (Origins' three lightning oggs)
 --   strings    POWER_THUNDER_* and thunder_level_* of the current locale
 -- And once, on the map screen (M.load_icons): Origins' upgrade icons 21-25,
--- their Disabled_ twins and its Upgrades_BG_notxt (TASK-429a2: the column
--- takes the thunder emblem from it), tagged kro__ (KR1 and Frontiers have
+-- their Disabled_ twins and its Upgrades_BG_notxt (the column takes the thunder emblem from it), tagged kro__ (KR1 and Frontiers have
 -- their own frames of those names). Each icon is cut from its page into an
--- image of its own size and the page is not kept (TASK-437).
+-- image of its own size and the page is not kept.
 --
 -- Levels get it only while xgame.thunder_wanted is on (xgame.want_thunder,
 -- read at every A:load and E:load, so a mid-session switch takes effect at
 -- the next level).
--- Not here (TASK-429b): calling xgame.want_thunder, the lobby pick, the cast path,
+-- Not here: calling xgame.want_thunder, the lobby pick, the cast path,
 -- the upgrade column, the perks (applied to T("power_thunder_control") after
 -- UP:patch_templates, which runs after this file's E:load copy).
 --
 -- Nothing here sends or reads a packet; every name is a literal in this file.
--- Not a sandbox (S291a-1): the files are bytecode; the one gate is that they
+-- Not a sandbox: the files are bytecode; the one gate is that they
 -- come from the Origins exe.
 local log = require("mod.logger").get("XGAME")
-local xlog = require("mod.logger").get("XSOUNDS")   -- TASK-506
+local xlog = require("mod.logger").get("XSOUNDS")
 local xgame = require("mod.content.xgame")
 
 local M = {}
@@ -86,18 +84,20 @@ M.ATLASES = {
     stems = {"ray_0001", "ray_0002", "ray_explosion_half_", "square_ffffff", "square_b8b8b8",
       "lightning_storm_rain_drop", "lightning_storm_rain_splash_", "elven_pops_0018",
       "elven_pops_0019", "elven_pops_0020"},
-    -- TASK-705 (R17_V4): the Origins shop set shop_kro_wrath_of_elynia loads
-    -- this same go_towers frame (W18-02); a name already held keeps that
-    -- frame (same file, same art), as the loader's TASK-641 shared stems.
+    -- The Origins shop set shop_kro_wrath_of_elynia loads this same
+    -- go_towers frame; a name already held keeps that frame (same file,
+    -- same art), as the loader's shared stems.
     shared = {"square_ffffff"}},
   {file = "go_decals", tag = false, stems = {"ray_explosion_decal_"}},
   {file = "gui_common", tag = true,
-    stems = {"power_button_icons_0017", "power_button_mask_"}},
+    stems = {"power_button_icons_0017", "power_button_mask_",
+      "pointer_hero_power_0017"}},
 }
 -- The power button as Origins draws it (all-desktop/game_gui.lua Power1Button,
 -- IS_KR3 branch): icon 17 over the mask animation (frames 1-45).
 M.POWER_ICON = M.TAG .. "power_button_icons_0017"
 M.POWER_MASK_PREFIX = M.TAG .. "power_button_mask"
+M.POWER_POINTER = M.TAG .. "pointer_hero_power_0017"
 
 -- Map screen (load_icons): Origins kr3/upgrades.lua thunder_level_1-5 icons
 -- 21-25; the upgrade screen draws "Upgrades_Icons_%04i" and "Disabled_" ..
@@ -128,7 +128,7 @@ local data_fns = {}   -- file -> compiled data chunk, read once
 local reported = {}   -- level error lines already logged at error
 local anim_data = nil -- ANIM_KEYS picked from Origins' animations
 local assets_done, sounds_done, icons_done, deps_checked = false, false, false, false
--- TASK-506: the S.sounds table the ids went into. sound_db:init (a campaign
+-- The S.sounds table the ids went into. sound_db:init (a campaign
 -- switch, fuse_switch.commit) makes a new one and keeps S.sources, so they
 -- go in again. checked_db: the table check_sounds last logged at info.
 local sounds_db, checked_db = nil, nil
@@ -141,7 +141,7 @@ local level_pending = false
 
 local MAX_REASON_LEN = 80
 
--- First line of an error, paths blanked, at most MAX_REASON_LEN (C7, S291a-6).
+-- First line of an error, paths blanked, at most MAX_REASON_LEN.
 local function short(err)
   local s = tostring(err):match("^[^\n]*")
   s = s:gsub("%.%.%.[^'\"]-(:%d+:)", "<path>%1")
@@ -180,7 +180,7 @@ local function matches_any(name, stems)
   return false
 end
 
--- TASK-705: true when a frame name is under the spec's shared stems: another
+-- True when a frame name is under the spec's shared stems: another
 -- loader (an Origins shop set or port) may hold it, same file and art.
 local function shared_frame(spec, name)
   return type(spec.shared) == "table" and matches_any(name, spec.shared)
@@ -211,7 +211,7 @@ local function data_table(name)
   return t
 end
 
--- The running game, read on every call (TASK-400: the campaign switch).
+-- The running game, read on every call (the campaign switch).
 local function home_game()
   return M.HOME_GAMES[rawget(_G, "KR_GAME")] == true
 end
@@ -249,7 +249,7 @@ local function make_entity_proxy(pass)
 end
 
 -- One run of Origins' template files. Returns the private db. keep (the
--- hero room page, TASK-488 step 2): entity_db stays the private db after the
+-- hero room page): entity_db stays the private db after the
 -- pass, so the room's hero scripts find Origins' own templates.
 local function run_pass(keep)
   local db = setmetatable({entities = {}, components = {}, last_id = 1},
@@ -374,7 +374,7 @@ local function pick_frames(spec, size)
   return picked, pages, dir
 end
 
--- The images for the picked frames on page a_name when cropped (TASK-437):
+-- The images for the picked frames on page a_name when cropped:
 -- each frame cut into an image of its own, keyed by the frame's name out (as
 -- image_db:add_image keys one). Adds the cuts to images and name -> key to
 -- cuts. Returns bytes kept, page bytes.
@@ -398,7 +398,7 @@ local function crop_frames(spec, picked, a_name, path, images, cuts)
   return kept, page_bytes
 end
 
--- crop (TASK-437): each frame gets an image of its own size cut from its
+-- crop: each frame gets an image of its own size cut from its
 -- page, and the page is never kept. Returns bytes kept and page bytes
 -- (cropped only).
 local function load_atlas(spec, size, scale, crop)
@@ -450,7 +450,7 @@ local function load_atlas(spec, size, scale, crop)
     nf.quad = live.G.newQuad(nf.f_quad[1], nf.f_quad[2], nf.f_quad[3], nf.f_quad[4],
       nf.a_size[1], nf.a_size[2])
     local out = spec.tag and (M.TAG .. name) or name
-    -- TASK-705: a shared name keeps the frame already there.
+    -- A shared name keeps the frame already there.
     local shared = shared_frame(spec, name)
     if not (shared and live.I.db_atlas[out]) then live.I.db_atlas[out] = nf end
     own_frames[out] = nf
@@ -543,7 +543,7 @@ local function add_sounds()
   if again then xlog.info("re-added %d sounds after a sound_db reset: thunder", #M.SOUNDS) end
 end
 
--- TASK-506 (finish line 1): the thunder's sound ids, read from the live
+-- The thunder's sound ids, read from the live
 -- sound table at level start. Info on the first level with a sound table
 -- (each leg), debug after.
 local function check_sounds()
@@ -647,7 +647,7 @@ local function read_chunks(hash_string)
   return hash_string(table.concat(parts))
 end
 
--- A dry run of everything a level loads (design P5): the atlas tables, the
+-- A dry run of everything a level loads: the atlas tables, the
 -- frames and every png page sized, the sound defs and every ogg sized, the
 -- strings table. Nothing is loaded.
 local function dry_run()
@@ -680,7 +680,7 @@ local function on_e_load()
     local ok, err = pcall(apply_level)
     if not ok then
       -- Off for the session: a retry would meet its own half load (frames or
-      -- sounds already in) and log a wrong reason (WARDEN-247 item 2).
+      -- sounds already in) and log a wrong reason.
       level_error("thunder not added this level", err)
       M.off(err)
     else
@@ -729,8 +729,7 @@ local function do_install(opts)
   log.info("thunder on: templates=%d animations=%d id=%s", #M.TEMPLATES, #M.ANIM_KEYS, M.id)
 end
 
--- Once per process, after xgame.want_thunder(true) mounted kro/ (TASK-429b
--- decides when; a One Kingdom mount serves too) and after love.load. Never
+-- Once per process, after xgame.want_thunder(true) mounted kro/ (a One Kingdom mount serves too) and after love.load. Never
 -- throws. Returns M.enabled.
 -- opts: tests only (live, hash_string).
 function M.install(opts)
@@ -752,7 +751,7 @@ end
 function M.content_id() return M.enabled and M.id or "" end
 
 -- TEMPLATES this level copied into the running game's db and still there
--- (S291a-3): empty before a level, after a failed one, and when off.
+-- Empty before a level, after a failed one, and when off.
 function M.template_names()
   local out = {}
   if not M.enabled or not live then return out end
@@ -833,7 +832,7 @@ function M.load_icons()
 end
 
 --------------------------------------------------------------------------------
--- The Origins hero room page (TASK-488 step 2, proposal for the content-porter)
+-- The Origins hero room page
 --------------------------------------------------------------------------------
 
 -- ui/hero_pages.lua shows Origins' own hero room on KR1's map, as
@@ -848,9 +847,9 @@ M.ROOM_ATLAS = {file = "screen_map", tag = true, room = true,
   stems = {"heroroom_", "hero_bar_", "portrait_notxt_", "levelSelect_closeBtn_", "kr3_title_bg"}}
 M.ROOM_SLOT_TEMPLATE = "kro/kr3/data/slot_template.lua"
 -- Code, not data, like Frontiers' (the same four requires and two globals):
--- run locked by xgame_loader.room_map_data (S488-3).
+-- run locked by xgame_loader.room_map_data.
 M.ROOM_MAP_DATA = "kro/kr3-desktop/data/map_data.lua"
--- TASK-446 W10b: the games apart from KR1 where load_room loads too:
+-- The games apart from KR1 where load_room loads too:
 -- Frontiers, so its 3-game ring offers Origins' room (as xgame_loader's
 -- ROOM_HOST_GAMES; read by xgame_heroes.room_games).
 M.ROOM_HOST_GAMES = {kr2 = true}
@@ -893,7 +892,7 @@ end
 -- The picks per Origins locale (the file is read once each) and the msgs
 -- tables already filled. A fuse switch puts a fresh strings table in
 -- i18n.msgs (fuse_switch commit:strings), so a table not seen yet is filled
--- again, cached calls included (TASK-665 twin).
+-- again, cached calls included.
 local room_picks = {}
 local room_filled = setmetatable({}, {__mode = "k"})
 
@@ -1000,7 +999,7 @@ function M.load_room()
     r.map_data = loader.room_map_data(md_fn, room_live())
     room_chunks()
     r.db = run_pass(true)
-    -- w26b-05 (TASK-703 c): a ranged hero's info.fn is the running game's
+    -- A ranged hero's info.fn is the running game's
     -- hero_basic.get_info_ranged, whose E lacks Origins' bullets
     -- ("scripts.lua:1350 ... local 'b'"): bound to this db as Frontiers' room.
     if type(loader.bind_room_info) == "function" then

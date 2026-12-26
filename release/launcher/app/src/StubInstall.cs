@@ -1,5 +1,5 @@
-// The co-op installer built into the launcher (TASK-197 step 1), so a player needs no
-// Python. A port of tools/inject_mod.py's stub mode (TASK-198, fc1478a) and of its
+// The co-op installer built into the launcher, so a player needs no
+// Python. A port of tools/inject_mod.py's stub mode and of its
 // --status and --remove, writing the same archive entries:
 //   main.lua             = stub/main.lua (tools/stub/main.lua)
 //   mod/_game_main.lua   = the game's own main.lua bytes, moved
@@ -10,12 +10,12 @@
 //
 // What it reads: the game exe, its <name>.vanilla.exe, and the payload next to the
 // launcher (mod\, stub\). Each payload file is pinned by SHA-256 at build time
-// (BuildInfo.PayloadPins, S198-3) and checked again, from the bytes it then packs, on
+// (BuildInfo.PayloadPins) and checked again, from the bytes it then packs, on
 // every use. It never extracts an entry and builds no path from an entry name.
 // Where it differs from the Python on purpose:
-//   - the temp file is flushed to disk before it replaces the exe (S198-1), and the
+//   - the temp file is flushed to disk before it replaces the exe, and the
 //     vanilla copy is written that way too, from the bytes that were read and checked;
-//   - remove refuses an archive with no main.lua or a repeated name (S198-2);
+//   - remove refuses an archive with no main.lua or a repeated name;
 //   - no game source ships, so where the Python falls back to tools/game_src/main.lua
 //     (an old text-patch install with no original anywhere) this refuses;
 //   - an exe that is itself a link is refused (the Python follows it).
@@ -37,7 +37,7 @@ namespace CoopLauncher
         string Unavailable { get; }
         // The injector's --status fields: state, exe, game, compatible, vanilla_copy, detail.
         Dictionary<string, object> Status(string exe);
-        // TASK-434: for an out-of-date exe, the v of the whole dev or newer build it holds, or null.
+        // For an out-of-date exe, the v of the whole dev or newer build it holds, or null.
         string TestBuild(string exe);
         // Each returns its closing line, or throws InvalidOperationException with the reason.
         string Install(string exe);
@@ -56,13 +56,13 @@ namespace CoopLauncher
         const string StubMainPin = "stub/main.lua";
         const string StubOverlayPin = "stub/overlay.lua";
         const string ModInitPin = "mod/init.lua";   // what the stub requires; must ship
-        // TASK-258: the build's identity, written by every install (inject_mod.VERSION_ENTRY).
+        // The build's identity, written by every install (inject_mod.VERSION_ENTRY).
         public const string ModVersionEntry = "mod/version.lua";
         const int BuildHashHex = 12;                // inject_mod.BUILD_HASH_HEX: b and g are this many hex
         static readonly Regex VersionRx = new Regex(@"^[0-9A-Za-z.-]{1,16}\z");   // inject_mod.VERSION_RE
         static readonly Regex HashRx = new Regex(@"^[0-9a-f]{12}\z");             // BuildHashHex lowercase hex
         // inject_mod.MAX_SMALL_ENTRY: main.lua is 20,379 bytes; a crafted entry can't make us
-        // inflate hundreds of MB (S162-3).
+        // inflate hundreds of MB.
         const long MaxSmallEntry = 1024 * 1024;
         const long MaxPayloadFile = 4 * 1024 * 1024;   // the largest mod file is about 100 KB
         // replace_exe's temp names: <stem>.<8 of a-z 0-9 _>.mpwrite.tmp (mkstemp's alphabet),
@@ -113,7 +113,7 @@ namespace CoopLauncher
             return new StubInstaller(launcherDir, BuildInfo.PayloadPins, sha == null ? null : new[] { sha });
         }
 
-        // mod/assets/<name>.png: owner-made art (no game pixels), packed byte for byte. One
+        // mod/assets/<name>.png: original art (no game pixels), packed byte for byte. One
         // segment of [a-z0-9_] under mod/assets/, so no traversal, case or nesting tricks.
         static readonly Regex AssetPngRx = new Regex(@"^mod/assets/[a-z0-9_]+\.png\z", RegexOptions.CultureInvariant);
         static readonly byte[] PngMagic = { 0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A };
@@ -417,12 +417,12 @@ namespace CoopLauncher
             string state;
             try
             {
-                // Read once, as Install does: both phases below see the same bytes (S197-6).
+                // Read once, as Install does: both phases below see the same bytes.
                 data = File.ReadAllBytes(exe);
                 using (var z = new FusedZip(data))
                 {
                     if (!HasMod(z)) return "Not installed: " + Path.GetFileName(exe) + " has no mod files. Nothing to remove.";
-                    // S198-2: a rebuild of this would have no main.lua and the game wouldn't boot.
+                    // A rebuild of this would have no main.lua and the game wouldn't boot.
                     if (z.HasDuplicates || z.Find(MainEntry) == null)
                         throw new InvalidOperationException("the exe's archive has no main.lua or repeats an entry. Nothing was changed. " + VerifyHint);
                     if (z.Find(GameMainEntry) != null)
@@ -475,7 +475,7 @@ namespace CoopLauncher
                 using (var z = new FusedZip(data))
                 {
                     // No recorded hash of the compiled Steam module exists yet (as in the
-                    // Python), so a replaced one can't be put back. Size checked first (S162-3).
+                    // Python), so a replaced one can't be put back. Size checked first.
                     if (z.Find(SteamEntry) != null && !IsLj(ReadSmall(z, SteamEntry)))
                         throw new InvalidOperationException("the exe holds a replaced " + SteamEntry + " and no vanilla copy has the recorded original. Nothing was changed. " + VerifyHint);
                     love = z.ReadHead(z.StubSize);
@@ -502,7 +502,7 @@ namespace CoopLauncher
         }
 
         // Reads the vanilla copy once; returns its bytes if it is exactly this build's original.
-        // The bytes returned are the ones checked (S162-1).
+        // The bytes returned are the ones checked.
         byte[] VerifiedVanillaBytes(string exe, FusedZip exeZip)
         {
             try
@@ -702,7 +702,7 @@ namespace CoopLauncher
             foreach (var kv in p.Mods)
             {
                 var e = z.Find(kv.Key);
-                // Size first, so a huge claimed entry is never inflated (S162-3).
+                // Size first, so a huge claimed entry is never inflated.
                 if (e.Size != kv.Value.Length || !Same(z.Read(e), kv.Value)) return kv.Key + " differs";
             }
             if (!Same(ReadSmall(z, OverlayEntry), p.Overlay)) return OverlayEntry + " differs";
@@ -713,7 +713,7 @@ namespace CoopLauncher
             return null;
         }
 
-        // ---------- test builds (TASK-434) ----------
+        // ---------- test builds ----------
 
         const string DevVersion = "dev";                       // inject_mod.DEV_VERSION
         const int MaxTestBuildEntries = 4096;
@@ -764,8 +764,8 @@ namespace CoopLauncher
                 if (!e.Name.StartsWith(ModPrefix, StringComparison.Ordinal) || e.Name == GameMainEntry || e.Name == ModVersionEntry) continue;
                 bool png = IsAssetPng(e.Name);
                 if (++count > MaxTestBuildEntries || (!png && !e.Name.EndsWith(".lua", StringComparison.Ordinal))) return null;
-                // Sizes first, so a huge claimed entry is never inflated (S162-3). The total counts
-                // both sizes, so entries sharing one compressed region can't multiply reads (S434-1).
+                // Sizes first, so a huge claimed entry is never inflated. The total counts
+                // both sizes, so entries sharing one compressed region can't multiply reads.
                 if (e.Size > MaxPayloadFile || e.CompressedSize > MaxPayloadFile || (total += e.Size + e.CompressedSize) > MaxTestBuildBytes) return null;
                 byte[] data = z.Read(e);
                 if (png && !HasPngMagic(data)) return null;
@@ -783,7 +783,7 @@ namespace CoopLauncher
             return have != null && mine != null && SemVer.Compare(have, mine) > 0 ? v : null;
         }
 
-        // ---------- mod/version.lua (TASK-258; inject_mod.build_id / version_lua_bytes) ----------
+        // ---------- mod/version.lua (inject_mod.build_id / version_lua_bytes) ----------
 
         // The entry install writes: b over exactly the packed payload bytes (the stub, the
         // overlay and every mod file), g from the game's own main.lua.
@@ -799,7 +799,7 @@ namespace CoopLauncher
         // (StringComparer.Ordinal: the same order as Python's sort by UTF-8 bytes for any path
         // without characters above U+FFFF; the mod's are ASCII): the path, LF, the file's
         // lowercase hex SHA-256, LF. mod/version.lua is left out.
-        // FileSha256Bytes is uppercase, so every hash is lowercased (WARDEN-102).
+        // FileSha256Bytes is uppercase, so every hash is lowercased.
         public static string BuildId(IEnumerable<KeyValuePair<string, byte[]>> pins)
         {
             var sorted = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
@@ -813,7 +813,7 @@ namespace CoopLauncher
 
         // The same b from the pinned hashes alone (BuildInfo.PayloadPins: path, SHA-256, ...),
         // with the pins VersionLua uses: everything but the three entries install writes itself.
-        // For the launcher's rally_b presence key (TASK-313 R3). null for a build without pins.
+        // For the launcher's rally_b presence key. null for a build without pins.
         public static string PinnedBuildId(string[] pins)
         {
             if (pins == null || pins.Length == 0 || pins.Length % 2 != 0) return null;
@@ -849,7 +849,7 @@ namespace CoopLauncher
         {
             var e = z.Find(name);
             if (e == null) throw new InvalidDataException("no " + name + " in the archive");
-            // Both sizes: a STORED entry is copied by its compressed size (S197-7).
+            // Both sizes: a STORED entry is copied by its compressed size.
             if (e.Size > MaxSmallEntry || e.CompressedSize > MaxSmallEntry)
                 throw new InvalidDataException(name + " is " + Math.Max(e.Size, e.CompressedSize) + " bytes, over the " + MaxSmallEntry + "-byte limit");
             return z.Read(e);
@@ -869,7 +869,7 @@ namespace CoopLauncher
             return false;
         }
 
-        // Why exe must not be used as the game exe, or null (inject_mod.target_problem, S162-4).
+        // Why exe must not be used as the game exe, or null (inject_mod.target_problem).
         // A missing exe is left for the caller to report.
         public static string TargetProblem(string exe, bool writing)
         {
@@ -919,7 +919,7 @@ namespace CoopLauncher
             }
         }
 
-        // A new temp file next to exe, written, flushed to disk (S198-1) and closed.
+        // A new temp file next to exe, written, flushed to disk and closed.
         static string WriteTemp(string exe, Action<Stream> write)
         {
             string dir = Path.GetDirectoryName(exe), stem = Path.GetFileNameWithoutExtension(exe);

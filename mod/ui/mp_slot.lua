@@ -1,19 +1,16 @@
--- ui/mp_slot.lua — the CO-OP save button on the slots screen (TASK-148;
--- design docs/design/coop-save.md "What players see")
+-- ui/mp_slot.lua — the CO-OP save button on the slots screen.
 --
 -- A fourth slot tablet on top of the game's slot panel, above SLOT 1. It is
--- built from the game's own `slot_view` KUI template (the exact slot look:
--- CSinkButton tablet, star / heroic / iron counts over the baked icons) but
--- as a plain KView: a SlotView with index 9 crashes (`sm[slot_idx]`, all-
--- desktop/screen_slots.lua 2021 :200, 2026 :208). A `select_bg` plate with
--- "CO-OP" covers the tablet's baked "SLOT 1" lettering.
+-- built from the game's own `slot_view` KUI template but as a plain KView:
+-- a SlotView with index 9 crashes (`sm[slot_idx]` in screen_slots). A
+-- `select_bg` plate with "CO-OP" covers the tablet's baked "SLOT 1" lettering.
 --
 -- As a child of `slot_panel` it slides in and out with the slots, hides with
 -- them, and sits under the delete / options / quit popups like they do.
 -- Picking it is the game's own slot path: screen:handle_slot_button(9)
 -- (load_slot or create_slot, set_active_slot, then the map).
 --
--- Usage: mp_slot.update() each frame (the present hook in tools/inject_mod.py).
+-- Usage: mp_slot.update() each frame from the present hook.
 
 local M = {}
 
@@ -24,20 +21,43 @@ local log = require("mod.logger").get("MP_SLOT")
 --------------------------------------------------------------------------------
 
 local VIEW_ID = "mp_coop_slot"
-local TEMPLATE = "slot_view"              -- kr1-desktop/data/kui_templates/slot_view.lua
--- Panel-relative position: above SLOT 1 (panel (72,60)), 4 px clear of it,
--- right of the banner's top corner (designer plan, TASK-148 Log).
-local POS_X, POS_Y = 64, -64
--- Plate over the tablet's "SLOT 1" lettering (about x 28..125, y 18..52 of
--- the 242x120 tablet). select_bg is 208x38 (view_options atlas).
+local TEMPLATE = "slot_view"              -- <game>-desktop/data/kui_templates/slot_view.lua
+-- select_bg is 208x38 (view_options atlas, loaded by the slots screen in
+-- all three games).
 local PLATE_IMAGE = "select_bg"
-local PLATE_X, PLATE_Y = 17, 12
 local PLATE_W, PLATE_H = 208, 38
-local PLATE_SCALE_Y = 1.1
 local LABEL_TEXT = "CO-OP"
 local LABEL_FONT = "h"
 local LABEL_FONT_SIZE = 22
 local LABEL_COLOR = { 252, 219, 139, 255 }   -- the game's gold label text
+
+-- Per game: the panel-relative place (pos), the plate over the slot's
+-- lettering (plate: x, y, w, h in the tablet), a plate behind the stars row
+-- (row_plate, in the row) and the template child to hide (hide). Each
+-- game's slot_view differs:
+-- kr1: a 242x120 CSinkButton tablet with "SLOT 1" baked in (about x
+--   28..125, y 18..52); above SLOT 1 (panel (72,60)), 4 px clear of it,
+--   right of the banner's top corner.
+-- kr2: the slot is only "SLOT n" lettering (a 159x54 KImageButton, art x
+--   5..139, y 3..47) on the panel art's own hanging boards, stars row at y
+--   54 (default black counts); there is no blank board frame, so a plate
+--   over the lettering and one behind the row (counts in gold), above the
+--   stick the boards hang from (panel art top y 66, slot 1 at (503,141)).
+-- kr3: a 204x109 textless stone CSinkButton; its lettering is the
+--   CHoverImage l_slot (138x42 at (16,15)), hidden for the plate; one step
+--   up and left of slot 1 (427,92) as the slots step, 4 px clear of it.
+M.LAYOUT = {
+  kr1 = { pos = { 64, -64 }, plate = { 17, 12, 208, 38 * 1.1 } },
+  kr2 = { pos = { 503, -20 }, plate = { 0, 2, 159, 46 }, row_plate = { -6, -2, 200, 34 },
+    row = "l_stars", counts_color = LABEL_COLOR },
+  kr3 = { pos = { 423, -17 }, plate = { 17, 14, 172, 40 }, hide = "l_slot" },
+}
+
+-- The running game's layout (kr1 for an unknown game).
+function M.layout()
+  local g = rawget(_G, "KR_GAME")
+  return M.LAYOUT[g] or M.LAYOUT.kr1
+end
 
 --------------------------------------------------------------------------------
 -- State
@@ -70,7 +90,7 @@ local function save_sync()
 end
 
 --------------------------------------------------------------------------------
--- Star counts (as SlotView:show, screen_slots.lua 2021 :280-284)
+-- Star counts (as SlotView:show)
 --------------------------------------------------------------------------------
 
 local function refresh_counts()
@@ -121,21 +141,27 @@ end
 
 local function v(x, y) return { x = x, y = y } end
 
--- The game's KUI classes are globals (klove/kui.lua, all/gg_views.lua).
+-- The game's KUI classes are globals.
 local function game_class(name)
   local c = rawget(_G, name)
   if type(c) ~= "table" then error(name .. " not loaded") end
   return c
 end
 
-local function add_plate(content)
+-- A select_bg plate x, y, w, h (r = { x, y, w, h }) in parent, at index idx
+-- (nil: on top).
+local function plate_view(parent, r, idx)
   local plate = game_class("KImageView"):new(PLATE_IMAGE)
-  plate.pos = v(PLATE_X, PLATE_Y)
-  plate.scale = v(1, PLATE_SCALE_Y)
-  content:add_child(plate)
+  plate.pos = v(r[1], r[2])
+  plate.scale = v(r[3] / PLATE_W, r[4] / PLATE_H)
+  parent:add_child(plate, idx)
+  return plate
+end
 
-  local label = game_class("GGLabel"):new(v(PLATE_W, PLATE_H * PLATE_SCALE_Y))
-  label.pos = v(PLATE_X, PLATE_Y)
+local function add_plate(content, r)
+  plate_view(content, r)
+  local label = game_class("GGLabel"):new(v(r[3], r[4]))
+  label.pos = v(r[1], r[2])
   label.text_size = label.size
   label.text = LABEL_TEXT
   label.font_name = LABEL_FONT
@@ -156,7 +182,8 @@ local function build(slot_panel)
   t.class = nil
   t.slot_idx = nil
   t.id = VIEW_ID
-  t.pos = v(POS_X, POS_Y)
+  local lay = M.layout()
+  t.pos = v(lay.pos[1], lay.pos[2])
   local view = game_class("KView"):new_from_table(t)
 
   -- No delete for the co-op save; always the "used" tablet.
@@ -170,8 +197,22 @@ local function build(slot_panel)
   local button = view:get_child_by_id("button_slot")
   if not button then error("button_slot missing in " .. TEMPLATE) end
   button.on_click = function() pick_coop_save() end
-  -- children[1] is the view CSinkButton moves on press: the plate sinks with it.
-  add_plate(button.children[1] or button)
+  if lay.hide then
+    local h = view:get_child_by_id(lay.hide)
+    if h then h.hidden = true end
+  end
+  -- children[1] is the view CSinkButton moves on press: the plate sinks with
+  -- it (Frontiers' KImageButton has none: on the button).
+  add_plate(button.children[1] or button, lay.plate)
+  local first = lay.row and view:get_child_by_id(lay.row)
+  local row = first and first.parent
+  if row and lay.row_plate then plate_view(row, lay.row_plate, 1) end
+  if lay.counts_color then
+    for _, id in ipairs({ "l_stars", "l_heroic", "l_iron" }) do
+      local l = view:get_child_by_id(id)
+      if l and type(l.colors) == "table" then l.colors.text = lay.counts_color end
+    end
+  end
   button:on_exit()
 
   slot_panel:add_child(view)

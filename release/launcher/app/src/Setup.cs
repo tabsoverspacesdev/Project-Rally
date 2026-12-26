@@ -1,4 +1,4 @@
-// First-run setup (TASK-197): a lone CoopModLauncher.exe, downloaded by itself, fetches
+// First-run setup: a lone CoopModLauncher.exe, downloaded by itself, fetches
 // and checks the rest of its release before anything else runs.
 //
 // When the exe's folder lacks what the window needs (ui\index.html and the two WebView2
@@ -14,14 +14,14 @@
 //   5. makes the Start menu and desktop shortcuts (never over a shortcut to another program)
 //      and starts the installed launcher, after checking its hash once more against the
 //      manifest hash it holds in memory, through a handle kept open until it has started.
-// Nothing downloaded runs before all of that passes. Like install.ps1 (S197-3), it never
+// Nothing downloaded runs before all of that passes. Like install.ps1, it never
 // starts a launcher that is already installed, nor makes shortcuts to one it didn't check:
 // it says where to find it.
 // Before the files move in, every path is checked for links, and files the release doesn't
 // have are removed from it: code (.dll, .exe, ...) at the top of the folder, and anything in
-// the release's own folders (ui\) (S197-8). The launcher's data there is left alone.
+// the release's own folders (ui\). The launcher's data there is left alone.
 // It never touches WebView2: no type from that DLL is loaded on this path. Program.Main has
-// already taken the exe's own folder off the DLL search path (S197-8).
+// already taken the exe's own folder off the DLL search path.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -41,7 +41,7 @@ namespace CoopLauncher
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hWnd, int attr, ref int value, int size);
 
-        // The setup window's bar (TASK-302): a dark track with a gold rim and a gold segment that
+        // The setup window's bar: a dark track with a gold rim and a gold segment that
         // sweeps across while setup runs (it reports no percentage). Drawn by itself, so it
         // doesn't look like the grey default ProgressBar.
         sealed class GoldBar : Control
@@ -89,7 +89,7 @@ namespace CoopLauncher
             public bool Repaired;         // reinstalled over an install that failed its checks; started with --repaired
         }
 
-        // ---------- what Main does (S257-4) ----------
+        // ---------- what Main does ----------
 
         // A launcher started right after a repair. If its folder still fails the checks, it
         // stops with RepairFailedMessage instead of repairing (and downloading) again.
@@ -111,7 +111,7 @@ namespace CoopLauncher
                 "To reinstall: delete " + exe + " (your settings stay), then run the one-line install or a downloaded " + SelfUpdate.ExeName + " again.";
         }
 
-        // S257-5: with update checks off the launcher makes no request to GitHub unasked, so
+        // With update checks off the launcher makes no request to GitHub unasked, so
         // the installed launcher asks before a repair downloads its release again.
         public static bool AskBeforeRepair(string selfDir, string dataDir, LauncherConfig cfg)
         {
@@ -120,10 +120,10 @@ namespace CoopLauncher
         }
 
         // True when dir lacks a file the launcher window needs, or when a WebView2 DLL there is
-        // not the one this build shipped (S257-1): the window loads both from the exe's folder,
+        // not the one this build shipped: the window loads both from the exe's folder,
         // and a lone exe's folder is usually Downloads, where an unzipped archive can drop
         // look-alikes. Setup then runs instead, and never loads them.
-        // The same holds for ui\ (S257-3): the page gets the full bridge, so the window opens
+        // The same holds for ui\: the page gets the full bridge, so the window opens
         // only when ui\ holds exactly the files this build shipped (BuildInfo.UiPins), byte
         // for byte, and nothing else.
         public static bool Needed(string dir)
@@ -177,7 +177,7 @@ namespace CoopLauncher
         // runs from. shortcutDir: null for the real Start menu and desktop, else a test folder.
         // needed: the pin check for an installed folder (Needed; the tests pass their own pins).
         //
-        // Repair (TASK-257): an install whose folder fails the pins is reinstalled over, through
+        // Repair: an install whose folder fails the pins is reinstalled over, through
         // the same signed download, manifest and link checks, keeping the launcher's data. The
         // installed launcher repairs itself when it starts and finds its own folder failing (it
         // runs setup from Main). The lone exe repairs an install of its own version that fails
@@ -308,7 +308,7 @@ namespace CoopLauncher
             }
         }
 
-        // ---------- files the release doesn't have (S197-8) ----------
+        // ---------- files the release doesn't have ----------
 
         // Loadable code by extension. The launcher never writes such a file at the top of its
         // folder itself (its data: launcher.json and .log, update.json, changelog-latest.md,
@@ -465,7 +465,7 @@ namespace CoopLauncher
                 form.MinimizeBox = false;
                 form.StartPosition = FormStartPosition.CenterScreen;
                 form.ClientSize = new Size(460, 120);
-                // The launcher's dark and gold, not the grey default controls (TASK-302).
+                // The launcher's dark and gold, not the grey default controls.
                 form.BackColor = Color.FromArgb(18, 13, 8);
                 form.HandleCreated += (s, e) => { int dark = 1; DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int)); };
                 var label = new Label { Left = 20, Top = 20, Width = 420, Height = 40, ForeColor = Color.FromArgb(243, 236, 224),

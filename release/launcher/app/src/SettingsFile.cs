@@ -1,13 +1,13 @@
 // Reads and edits a game's settings.lua as data only: it is never run.
 //
-// The game writes the file with klua.persistence (decompiled/kr1/lib/klua/persistence.lua),
+// The game writes the file with klua.persistence,
 // which gives
 //     local obj1 = {
 //     	["fps"] = 60;
 //     	...
 //     }
 //     return obj1
-// and reads it back with storage:load_settings (decompiled/kr1/all/storage.lua:154).
+// and reads it back with storage:load_settings.
 // This file also accepts `return { ... }`, `key = value` entries and `,` separators.
 // Anything else is refused, so a file we don't understand is never rewritten.
 //

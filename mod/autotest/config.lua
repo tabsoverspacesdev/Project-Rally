@@ -16,14 +16,14 @@
 --   --mp-hero-level <n>                test only: every hero_level step of the
 --                                      plan raises the heroes to level n (2-10)
 --                                      instead of the plan's level. The step
---                                      runs on the host only (TASK-105)
+--                                      runs on the host only
 --   --mp-hero-insta <1|0>              default 0: on KR1 with the XP ladder the
 --                                      plan's hero_level steps are dropped, the
 --                                      heroes level naturally. 1 keeps them.
 --                                      A pushed level holds the skill wait
 --                                      until the skill is used or the
 --                                      deadline (60 s, 180 s) passes
---   --mp-hero-xp-step <1|0>            test only (TASK-475s), host and solo:
+--   --mp-hero-xp-step <1|0>            test only, host and solo:
 --                                      1 = the XP ladder sets a hero's xp to
 --                                      the threshold of its next skill level
 --                                      (KR1 xp_level_steps: 2, 4, 5, 7, 8, 10)
@@ -31,7 +31,7 @@
 --                                      used or their wait timed out, so the
 --                                      blank levels 3, 6, 9 pass at once.
 --                                      Default 0. JSON hero_xp_step
---   --mp-hero-seek <1|0>               test only (TASK-475s), each side: 1 =
+--   --mp-hero-seek <1|0>               test only, each side: 1 =
 --                                      the XP ladder moves this side's hero
 --                                      onto live enemies now and then
 --                                      (xp_ladder.seek_step), never within a
@@ -40,17 +40,17 @@
 --                                      (xp_ladder ~= false, not finished):
 --                                      no SEEK line otherwise. Default 0.
 --                                      JSON hero_seek
---   --mp-hero-skills <n>               test only (TASK-478): every hero-room
+--   --mp-hero-skills <n>               test only: every hero-room
 --                                      skill (KRF, KRO heroes in their own
 --                                      game) of the plan's heroes at level n
 --                                      (1-3) in this side's autotest slot,
---                                      not 3 (hero_slot.max_heroes). TASK-568:
+--                                      not 3 (hero_slot.max_heroes); also
 --                                      a port's (KRF, KRO hero in KR1) too,
 --                                      in the same slot status its pick
 --                                      sends (none bought without it). KR1
 --                                      heroes are left as they are.
 --                                      Give it to both sides. JSON hero_skills
---   --mp-host-room-hero <kr1 hero>     test only (TASK-450r), host and client:
+--   --mp-host-room-hero <kr1 hero>     test only, host and client:
 --                                      the host writes this KR1 hero into its
 --                                      slot's hero room (heroes.selected)
 --                                      while its plan hero is a port; the
@@ -58,12 +58,12 @@
 --                                      Not with solo. JSON host_room_hero
 --   --mp-difficulty <h>[,<c>]          test only: this side's own slot
 --                                      difficulty (1-3), set in the
---                                      autotest's own slot before the level
---                                      (TASK-059): solo and host take h, the
+--                                      autotest's own slot before the level:
+--                                      solo and host take h, the
 --                                      client c (or h when c is left out),
 --                                      e.g. 1,3. A co-op level plays on the
 --                                      host's. Another form: ignored (one line)
---   --mp-client-not-ready <1|0>        test only, client only (TASK-111): 1 =
+--   --mp-client-not-ready <1|0>        test only, client only: 1 =
 --                                      the client never clicks ready (no
 --                                      mp_ready at connect), so the host starts
 --                                      without it and the client enters through
@@ -72,13 +72,13 @@
 --                                      instances the same flags). Also 0/1,
 --                                      true/false, on/off; another form stops
 --                                      the run. Default 0
---   --mp-save-repair <1|0>             no effect since TASK-145 removed the
---                                      slot 3 repair: 1 only logs one error
+--   --mp-save-repair <1|0>             no effect (the slot 3 repair is
+--                                      gone): 1 only logs one error
 --                                      line (runner.lua use_own_save_files).
 --                                      Still parsed, same values as above, so
 --                                      old rig commands don't stop the run.
 --                                      Default 0
---   --mp-ui-shots <1|0>                test only (TASK-150): 1 = on the slots
+--   --mp-ui-shots <1|0>                test only: 1 = on the slots
 --                                      screen, before the slot pick, shoot the
 --                                      slot panel and its popups on this
 --                                      side's own autotest slot files (runner
@@ -88,13 +88,13 @@
 --                                      after a click on its progress toggle.
 --                                      Same values as above. Default 0 (slot 9
 --                                      picked in the first slots frame)
---   --mp-wheel-pad <0-40>              test only (TASK-479), host and client:
+--   --mp-wheel-pad <0-40>              test only, host and client:
 --                                      n copies of each tower wheel's own
 --                                      choices, so wheels page (ui/tower_pages
 --                                      reads cfg.wheel_pad). Each side pads
 --                                      its own wheel. JSON wheel_pad.
 --                                      Default 0
---   --mp-coop-session <1|0>            test only (TASK-153), host and client:
+--   --mp-coop-session <1|0>            test only, host and client:
 --                                      1 = one co-op session of two levels
 --                                      (plan level02, then plan level04;
 --                                      --mp-plan is not used) on a planted
@@ -106,7 +106,7 @@
 --                                      sides need it. Not with --mp-ui-shots
 --                                      or solo. Same values as above.
 --                                      Default 0
---   --mp-coop-session-progress <on|off> test only (TASK-154), with
+--   --mp-coop-session-progress <on|off> test only, with
 --                                      --mp-coop-session 1: off = the joiner
 --                                      plants its own co-op setting file
 --                                      ("save progress from other players'
@@ -116,17 +116,17 @@
 --                                      is put back at the end. The host
 --                                      accepts it and changes nothing. JSON
 --                                      coop_session_progress. Same values as
---                                      above (on = 1). Default on (TASK-153's
---                                      session, no setting file planted)
---   --mp-session-seq <a|b|c|d|all>     test only (TASK-611), both sides: a session path
+--                                      above (on = 1). Default on (no setting
+--                                      file planted)
+--   --mp-session-seq <a|b|c|d|all>     test only, both sides: a session path
 --                                      (mod/autotest/session_plans.lua SEQ_PATHS) as the list,
 --                                      upgrades seeded per game and side, not 5/5
---   --mp-save-stress <a|b|c|d|all>     test only (TASK-698), both sides: as session-seq
+--   --mp-save-stress <a|b|c|d|all>     test only, both sides: as session-seq
 --                                      (M.SAVE_STRESS_PATHS), plus each game's save seeded
 --                                      once per side (levels, stars, hero xp) and checked
 --                                      at every level end; d keeps --mp-session-plans;
 --                                      a, c and all need --mp-fuse 1,2, b --mp-fuse 1
---   --mp-session-plans <list>          test only (TASK-441f), host and client:
+--   --mp-session-plans <list>          test only, host and client:
 --                                      the session's plans instead of level02,
 --                                      level04; turns --mp-coop-session on.
 --                                      Items plan[:win|quit|lose][@p1,p2]
@@ -138,7 +138,7 @@
 --                                      with that campaign. Rules and lines:
 --                                      mod/autotest/session_plans.lua. JSON
 --                                      session_plans. Both sides need it
---   --mp-session-plant <n>             test only (TASK-557, row G1), with a
+--   --mp-session-plant <n>             test only, with a
 --                                      co-op session: this side's slot 9
 --                                      plant has levels 1-n won (1-26)
 --                                      instead of the role's default (host
@@ -147,7 +147,7 @@
 --                                      available_level). Give it to one side
 --                                      (--client-game-arg). JSON
 --                                      session_plant. Off when not given
---   --mp-host-kill <1|0>               test only (TASK-157), host and client:
+--   --mp-host-kill <1|0>               test only, host and client:
 --                                      1 = the rig kills the host mid-level;
 --                                      the client's run passes only when it
 --                                      ends with outcome host_left (lockstep's
@@ -159,7 +159,7 @@
 --                                      --mp-coop-session or solo. JSON
 --                                      host_kill. Same values as above.
 --                                      Default 0
---   --mp-withhold-loaded <host|client> test only (TASK-031 M-4): that side
+--   --mp-withhold-loaded <host|client> test only: that side
 --                                      stays silent in the synced start (no
 --                                      level_loaded, no reply, no timeout of
 --                                      its own), as a hung game would; the
@@ -168,7 +168,7 @@
 --                                      checks its own role. Not with solo.
 --                                      JSON withhold_loaded. Off when not
 --                                      given
---   --mp-calloff-wait <s>              test only (TASK-557, row F1), host:
+--   --mp-calloff-wait <s>              test only, host:
 --                                      after a start called off on a silent
 --                                      joiner, wait on the map up to s
 --                                      seconds (1-600) for it to be heard
@@ -177,51 +177,51 @@
 --                                      A client takes it and does nothing.
 --                                      Not with solo. JSON calloff_wait. Off
 --                                      when not given
---   --mp-waves-shared <1|0>            test only (TASK-125, for TASK-124): 1 =
+--   --mp-waves-shared <1|0>            test only: 1 =
 --                                      in co-op both players' waves steps call
 --                                      every wave group; the plans' groups =
 --                                      "odd"/"even" is ignored. Same values as
 --                                      above. Default 0 (one caller per group)
---   --mp-xgame-test-tower <1|0>        test only (TASK-484): parsed, no effect
---                                      since TASK-491 (the Frontiers loader
+--   --mp-xgame-test-tower <1|0>        test only: parsed, no effect
+--                                      (the Frontiers loader
 --                                      always ports the templar to KR1's
 --                                      barracks line). Same values as above.
 --                                      Default 0
---   --mp-fake-build-id <12 hex>        test only (TASK-258): this side's build
+--   --mp-fake-build-id <12 hex>        test only: this side's build
 --                                      hash b in the version handshake, for
 --                                      the wrong-build case (12 lowercase hex)
---   --mp-fake-version <v>              test only (TASK-258): this side's v in
+--   --mp-fake-version <v>              test only: this side's v in
 --                                      the handshake (1-16 of [0-9A-Za-z.-])
---   --mp-addons-root <rally-addons-x>  test only (TASK-259): load addons from
+--   --mp-addons-root <rally-addons-x>  test only: load addons from
 --                                      this folder next to rally-addons in
 --                                      the save folder (rally-addons- plus
 --                                      a-z 0-9, at most 32), so each side of
 --                                      a local run has its own. Without it
 --                                      an autotest run loads no addons
---   --mp-hop <kr1|kr2|kr3>             test only (TASK-288): when the host's
+--   --mp-hop <kr1|kr2|kr3>             test only: when the host's
 --                                      run ends, its game hops to this game
 --                                      (mod/coop/hop.lua: ticket, Steam
 --                                      launch, quit) instead of only
 --                                      quitting. The client changes nothing.
 --                                      Not with solo. JSON hop
---   --mp-onward <kr1|kr2|kr3>          test only (TASK-297): at the level's
+--   --mp-onward <kr1|kr2|kr3>          test only: at the level's
 --                                      victory, before the run finishes,
 --                                      this side opens the hop's Onward
 --                                      screen for that game and takes
 --                                      _onward.png. Set it on both sides.
 --                                      Not with solo. JSON onward
---   --mp-fuse-proof <kr2|kr3>          test only (TASK-397), solo only, with
+--   --mp-fuse-proof <kr2|kr3>          test only, solo only, with
 --                                      --mp-fuse holding that campaign: on
 --                                      KR1's map, switch the campaign to
 --                                      this game (mod/coop/fuse_proof.lua),
 --                                      shoot
 --                                      _fuse_map.png, play --mp-plan (that
 --                                      game's: level01 is kr3_level01 with
---                                      kr3, TASK-428) to
+--                                      kr3) to
 --                                      --mp-ticks, switch back to KR1's map
 --                                      and shoot _fuse_back.png. JSON
 --                                      fuse_proof
---   --mp-fuse-coop <kr2|kr3>           test only (TASK-387c, kr3 TASK-428),
+--   --mp-fuse-coop <kr2|kr3>           test only,
 --                                      host and client, with --mp-fuse
 --                                      holding that campaign; the plan is
 --                                      that game's (level01: kr2_level01 or
@@ -231,7 +231,7 @@
 --                                      to kr1 and play level01 to --mp-ticks
 --                                      (mod/autotest/fuse_coop.lua). JSON
 --                                      fuse_coop
---   --mp-fuse-win <1|0>                test only (TASK-387), with
+--   --mp-fuse-win <1|0>                test only, with
 --                                      --mp-fuse-proof kr2: at --mp-ticks
 --                                      win the level for real (enemies at
 --                                      hp -9999, waves finished), go to the
@@ -240,21 +240,21 @@
 --                                      switch back; logs the hashes of
 --                                      slots 1-3 before and after. JSON
 --                                      fuse_win
---   --mp-fuse-edge-shots <1|0>         test only (TASK-386), with
+--   --mp-fuse-edge-shots <1|0>         test only, with
 --                                      --mp-fuse holding Frontiers (1) and
 --                                      not with --mp-fuse-proof, -coop or
---                                      --mp-coop-session. Co-op (TASK-432):
+--                                      --mp-coop-session. Co-op:
 --                                      each side drives its own trip once
 --                                      connected, then the plan's level
 --                                      (KR1) as usual. From KR1's
 --                                      map right along the joined chain and
---                                      left back (TASK-432), each leg's edge
+--                                      left back, each leg's edge
 --                                      shot _fuse_edge_<game>_<side>_rest/
 --                                      _hover/_pan.png, then
 --                                      _fuse_edge_arrive_<leg>_<game>.png on
 --                                      the next map; one FUSE: edge frame
 --                                      line a leg. JSON fuse_edge_shots
---   --mp-world-flags <1|0>             test only (TASK-647), with
+--   --mp-world-flags <1|0>             test only, with
 --                                      --mp-world-map and --mp-fuse, not
 --                                      with another switch that moves maps:
 --                                      on the world map, each side on its
@@ -265,7 +265,7 @@
 --                                      --mp-world-shots: back to the first
 --                                      game's map, then the plan's level).
 --                                      JSON world_flags
---   --mp-world-shots <1|0>             test only (TASK-647 run W), with
+--   --mp-world-shots <1|0>             test only, with
 --                                      --mp-world-map and --mp-fuse, not
 --                                      with another switch that moves maps:
 --                                      on the first world map visit, each
@@ -278,8 +278,8 @@
 --                                      small = 800x600 window, nocache = no
 --                                      tile cache; file names get _<variant>.
 --                                      JSON world_shot_variant
---   --mp-world-traverse <1|0>          test only (the owner's 07:14
---                                      seamless world map), with
+--   --mp-world-traverse <1|0>          test only (seamless world
+--                                      map), with
 --                                      --mp-world-map and --mp-fuse, not
 --                                      with another switch that moves maps
 --                                      nor --mp-world-flags: on the first
@@ -292,21 +292,21 @@
 --                                      level panel is opened
 --                                      (world_traverse_op.lua), then the
 --                                      plan goes on. JSON world_traverse
---   --mp-world-traverse 2              the same trip (TASK-660/649), host
+--   --mp-world-traverse 2              the same trip, host
 --                                      or client only, made once both are
 --                                      connected in the lobby (the lobby
 --                                      panel closed), so the [NET MOVE]
 --                                      lines count a live peer; then the
 --                                      client's hero and ready, the host's
 --                                      start (runner traverse_joined_step)
---   --mp-world-move-fail <commit|queue|init|prepare>  test only (W21C-08,
---                                      TASK-649/658/659), with --mp-fuse:
+--   --mp-world-move-fail <commit|queue|init|prepare>  test only,
+--                                      with --mp-fuse:
 --                                      the next world map move fails once at
 --                                      that piece (world_move.lua, a covered
 --                                      move: cover or seamless), the error
 --                                      shown and the way back taken, then the
 --                                      flag is cleared. JSON world_move_fail
---   --mp-plant-world <1|0>             test only (TASK-647 run W), with
+--   --mp-plant-world <1|0>             test only, with
 --                                      --mp-fuse 1,2, both sides: on the
 --                                      slots screen, this side's own
 --                                      autotest saves get every level of
@@ -316,7 +316,7 @@
 --                                      (world_plant.lua). Not with
 --                                      --mp-ui-shots or --mp-session-plant.
 --                                      JSON plant_world
---   --mp-spell-cb-test <rain|thunder|toggle>  test only (TASK-705 R17): on
+--   --mp-spell-cb-test <rain|thunder|toggle>  test only: on
 --                                      the first map visit, each side on
 --                                      its own, the Upgrade Tree's power 1
 --                                      checkbox of that spell (toggle: the
@@ -327,15 +327,15 @@
 --                                      session without --mp-thunder-test it
 --                                      arms that switch at 5,<the other
 --                                      spell> (Lightning Bolt level 5, in
---                                      memory only, W13). JSON
+--                                      memory only). JSON
 --                                      spell_cb_test
---   --mp-keep-slots <1|0>              test only (W21C-13): 1 = on exit the
+--   --mp-keep-slots <1|0>              test only: 1 = on exit the
 --                                      slot / setting files the run wrote
 --                                      stay as written (no put-back) and
 --                                      their .ui_kept copies are removed,
 --                                      one KEEP SLOTS line each. JSON
 --                                      keep_slots
---   --mp-session-resume <1|0>          test only (W23C-01), joiner with a
+--   --mp-session-resume <1|0>          test only, joiner with a
 --                                      co-op session, the rig's relaunched
 --                                      second life: slot 9 stays as life 1
 --                                      saved it (its .ui_kept not put back,
@@ -343,16 +343,16 @@
 --                                      end) and its co-op record is kept, so
 --                                      the record is applied. Not with a slot
 --                                      plant. JSON session_resume
---   (mount_mask.lua)                   test only (TASK-409): one more switch,
+--   (mount_mask.lua)                   test only: one more switch,
 --                                      read and documented in
 --                                      mod/autotest/mount_mask.lua, which
 --                                      releases leave out
---   --mp-snapshots <1|0>               test only (TASK-248): 1 = the host
+--   --mp-snapshots <1|0>               test only: 1 = the host
 --                                      captures enemy snapshots and sends
 --                                      them for the client's playback. The
 --                                      host decides; same values as above.
 --                                      Default 0 (off)
---   --mp-drop-pct <0-50>               test only (TASK-253): transport drops
+--   --mp-drop-pct <0-50>               test only: transport drops
 --                                      this share of its unreliable sends
 --                                      (the host's snap parts, never a
 --                                      reliable packet) on its own seeded
@@ -362,12 +362,12 @@
 --                                      loopback = two instances on this PC
 --   --mp-port <n>                      loopback TCP port (default: the
 --                                      backend's own constant)
---   --mp-loopback-seat <2-6>           test only (W26B): a relaunched loopback
+--   --mp-loopback-seat <2-6>           test only: a relaunched loopback
 --                                      joiner claims this seat (its killed
 --                                      life's pid) in its hello. Role client
 --                                      with transport loopback only. JSON
 --                                      loopback_seat
---   --mp-players <2-6>                 test only (TASK-711): the host starts
+--   --mp-players <2-6>                 test only: the host starts
 --                                      the level only once this many players
 --                                      (itself too) are seated. Above 2 needs
 --                                      transport loopback. A joiner takes it
@@ -377,9 +377,9 @@
 --   --mp-fuse <1|2|1,2>                a One Kingdom session joining Frontiers
 --                                      (1) and/or Origins (2): their content
 --                                      in KR1 (mod/coop/fuse.lua). Off: a
---                                      vanilla session (TASK-396)
---   --mp-ruleset <okr|classic>         this side's ruleset (TASK-710,
---                                      mod/coop/classic_rules.lua). Off:
+--                                      vanilla session
+--   --mp-ruleset <okr|classic>         this side's ruleset
+--                                      (mod/coop/classic_rules.lua). Off:
 --                                      okr (rally-settings.txt not read)
 --   --mp-pause-at <tick>              open the pause view at this game tick
 --                                      (same call as ESC), hold it a few
@@ -394,7 +394,7 @@
 --                                      so this instance draws at most n
 --                                      frames a second (1-59). Off when not
 --                                      given
---   --mp-log-tag <tag>                 test only (TASK-394a): "_<tag>" after
+--   --mp-log-tag <tag>                 test only: "_<tag>" after
 --                                      the role in every mod log, crash and
 --                                      autotest result file name, so two
 --                                      runs never share a file. Characters
@@ -416,11 +416,11 @@ M.JSON_FILE = "_mp_autotest.json"
 M.DEFAULT_TICKS = 3000
 M.DEFAULT_PLAN = "level01"
 M.DEFAULT_TRANSPORT = "steam"
--- W16B: rally point sweep (rally_sweep.lua), on in every run; ~60 s at 30 ticks/s.
+-- Rally point sweep (rally_sweep.lua), on in every run; ~60 s at 30 ticks/s.
 M.DEFAULT_RALLY_SWEEP_INTERVAL = 1800
 M.CALLOFF_WAIT_MAX_S = 600   -- --mp-calloff-wait: runner BOOT_TIMEOUT_S caps it anyway
 M.SESSION_PLANT_MAX = 26     -- --mp-session-plant: KR1's last level (game_settings last_level)
-M.SPELL_CB_THUNDER = 5       -- W13: the thunder column level a session checkbox op plays
+M.SPELL_CB_THUNDER = 5       -- the thunder column level a session checkbox op plays
 
 local VALID_ROLES = { host = true, client = true, solo = true }
 local VALID_TRANSPORTS = { steam = true, loopback = true }
@@ -443,20 +443,20 @@ local MAX_SIDES = 2       -- --mp-difficulty values: host, client
 -- (all/director.lua:703-709).
 local MAX_FRAME_CAP = 59
 local MAX_WHEEL_PAD = 40   -- tower_pages.PAD_MAX
--- --mp-fake-build-id / --mp-fake-version (TASK-258): the shapes
+-- --mp-fake-build-id / --mp-fake-version: the shapes
 -- mod/net/version_check.lua takes for b and v.
 local FAKE_BUILD_ID_HEX = 12
 local MAX_FAKE_VERSION = 16
--- --mp-addons-root (TASK-259): the shape mod/coop/addons.lua takes.
+-- --mp-addons-root: the shape mod/coop/addons.lua takes.
 local MAX_ADDONS_ROOT = 32
--- --mp-ruleset (TASK-710): the ids mod/coop/fuse.lua RULESETS takes.
+-- --mp-ruleset: the ids mod/coop/fuse.lua RULESETS takes.
 local RULESETS = { okr = true, classic = true }
 -- --mp-drop-pct top: transport.DROP_PCT_MAX (mod/net/transport.lua), which
 -- reads cfg.drop_pct on every unreliable send.
 local MAX_DROP_PCT = 50
--- --mp-log-tag (TASK-394a): longest tag kept.
+-- --mp-log-tag: longest tag kept.
 local MAX_LOG_TAG = 16
--- --mp-loopback-seat (W26B): the highest seat a relaunched joiner claims
+-- --mp-loopback-seat: the highest seat a relaunched joiner claims
 -- (six players: the 6p stress plan's top).
 M.LOOPBACK_SEAT_MAX = 6
 
@@ -561,19 +561,17 @@ local function read_json_file(path)
   return raw
 end
 
--- TASK-698: --mp-save-stress's paths (mod/autotest/session_seq.lua checks
--- the saves). Here, as this file loads no autotest file but session_plans.
+-- --mp-save-stress's paths (mod/autotest/session_seq.lua checks the saves).
+-- Defined here because this file loads no autotest file but session_plans.
 --   a  KR1 -> KRF -> KRO -> KR1 on the map, short quit legs between swaps
 --   b  start, restart (both vote), finish, swap, start a level, swap back
 --   c  start, quit to the map, swap, start a level, swap back
 --   d  the client leaves and rejoins: the given --mp-session-plans list
 --   all  b, then c, then a, in one list of 8 (the session's most): every game
 --        played twice, so each one's save is re-checked after a swap
--- Q-Save (TASK-698/20261222-020055): not level03. A quit item ends at the
--- host plan's last step (session_plans level_frame), level03's at tick 8800,
--- while its swap waits at group 6 for P2's chain (to tick 9600) to top its
--- plots: no deal, unswapped. level02 swaps at about tick 4430 (TASK-663,
--- TASK-665, TASK-667 runs) before its last step at tick 5400.
+-- Not level03: a quit item ends at the host plan's last step (tick 8800),
+-- before its swap (waiting on P2's chain to tick 9600) can happen. level02
+-- swaps at about tick 4430, before its last step at tick 5400.
 M.SAVE_STRESS_PATHS = {
   a = "level01:quit;kr2_level01:quit;kr3_level01:quit;level02",
   b = "restart_vote;kr2_level02;level02",
@@ -640,8 +638,8 @@ local function normalize(raw, source)
         .. MAX_HERO_LEVEL .. ", got '" .. tostring(hero_level) .. "'")
     end
   end
-  -- Owner directive (KR1 natural leveling): 1 keeps the plans' hero_level
-  -- steps on KR1 with the XP ladder; default 0 drops them.
+  -- 1 keeps the plans' hero_level steps on KR1 with the XP ladder; default 0
+  -- drops them so heroes level naturally.
   local hero_insta = raw["hero-insta"] or raw.hero_insta
   if hero_insta ~= nil then
     local s = tostring(hero_insta)
@@ -654,7 +652,7 @@ local function normalize(raw, source)
         .. s:sub(1, 20):gsub("%c", " ") .. "'")
     end
   end
-  -- TASK-475s: the ladder's threshold steps and its enemy seek (xp_ladder).
+  -- The ladder's threshold steps and its enemy seek (xp_ladder).
   for _, key in ipairs({ "hero-xp-step", "hero-seek" }) do
     local value = raw[key]
     if value == nil then value = raw[(key:gsub("%-", "_"))] end
@@ -668,7 +666,7 @@ local function normalize(raw, source)
       end
     end
   end
-  local hero_skills = raw["hero-skills"] or raw.hero_skills   -- TASK-478
+  local hero_skills = raw["hero-skills"] or raw.hero_skills
   if hero_skills ~= nil then
     local n = tonumber(hero_skills)
     if n and n == math.floor(n) and n >= MIN_HERO_SKILL and n <= MAX_HERO_SKILL then
@@ -679,7 +677,7 @@ local function normalize(raw, source)
         .. "'")
     end
   end
-  do  -- TASK-450r: one hero, kept by the host only (runner prepare_save)
+  do  -- one hero, kept by the host only (runner prepare_save)
     local room = raw["host-room-hero"] or raw.host_room_hero
     if room ~= nil then
       local list, why = parse_heroes(room)
@@ -735,7 +733,7 @@ local function normalize(raw, source)
       cfg.waves_shared = on
     end
   end
-  do  -- W16B: --mp-rally-sweep 0|1 and --mp-rally-sweep-interval <ticks>
+  do  -- --mp-rally-sweep 0|1 and --mp-rally-sweep-interval <ticks>
     local sweep = raw["rally-sweep"]
     if sweep == nil then sweep = raw.rally_sweep end
     if sweep ~= nil then
@@ -759,8 +757,7 @@ local function normalize(raw, source)
       end
     end
   end
-  -- TASK-484: once the loader's test-only templar switch; nothing reads
-  -- cfg.xgame_test_tower since TASK-491 (kept so old run lines still parse).
+  -- Nothing reads cfg.xgame_test_tower any more; kept so old run lines parse.
   local test_tower = raw["xgame-test-tower"]
   if test_tower == nil then test_tower = raw.xgame_test_tower end
   if test_tower ~= nil then
@@ -772,7 +769,7 @@ local function normalize(raw, source)
       cfg.xgame_test_tower = on
     end
   end
-  -- TASK-258 test overrides, read by mod/net/version_check.lua at the first
+  -- Test overrides, read by mod/net/version_check.lua at the first
   -- host or join: a wrong build id or version for the mismatch case.
   local fake_b = raw["fake-build-id"]
   if fake_b == nil then fake_b = raw.fake_build_id end
@@ -839,7 +836,7 @@ local function normalize(raw, source)
       cfg.ui_shots = on
     end
   end
-  -- TASK-479: the tower wheel's test pad (mod/ui/tower_pages.lua pad_count).
+  -- The tower wheel's test pad (mod/ui/tower_pages.lua pad_count).
   local wheel_pad = raw["wheel-pad"]
   if wheel_pad == nil then wheel_pad = raw.wheel_pad end
   if wheel_pad ~= nil then
@@ -862,7 +859,7 @@ local function normalize(raw, source)
       cfg.coop_session = on
     end
   end
-  -- TASK-441f: the session's list (mod/autotest/session_plans.lua); it
+  -- The session's list (mod/autotest/session_plans.lua); it
   -- turns the session on.
   local session_plans = raw["session-plans"] or raw.session_plans
   if session_plans ~= nil then
@@ -877,7 +874,7 @@ local function normalize(raw, source)
       cfg.coop_session = true
     end
   end
-  -- TASK-611: a session path (a, b, c, d or all) as the list, seeded upgrades.
+  -- A session path (a, b, c, d or all) as the list, seeded upgrades.
   local seq = raw["session-seq"] or raw.session_seq
   if seq ~= nil then
     local list, gaps = require("mod.autotest.session_plans").seq_expand(seq)
@@ -896,7 +893,7 @@ local function normalize(raw, source)
       end
     end
   end
-  -- TASK-698: the save-persistence matrix (session_seq's seed and level-end
+  -- The save-persistence matrix (session_seq's seed and level-end
   -- save check): a path's list, or for d the given session-plans list.
   local stress = raw["save-stress"] or raw.save_stress
   if stress ~= nil then
@@ -940,7 +937,7 @@ local function normalize(raw, source)
   if cfg.coop_session and cfg.role == "solo" then
     cfg.error = cfg.error or "coop-session needs role host or client"
   end
-  local plant = raw["session-plant"]   -- TASK-557 G1 (runner session_plant)
+  local plant = raw["session-plant"]   -- runner session_plant
   if plant == nil then plant = raw.session_plant end
   if plant ~= nil then
     local n = tonumber(plant)
@@ -997,7 +994,7 @@ local function normalize(raw, source)
       cfg.withhold_loaded = text
     end
   end
-  local calloff = raw["calloff-wait"]   -- TASK-557 F1 (calloff_wait.lua)
+  local calloff = raw["calloff-wait"]   -- calloff_wait.lua
   if calloff == nil then calloff = raw.calloff_wait end
   if calloff ~= nil then
     local n = tonumber(calloff)
@@ -1032,15 +1029,15 @@ local function normalize(raw, source)
       cfg.onward = text
     end
   end
-  -- TASK-396: a One Kingdom session with this set (mod/coop/fuse.lua);
+  -- A One Kingdom session with this set (mod/coop/fuse.lua);
   -- without it the run is vanilla, with no cross-game content.
   if raw.fuse ~= nil then
     local set, why = require("mod.coop.fuse").parse(raw.fuse)
     cfg.fuse = set
     if not set then cfg.error = cfg.error or why end
   end
-  -- TASK-710: this side's ruleset (mod/coop/classic_rules.lua local_pick).
-  -- W15j: without --mp-ruleset an autotest run is okr, never the player's
+  -- This side's ruleset (mod/coop/classic_rules.lua local_pick).
+  -- Without --mp-ruleset an autotest run is okr, never the player's
   -- rally-settings.txt (a Classic run has no Frontiers or Origins towers).
   -- A host's ru still wins on a joiner.
   if raw.ruleset == nil then
@@ -1068,7 +1065,7 @@ local function normalize(raw, source)
       cfg.fuse_proof = text
     end
   end
-  -- TASK-387c-1t: the two-player journey (mod/autotest/fuse_coop.lua).
+  -- The two-player journey (mod/autotest/fuse_coop.lua).
   local fuse_coop = raw["fuse-coop"] or raw.fuse_coop
   if fuse_coop ~= nil then
     local text = tostring(fuse_coop)
@@ -1086,11 +1083,11 @@ local function normalize(raw, source)
       cfg.fuse_coop = text
     end
   end
-  -- TASK-428: a plan name means that game's plan. The proof's level and
+  -- A plan name means that game's plan. The proof's level and
   -- fuse-coop's leg 1 are the target game's, so an unprefixed plan (level01)
   -- names its plan (kr3_level01), read directly while KR1 still runs
   -- (runner use_plan prefixes only the running game's).
-  -- TASK-441f: a kr2_/kr3_ item journeys to that game.
+  -- A kr2_/kr3_ item journeys to that game.
   for _, item in ipairs(cfg.session_plans or {}) do
     if item.game ~= "kr1" and not (cfg.fuse and cfg.fuse[item.game]) then
       cfg.error = cfg.error or ("session-plans " .. item.plan .. " needs --mp-fuse with that"
@@ -1168,7 +1165,7 @@ local function normalize(raw, source)
       cfg.world_shot_variant = text
     end
   end
-  -- W21C-08: the one-shot forced world move failure (mod/coop/world_move.lua
+  -- The one-shot forced world move failure (mod/coop/world_move.lua
   -- reads runner.cfg.world_move_fail and clears it when it fires).
   local move_fail = raw["world-move-fail"] or raw.world_move_fail
   if move_fail ~= nil then
@@ -1225,7 +1222,7 @@ local function normalize(raw, source)
       cfg.spell_cb_test = text
     end
   end
-  -- W21C-13: --mp-keep-slots 1 leaves the slot files the run wrote for the
+  -- --mp-keep-slots 1 leaves the slot files the run wrote for the
   -- next run (runner ui_restore_on_exit skips the put-back, drops .ui_kept).
   local keep_slots = raw["keep-slots"] or raw.keep_slots
   if keep_slots ~= nil then
@@ -1237,7 +1234,7 @@ local function normalize(raw, source)
         .. s:sub(1, 20):gsub("%c", " ") .. "'")
     end
   end
-  -- W23C-01 (W23B-05): --mp-session-resume 1, a relaunched joiner's second
+  -- --mp-session-resume 1, a relaunched joiner's second
   -- life: its boot keeps slot 9 as life 1 saved it (no put-back, no plant)
   -- and its co-op record (runner use_own_save_files, session_plant).
   local resume = raw["session-resume"]
@@ -1256,7 +1253,7 @@ local function normalize(raw, source)
       cfg.session_resume = s == "1"
     end
   end
-  -- W13 (R17): a co-op session's checkbox op plays Lightning Bolt at the top
+  -- A co-op session's checkbox op plays Lightning Bolt at the top
   -- level, as rain is (runner UPGRADE_TOP): mount_mask's --mp-thunder-test
   -- 5,<the other spell's pick>, in memory only (mp_thunder.txt untouched),
   -- unless that switch is given. Read through a view: raw is not changed.
@@ -1267,7 +1264,7 @@ local function normalize(raw, source)
     mask_raw = setmetatable({ ["thunder-test"] = M.SPELL_CB_THUNDER .. "," .. pick },
       { __index = raw })
   end
-  -- TASK-409: the test-run-only mount switch lives in its own file, which
+  -- The test-run-only mount switch lives in its own file, which
   -- releases leave out; a missing file is a silent no-op.
   pcall(function() require("mod.autotest.mount_mask").configure(cfg, mask_raw) end)
   -- --mp-log-tag: cfg.file_tag goes after the role in every file name.
@@ -1309,7 +1306,7 @@ local function normalize(raw, source)
       and (not cfg.join or cfg.join == "") then
     cfg.error = "client role needs --mp-join <steam id or lobby id>"
   end
-  -- W26B (W25A-08): --mp-loopback-seat <2..6>, a relaunched loopback joiner
+  -- --mp-loopback-seat <2..6>, a relaunched loopback joiner
   -- claims the seat its killed life had (runner: set_backend's opts.seat).
   local seat_raw = raw["loopback-seat"]
   if seat_raw == nil then seat_raw = raw.loopback_seat end
@@ -1324,7 +1321,7 @@ local function normalize(raw, source)
       cfg.loopback_seat = seat
     end
   end
-  -- W32A-01 (TASK-711): --mp-players <2..6>, the seats the host waits for
+  -- --mp-players <2..6>, the seats the host waits for
   -- before it starts (runner step_hosting); without it the first joiner starts.
   local players_raw = raw.players
   if players_raw ~= nil and not cfg.error then
@@ -1345,15 +1342,9 @@ local function normalize(raw, source)
 end
 
 -- The game's own arguments that make director:init create and activate a
--- slot on the player's save files before the runner's first frame
--- (TASK-084). They also skip the settings dialog, which the boot stub now
--- skips on every boot (TASK-323); the slot and global names are set before
--- love.load (runner M.set_save_names), but slot_1 is activated before the
--- first frame's checks. main_utils.parse_args reads exactly "-level" and
--- "-screen" (has_arg: table.contains(arg, "-" .. key), all/main_utils.lua
--- :17-24, :98-100, :130-132); apply_params then sets skip_settings_dialog
--- (:302-303) and director:init creates and activates slot_1.lua
--- (all/director.lua:117-122). "-level=1" style forms are not read.
+-- slot on the player's save files before the runner's first frame.
+-- main_utils.parse_args reads exactly "-level" and "-screen"
+-- (table.contains(arg, "-" .. key)); "-level=1" style forms are not read.
 local SAVE_SKIPPING_FLAGS = { ["-level"] = true, ["-screen"] = true }
 
 -- Remove those flags and the value after each from args, as the game would

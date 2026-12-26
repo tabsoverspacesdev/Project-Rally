@@ -55,13 +55,8 @@ local recent_next = 1
 local function ensure_log_file()
   if log_file then return true end
   local ok = pcall(function()
-    -- APPEND, not truncate ("w"). transport.lua, steam_lobby.lua and
-    -- steam_messages.lua each hold their OWN append handle to this same file;
-    -- opening it "w" here truncated whatever they had already written (the
-    -- one-time handshake trail: My Steam ID, Lobby created, member joined,
-    -- p2p_hello/welcome, pid assignment) while their continuous spam survived —
-    -- which is why the handshake was invisible in the log. Delete the file
-    -- between runs for a clean capture; a separator marks each session start.
+    -- Append, not truncate: the transport modules hold their own append
+    -- handles to this file, and "w" would erase their handshake lines.
     log_file = io.open(M.LOG_FILE_PATH, "a")
     if log_file then
       log_file:write("\n=== MP Log Started " .. os.date() .. " ===\n")
@@ -187,18 +182,13 @@ end
 -- Buffer Management (for remote log sharing)
 --------------------------------------------------------------------------------
 
--- S441-3 (TASK-466): a line bound for the peer with every file path in it
--- blanked; the local log file keeps the full text. Rules: a shortened chunk
--- name ("...x.lua:12:") keeps its line number; "..." needs a non-space after
--- it ("Resetting..." stays). A drive letter at a word start takes any slash;
--- one glued to a letter ("xC:\") takes "\" or a single "/" ("http://" stays).
--- S495-2 (TASK-502): "//server/share" or "//server\share" blanks unless a
--- ":" comes right before it (a URL); a space after "//" is no server name.
--- Drive, UNC and line-number-less shortened paths blank to the end of their
--- line, so a space or an apostrophe in a user name can't end them. A lone
--- "C:" stays.
--- Cut to MAX_PEER_LINE_LEN first (lockstep's receiver cuts there anyway),
--- which bounds the lazy first rule's cost.
+-- A line bound for the peer with every file path blanked; the local log keeps
+-- the full text. A shortened chunk name ("...x.lua:12:") keeps its line number;
+-- "..." needs a non-space after it ("Resetting..." stays). A drive letter at a
+-- word start takes any slash; one glued to a letter takes "\" or a single "/"
+-- ("http://" stays). "//server/share" blanks unless ":" precedes it (a URL).
+-- Paths blank to end of line so a space in a user name can't end them.
+-- Cut to MAX_PEER_LINE_LEN first, which bounds the lazy first rule's cost.
 local MAX_PEER_LINE_LEN = 512
 local function blank_paths(line)
   local s = tostring(line):sub(1, MAX_PEER_LINE_LEN)

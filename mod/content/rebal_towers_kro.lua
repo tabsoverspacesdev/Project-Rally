@@ -1,18 +1,6 @@
--- TASK-712 (3.1): ReBBBorn (ReBBB) input numbers for the 8 Origins (kr3)
--- tier-4 towers. Pure data: no requires, no side effects, no game reads.
---
--- Source: docs/research/rebbb-balance-reference.md, sheet "All Towers ReBBB"
--- (lines 851-1335); `line` on each row is that file's line number.
--- Template names match mod/content/xgame_loader.lua (M.ARCANE, M.SILVER,
--- M.BLADE, M.FOREST, M.HIGH_ELVEN, M.WILD_MAGUS, M.DRUID, M.ENTWOOD).
---
--- Only the sheet's INPUT cells are kept. Left out on purpose:
---   * the DPS and DPS/100Gold columns, and the barracks EHP column;
---   * Subtotal, Total and "w/ <upgrade>" sum rows;
---   * the artillery "Average damage" rows (derived from falloff);
---   * the per-tower cooldown on the Runed Bears "2 units"/"3 units" rows
---     (1 / units, derived); their price cells are kept;
---   * KRV/KR5 rows and Origins tier 1-3 rows (Sentinel Arbor).
+-- ReBBBorn input numbers for the 8 Origins (kr3) tier-4 towers. Pure data.
+-- `line` on each row points at the sheet row. Only the sheet's input cells
+-- are kept; derived DPS, EHP, totals and averaged rows are left out.
 --
 -- Row fields (all optional except key/label/line):
 --   t1, t2, t3   the sheet's Tier 1/2/3 cells (meaning given by `what`)
@@ -24,12 +12,9 @@
 --   note         the sheet's Extra cell, verbatim
 -- Row keys are sheet-label slugs, NOT kr3 power keys; M.POWER_KEY maps them.
 --
--- M.PATCH / M.SUBS (read by mod/coop/rebal_towers.lua) hold only the cells
--- where "All Towers ReBBB" differs from "All Towers Vanilla" (rebbb:195-850);
--- every other cell already equals vanilla. Sheet numbers include star
--- upgrades and the sheet's averaging, so a changed damage or duration is the
--- vanilla template value times ReBBB/vanilla (exact in the sheet's terms).
--- Field names and vanilla values: 2026 KRO kr3/game_templates.lua (GT:line).
+-- M.PATCH / M.SUBS hold only the cells where ReBBB differs from vanilla.
+-- Sheet numbers include star upgrades and the sheet's averaging, so a changed
+-- damage or duration is the vanilla template value times ReBBB/vanilla.
 
 local M = {}
 
@@ -196,7 +181,7 @@ M.TOWERS = {
   },
 }
 
--- Sheet row key -> the real kr3 powers.<key> (GT tower templates). Rows not
+-- Sheet row key -> the real kr3 powers.<key>. Rows not
 -- listed (base, obsidian/bloodletting, max_stacking, ranged) are the base
 -- attack, not a power.
 M.POWER_KEY = {
@@ -218,33 +203,33 @@ M.POWER_KEY = {
     eerie_gardener = "eerie", eerie_gardener_duration = "eerie", oak_spear = "oak"},
 }
 
--- "Infinite" hit distance (rebbb:911): the arrow hit test is
--- dist < bullet.hit_distance (all/scripts.lua:2179); the importer takes
+-- "Infinite" hit distance: the arrow hit test is
+-- dist < bullet.hit_distance; the importer takes
 -- finite numbers only, and no map is this wide.
 local HIT_ANYWHERE = 1e9
 
 -- A power's total over its levels is price_base + price_inc * (max_level - 1);
 -- a changed total keeps vanilla's even split.
 M.PATCH = {
-  -- Arcane Archer (rebbb:903-909 vs 251-257)
+  -- Arcane Archer
   tower_arcane = {
-    ["attacks.list.1.cooldown"] = 0.9,  -- sheet 0.4 => 0.45; GT:2957 0.8
-    ["attacks.list.2.cooldown"] = 10,   -- Burst 12 => 10; GT:2967
+    ["attacks.list.1.cooldown"] = 0.9,  -- sheet 0.4 => 0.45; vanilla 0.8
+    ["attacks.list.2.cooldown"] = 10,   -- Burst 12 => 10
   },
-  mod_arrow_arcane = {                  -- armor reduction 3% => 5%; GT:16828
+  mod_arrow_arcane = {                  -- armor reduction 3% => 5%
     ["damage_min"] = 0.05,
     ["damage_max"] = 0.05,
   },
-  aura_arcane_burst = {["aura.radius"] = 65},  -- 57.5 => 65; GT:16096
-  -- Slumber 4.4 => 6.6 s on the sheet; GT:16832 duration 4 (x1.5)
+  aura_arcane_burst = {["aura.radius"] = 65},  -- 57.5 => 65
+  -- Slumber 4.4 => 6.6 s on the sheet; vanilla duration 4 (x1.5)
   mod_arrow_arcane_slumber = {["modifier.duration"] = 6},
 
-  -- Golden Longbows (rebbb:911-923 vs 259-275)
+  -- Golden Longbows
   tower_silver = {
-    -- short range crit 1% => 3% (index 1 = short, GT:3006)
+    -- short range crit 1% => 3% (index 1 = short)
     ["attacks.list.1.critical_chances.1"] = 0.03,
-    -- Crimson Sentence average cooldown x0.75 => chance x4/3 (GT:3095,
-    -- [1] short, [2] long, by level)
+    -- Crimson Sentence average cooldown x0.75 => chance x4/3
+    -- ([1] short, [2] long, by level)
     ["powers.sentence.chances.1.1"] = 0.02,
     ["powers.sentence.chances.1.2"] = 0.04,
     ["powers.sentence.chances.1.3"] = 0.06,
@@ -253,37 +238,36 @@ M.PATCH = {
     ["powers.sentence.chances.2.3"] = 0.12,
   },
   -- Long range "hit distance 22 => Infinite": the three long-range arrows
-  arrow_silver_long = {["bullet.hit_distance"] = HIT_ANYWHERE},           -- GT:15226
-  arrow_silver_sentence_long = {["bullet.hit_distance"] = HIT_ANYWHERE},  -- GT:15242
-  arrow_silver_mark_long = {["bullet.hit_distance"] = HIT_ANYWHERE},      -- GT:15250
+  arrow_silver_long = {["bullet.hit_distance"] = HIT_ANYWHERE},
+  arrow_silver_sentence_long = {["bullet.hit_distance"] = HIT_ANYWHERE},
+  arrow_silver_mark_long = {["bullet.hit_distance"] = HIT_ANYWHERE},
 
-  -- Wild Magus (rebbb:1001-1007 vs 378-384)
+  -- Wild Magus
   tower_wild_magus = {
-    -- Ward targets 1/3/6 => 2/4/6, price 675 => 525 (GT:3386-3388)
+    -- Ward targets 1/3/6 => 2/4/6, price 675 => 525
     ["powers.ward.target_count.1"] = 2,
     ["powers.ward.target_count.2"] = 4,
     ["powers.ward.price_base"] = 175,
     ["powers.ward.price_inc"] = 175,
   },
-  mod_eldritch = {                      -- AoE 80/180/260 => 200/300/400; GT:16906
+  mod_eldritch = {                      -- AoE 80/180/260 => 200/300/400
     ["damage_levels.1"] = 200,
     ["damage_levels.2"] = 300,
     ["damage_levels.3"] = 400,
   },
 
-  -- High Elven Mage (rebbb:1009-1012 vs 386-389)
-  -- base 74.25 => 96.25 (x35/27) on all three bolts (GT:3574 strong + 2 weak)
-  bolt_high_elven_strong = {                                   -- GT:15376
+  -- High Elven Mage
+  -- base 74.25 => 96.25 (x35/27) on all three bolts (1 strong + 2 weak)
+  bolt_high_elven_strong = {
     ["bullet.damage_min"] = 31 * 35 / 27,
     ["bullet.damage_max"] = 54 * 35 / 27,
   },
-  bolt_high_elven_weak = {                                     -- GT:15360
+  bolt_high_elven_weak = {
     ["bullet.damage_min"] = 5 * 35 / 27,
     ["bullet.damage_max"] = 10 * 35 / 27,
   },
   -- Timelapse 200/405/600 => 1000/1500/2000 over 2/3/4 targets = 500 each;
-  -- Magic => True, no-kill kept (DAMAGE_TRUE 1 + DAMAGE_NO_KILL 8388608,
-  -- all/constants.lua:126,140). GT:17051
+  -- Magic => True, no-kill kept (DAMAGE_TRUE 1 + DAMAGE_NO_KILL 8388608).
   mod_timelapse = {
     ["damage_levels.1"] = 500,
     ["damage_levels.2"] = 500,
@@ -291,47 +275,47 @@ M.PATCH = {
     ["damage_type"] = 1 + 8388608,
   },
   -- Arcane Sentinel 240/480 => 250/500 (x25/24), max range 200 => 300
-  ray_high_elven_sentinel = {                                  -- GT:15394
+  ray_high_elven_sentinel = {
     ["bullet.damage_min"] = 16 * 25 / 24,
     ["bullet.damage_max"] = 32 * 25 / 24,
   },
-  high_elven_sentinel = {["ranged.attacks.1.max_range"] = 300},  -- GT:3682
+  high_elven_sentinel = {["ranged.attacks.1.max_range"] = 300},
 
-  -- Arch-Druid Henge (rebbb:1108-1113 vs 541-545)
+  -- Arch-Druid Henge
   rock_druid = {                         -- 56 => 61 (x61/56), radius 50 => 60
-    ["bullet.damage_min"] = 30 * 61 / 56,  -- GT:15426
+    ["bullet.damage_min"] = 30 * 61 / 56,
     ["bullet.damage_max"] = 50 * 61 / 56,
     ["bullet.damage_radius"] = 60,
   },
   mod_druid_sylvan = {                   -- 5/15s => 10/15s, radius 100 => 120
-    ["modifier.duration"] = 10,          -- GT:17142
-    ["attack.max_range"] = 120,          -- GT:17144
+    ["modifier.duration"] = 10,
+    ["attack.max_range"] = 120,
   },
-  -- Runed Bears 350/700 => 200/400/600 (3 units: max_soldiers = level,
-  -- game_scripts.lua:1270), respawn 20 => 10 s
+  -- Runed Bears 350/700 => 200/400/600 (3 units: max_soldiers = level),
+  -- respawn 20 => 10 s
   tower_druid = {
     ["powers.nature.price_base"] = 200,
     ["powers.nature.price_inc"] = 200,
-    ["powers.nature.max_level"] = 3,     -- GT:3848
+    ["powers.nature.max_level"] = 3,
   },
-  soldier_druid_bear = {["health.dead_lifetime"] = 10},  -- GT:4573
+  soldier_druid_bear = {["health.dead_lifetime"] = 10},
 
-  -- Weirdwood (rebbb:1115-1119 vs 547-551)
-  rock_entwood = {["bullet.damage_radius"] = 65},  -- 55 => 65; GT:15478
+  -- Weirdwood
+  rock_entwood = {["bullet.damage_radius"] = 65},  -- 55 => 65
   -- Fiery Nut 245/490/735 => 355/710/1065 (x71/49), price 990 => 750,
   -- burn per tick 1/2/3 => 2/4/6
-  rock_firey_nut = {                               -- GT:15487
+  rock_firey_nut = {
     ["bullet.damage_max_inc"] = 135 * 71 / 49,
     ["bullet.damage_min_inc"] = 135 * 71 / 49,
   },
-  mod_fiery_nut = {["dps.damage_inc"] = 2},        -- GT:17192
+  mod_fiery_nut = {["dps.damage_inc"] = 2},
   tower_entwood = {
-    ["powers.fiery_nuts.price_base"] = 250,        -- GT:3984
+    ["powers.fiery_nuts.price_base"] = 250,
     ["powers.fiery_nuts.price_inc"] = 250,
-    -- Clobber range 195 => 210, radius 225 => 240 (GT:3953-3957)
+    -- Clobber range 195 => 210, radius 225 => 240
     ["attacks.list.3.range"] = 210,
     ["attacks.list.3.damage_radius"] = 240,
-    -- stun 1/2/3 => 0.5/1/1.5 s, every target 100% (GT:3959-3972)
+    -- stun 1/2/3 => 0.5/1/1.5 s, every target 100%
     ["attacks.list.3.stun_chances.3"] = 1,
     ["attacks.list.3.stun_chances.4"] = 1,
     ["powers.clobber.stun_durations.1"] = 0.5,
@@ -339,21 +323,21 @@ M.PATCH = {
     ["powers.clobber.stun_durations.3"] = 1.5,
   },
 
-  -- Bladesinger Hall (rebbb:1268-1275 vs 737-744)
-  tower_blade = {                        -- Blade Dance 750 => 600; GT:4069
+  -- Bladesinger Hall
+  tower_blade = {                        -- Blade Dance 750 => 600
     ["powers.blade_dance.price_base"] = 200,
     ["powers.blade_dance.price_inc"] = 200,
   },
-  soldier_blade = {                      -- Edge Mastery +5 => +25; GT:4436
+  soldier_blade = {                      -- Edge Mastery +5 => +25
     ["melee.attacks.1.damage_inc"] = 25,
     ["melee.attacks.2.damage_inc"] = 25,
     ["melee.attacks.3.damage_inc"] = 25,
   },
 
-  -- Forest Keepers (rebbb:1277-1283 vs 746-752)
+  -- Forest Keepers
   tower_forest = {
-    ["tower.price"] = 250,               -- tree 759 => 709; GT:4112 300
-    -- Oak Spear 750 => 800: not divisible by 3; tier 1 kept (GT:4104)
+    ["tower.price"] = 250,               -- tree 759 => 709; vanilla 300
+    -- Oak Spear 750 => 800: not divisible by 3; tier 1 kept
     ["powers.oak.price_base"] = 250,
     ["powers.oak.price_inc"] = 275,
   },

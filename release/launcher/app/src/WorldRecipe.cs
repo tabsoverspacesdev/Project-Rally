@@ -1,7 +1,5 @@
-// TASK-646: a faithful C# port of the owner's ocean recipe (his world-map handoff,
-// ocean-recipe/, 2026-12-20): masks.py, ocean.py sea_texture, fill.py, strips.py, coast.py,
-// fog.py and compose.py's islands and final layer, as updated 21:03 (coast.py's hand-over fix),
-// and launcher/launcher_background.py. Same seeds (ocean 7, fill 11, fog 5, coast 23), same
+// A faithful C# port of the ocean recipe: masks.py, ocean.py sea_texture, fill.py, strips.py,
+// coast.py, fog.py and compose.py's islands and final layer, and launcher/launcher_background.py. Same seeds (ocean 7, fill 11, fog 5, coast 23), same
 // draw order. Python line numbers are in the comments. The three map images
 // are inputs only: nothing here writes to them (WorldBuild checks that, section 8 of
 // release/launcher/world-cache-format.md). Colour work is BGR, as OpenCV's.
@@ -32,7 +30,7 @@ namespace CoopLauncher
     internal static class WorldRecipe
     {
         public const int MapW = 1920, MapH = 1080;
-        // v9 (the owner, 2026-12-21 23:44, TASK-699): world-native-v9's 1:1 layout, Frontiers over KR1
+        // The world-native 1:1 layout, Frontiers over KR1
         public static readonly string[] Order = { "kro", "kr1", "krf" };   // bottom to top
         public static readonly string[] Games = { "kr1", "krf", "kro" };
         // world units = KR1 map pixels; every map at scale 1. The static ctor derives
@@ -185,8 +183,8 @@ namespace CoopLauncher
             return tex;
         }
 
-        // Where wsum < .02 the texture is the blurred patches over the blurred weights. TASK-682:
-        // the blurs are read only there, so they run only in the bounding box of those pixels.
+        // Where wsum < .02 the texture is the blurred patches over the blurred weights.
+        // The blurs are read only there, so they run only in the bounding box of those pixels.
         // Internal for the row that checks the box against the full blur (this build's patch
         // layout never leaves a pixel under .02, so no world build reaches it).
         internal static void FillLow(Plane[] tex, Plane[] acc, Plane wsum)
@@ -216,7 +214,7 @@ namespace CoopLauncher
             u = Clip(u, 0, 1919); v = Clip(v, 0, 1079);
         }
 
-        // TASK-682: MirrorUV with the game's floats looked up once, not per pixel (the same
+        // MirrorUV with the game's floats looked up once, not per pixel (the same
         // float expressions, so the same values).
         sealed class Mir
         {
@@ -379,7 +377,7 @@ namespace CoopLauncher
             // colour match to each map's own water (fill.py:76-84)
             var seaw = new Plane(W, H);
             for (int i = 0; i < n; i++) seaw.D[i] = gap[i] && dmin[i] < 260 ? Clip(mirSea[i], 0, 1) : 0;
-            // TASK-682: ocean is read only on gap pixels, and there fade is 0 unless dmin < 450,
+            // Ocean is read only on gap pixels, and there fade is 0 unless dmin < 450,
             // so the blurs and the correction are worked out only in the bounding box of
             // gap & dmin < 450 (the windowed blur equals the full blur inside its window).
             int mx0 = W, my0 = H, mx1 = 0, my1 = 0;
@@ -576,7 +574,7 @@ namespace CoopLauncher
                         if (dv < 30) wgt.D[i] = 1;
                     }
                 });
-                // coast.py:143-150 (the owner's 21:03 fix for the dark line): the map's edge,
+                // coast.py:143-150 (avoids a dark line): the map's edge,
                 // mirrored, for the first few pixels only, handing over (smoothstep on (d-1)/9) to
                 // the patches; only the patches are colour-matched to the map's edge (lp, sigma
                 // 28, weight reg & d < 30, fading out by d = 160), so the edge rows stay exact.
@@ -956,7 +954,7 @@ namespace CoopLauncher
                 int x0 = (int)(cx - w / 2.0), y0 = (int)(cy - h / 2.0);
                 int X0c = Math.Max(x0, 0), Y0c = Math.Max(y0, 0), X1c = Math.Min(x0 + w, W), Y1c = Math.Min(y0 + h, H);
                 if (X1c <= X0c || Y1c <= Y0c) continue;
-                // TASK-682: rows in parallel (one cloud at a time, each pixel alone, as before)
+                // Rows in parallel: one cloud at a time, each pixel alone
                 int wL = w;
                 Parallel.For(Y0c, Y1c, y =>
                 {
@@ -1103,7 +1101,7 @@ namespace CoopLauncher
         // is cleared there), never over the fill.
         public static byte[] WorldImage(WorldOutput o, IDictionary<string, byte[]> mapsBgra) { return WorldImage(o, mapsBgra, false); }
 
-        // TASK-701: some = true draws only the maps in mapsBgra (the games on this PC); a game left
+        // some = true draws only the maps in mapsBgra (the games on this PC); a game left
         // out keeps what is under its rectangle (the fill over the strip colour). false: all three.
         public static byte[] WorldImage(WorldOutput o, IDictionary<string, byte[]> mapsBgra, bool some)
         {
@@ -1139,9 +1137,9 @@ namespace CoopLauncher
             return img;
         }
 
-        // ---------- launcher_background.py (the owner, 2026-12-20; SPEC 71 section 2) ----------
+        // ---------- launcher_background.py ----------
         public const int BgW = 2560, BgH = 1440;
-        // v9 (TASK-699): the whole canvas width (world x -462 to 2934) from world y 300 to 2210
+        // The whole canvas width (world x -462 to 2934) from world y 300 to 2210
         // (crop 3396 x 1910, inside the canvas, so no clamp and no squash): KR1's grasslands and
         // bay top left, Frontiers' desert and jungle right, Origins' band moved up 576 so its top
         // edge meets Frontiers' bottom edge (1740) and its coast and forest fill the bottom left.

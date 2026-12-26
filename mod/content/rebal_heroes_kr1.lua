@@ -1,11 +1,7 @@
--- TASK-712: ReBBBorn KR1 hero balance data (pure data, no logic, no requires).
+-- ReBBBorn KR1 hero balance data (pure data, no logic, no requires).
+-- Only sheet input values are kept; derived rows (EHP, DPS, totals) are left out.
 --
--- Source: docs/research/rebbb-balance-reference.md, "Hero ReBBB Stats Sheet",
--- KR1 block (lines 1790-1879). Only sheet INPUT values are kept: no EHP, DPS,
--- "Total", "Subtotal", "Average ..." or other derived rows.
---
--- Shape per hero (keys are the real KR1 template names, decompiled/kr1/
--- game_templates.lua:2470-4835):
+-- Shape per hero (keys are the real KR1 template names):
 --   level         = 10 (base stats are the sheet's max-level row)
 --   hp            = health.hp_max          armor       = health.armor
 --   magic_armor   = health.magic_armor     dodge       = sheet Dodge column

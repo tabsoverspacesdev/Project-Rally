@@ -1,10 +1,9 @@
--- ui/vote_card.lua: the vote card for restart, call wave early and quit (TASK-327b)
+-- ui/vote_card.lua: the vote card for restart, call wave early and quit.
 --
--- Design: docs/design/synced-restart.md V1-V5 and V9. The owner's rule
--- (2026-12-17): these three actions are team votes. A small card at the top
--- centre asks every player to accept or decline; the host judges, keeps the
--- 10 s timer and sends vote_state; the action runs once enough players said
--- yes. The game never pauses for a vote.
+-- These three actions are team votes. A small card asks every player to
+-- accept or decline; the host judges, keeps the 10 s timer and sends
+-- vote_state; the action runs once enough players said yes. The game never
+-- pauses for a vote.
 --
 -- Entry points (game_hooks' go_to_map and wave trigger, a restart_game hook,
 -- the init.lua hotkey, coop/commands) call M.request(action, args):
@@ -15,73 +14,31 @@
 -- The network side sets the sender with M.set_sender(fn(kind, body)), where
 -- kind is "vote_start" {action, args}, "vote_cast" {vote_id, yes} or
 -- "vote_cancel" {vote_id}, and hands every host vote_state to
--- M.on_vote_state(st). M.close() takes the card down at once (V8 reset).
+-- M.on_vote_state(st). M.close() takes the card down at once.
 --
--- Look (TASK-714, the owner's pick): the pause view's own wood and iron
--- (options_bg_notxt, PauseView, game_gui.lua:3863; each game's art, so KR1,
--- Frontiers and Origins each get theirs) as a compact dialog. The frame is
--- drawn at one scale, CARD_W wide, never stretched, and cut into two strips
--- by KUI clip views (the victory view's own trick, game_gui.lua:4319): its
--- top (iron frame, corner pieces, header plate) and its bottom (the rim).
--- The title (LEAVE LEVEL?) sits on the header plate where PauseView puts
--- OPTIONS, in the hero name look (font hero_name_label_kr1, shaders p_bands,
--- p_outline, p_drop_shadow); a locale whose font lacks one of its glyphs
--- (Font:hasGlyphs) gets the pause header's "h" font, which the game maps per
--- language. The body ("Host wants to leave for the map") and the tally and
--- countdown row are PauseView's own label look (GGOptionsLabel: "h", cream,
--- black glow), the buttons its wood GGOptionsButton, centred on the rim.
--- The card is a child of game_gui.layer_gui_top, added after the pause,
--- victory and defeat views, so it shows over them; the game's KWindow draws
--- and updates it (no present hook, no push/pop here) and game_gui:destroy()
--- removes it at level exit or restart.
+-- The card is the pause view's own wood (options_bg_notxt) at one scale, cut
+-- into top and bottom strips by KUI clip views. It is a child of
+-- game_gui.layer_gui_top, added after the pause, victory and defeat views so
+-- it shows over them; game_gui:destroy() removes it at level exit or restart.
+-- M.place re-checks its spot every frame so it never covers other UI.
 --
--- Where it sits (GUI units, the same at 640x480 and 1080p; only sw differs),
--- re-checked every frame so it never covers other UI (M.place):
---   victory or defeat view up: under it at y END_Y (victory's lowest button
---     ends near 563, defeat's view near 521); the endless defeat view's Quit
---     ends near 631, so there it sits at ENDLESS_END_Y;
---   pause view up: top centre at y 10 (the pause panel starts near 181, 131
---     at the start of its slide in); the HUD under the overlay doesn't count;
---   in play: top centre at y 10, moved straight down below any wave flag,
---     achievement banner, tower menu, tower tooltip, notification or co-op
---     label (WAITING FOR ALL PLAYERS TO LOAD, RESUMING IN n) it would cover
---     (level 1's flag sits at top centre).
---
--- The vote counter (TASK-374, the owner's request): call wave, quit and
--- (w26b-04, one layout for every vote) restart votes show "VOTE 1/2"
--- (players for it / players in the game; the starter counts
--- as one) in the hero name look of the hero room (HeroNameLabel,
--- all-desktop/screen_map.lua:4698-4775: font alias hero_name_label_kr1, the
--- same ObelixPro as the loader's "h", and the shaders p_bands, p_outline,
--- p_glow, p_drop_shadow with map_data's default hero colours,
--- kr1-desktop/data/map_data.lua:28-46). It is a GGShaderLabel on
--- layer_gui_top, over the card, and goes up live with each vote_state. Where:
---   call wave: centred just above the HUD's next wave button (the skull,
---     game_gui.next_wave_button, bottom right, game_gui.lua:3345-3349);
---   quit: above the Quit (or victory Continue) button of the pause, defeat
---     or victory view on screen; with none up, above the skull too;
---   restart: the same, above that view's Restart (endless: Try again).
--- For those votes the card, without its tally row, shows while the vote
--- is open to the starter (Cancel) and to a player who still has to answer
--- (Yes / No); once answered, the counter alone. The counter shows the final
--- count for RESULT_SECONDS, then goes. ObelixPro
--- has every glyph the counter uses (V O T E, digits, "/", checked in the
--- font's cmap); if a locale's font lacks one (Font:hasGlyphs), that vote
--- keeps the full card and the error is logged, never a stand-in drawing.
+-- The "VOTE 1/2" counter (players for it / players in the game) uses the hero
+-- name look and stands above the button the vote is about. If a locale's
+-- font lacks a counter glyph, that vote keeps the full card instead.
 
 local M = {}
 
 local log = require("mod.logger").get("VOTE_UI")
 
-M.VOTE_SECONDS = 10       -- V2: the host's timer; seconds_left is clamped to it
-M.RESULT_SECONDS = 1      -- V4: "Yes" / "Not this time" stays up this long
+M.VOTE_SECONDS = 10       -- the host's timer; seconds_left is clamped to it
+M.RESULT_SECONDS = 1      -- "Yes" / "Not this time" stays up this long
 M.PENDING_SECONDS = 2     -- a vote_start with no vote_state back is dropped
 M.PASS_TEXT = "Yes"
 M.FAIL_TEXT = "Not this time"
 M.CANCEL_TEXT = "Cancel"
 
--- V4 wording. Others see "Host wants to <what>" (or "P<n> ..."), the starter
--- "You want to ...". The title goes on the header plate (TASK-714).
+-- Others see "Host wants to <what>" (or "P<n> ..."), the starter
+-- "You want to ...". The title goes on the header plate.
 M.ACTIONS = {
   call_wave = { what = "call the next wave early", yes = "Call it", no = "Not yet",
     title = "CALL WAVE EARLY?" },
@@ -122,12 +79,9 @@ local GAP = 6                   -- space kept to anything the card steps around
 local MAX_STEPS = 8             -- moves down past things at the top, at most
 local MAX_Y = 768 - CARD_H - 76 -- never into the bottom HUD (powers, unit panel)
 local BANNER_TOP = 10           -- AchievementBanner's resting top (game_gui.lua)
--- The wood (TASK-714). Cut lines are fractions of the frame's height (the
--- same layout in all three games, 720x570 fullhd): the top strip ends at
--- 160 px, under KR1's corner pieces (125) and Origins' corner vines (155);
--- the bottom strip ends at 545 px, under the rim and its shadow (KR1 535,
--- Origins 532). At CARD_W the plate ends near y 44 and the rim starts
--- near 87.
+-- Cut lines are fractions of the frame's height (the same 720x570 layout in
+-- all three games): the top strip clears every game's corner pieces, the
+-- bottom strip the rim and its shadow.
 local WOOD_IMAGE = "options_bg_notxt"
 local WOOD_TOP_END = 160 / 570
 local WOOD_BOTTOM_END = 545 / 570
@@ -144,25 +98,20 @@ local BUTTON_Y = 83             -- button centre on the rim (GGButton anchors at
 local BUTTON_DX = 70            -- yes / no centres sit this far left / right
 local BUTTON_SCALE = 0.6        -- options button 138x54 -> 83x32
 local RESULT_Y, RESULT_H = 56, 28
--- PauseView's labels (GGOptionsLabel, all-desktop/gg_views_custom.lua: font
--- "h", 233,233,178, a black p_glow 1.8 * rs; rs = GGLabel ref_h / REF_H is 1
--- in a level, game_gui.lua:453, all/constants.lua:7). Cream on the woods is
--- 10.3:1 (KR1 #3A3022) to 12.1:1 (Origins #28261C).
+-- PauseView's label look (GGOptionsLabel); rs is 1 in a level.
 local TEXT_FONT = "h"
 local LINE_SIZE, ROW_SIZE, RESULT_SIZE = 13, 11, 16
 local TEXT_COLOR = { 233, 233, 178, 255 }
 local TEXT_SHADERS = { "p_glow" }
 local TEXT_SHADER_ARGS = { { glow_color = { 0, 0, 0, 1 }, thickness = 1.8 } }
 local TEXT_MARGIN = 3
--- The title: the hero name look (as the counter, minus the glow, the
--- owner's list); "h" when the hero font lacks a glyph.
+-- The title: the hero name look minus the glow; "h" when the hero font
+-- lacks a glyph.
 local TITLE_FONT, TITLE_FALLBACK_FONT, TITLE_SIZE = "hero_name_label_kr1", "h", 16
 local TITLE_SHADERS = { "p_bands", "p_outline", "p_drop_shadow" }
 local TITLE_MARGIN = 8
 
--- The counter (TASK-374). Votes shown by it instead of the card's tally.
--- Restart too since w26b-04: every vote has one layout (the chip, no tally
--- row, the countdown centred).
+-- Votes shown by the counter instead of the card's tally.
 M.COUNTER_ACTIONS = { call_wave = true, quit = true, restart = true }
 M.COUNTER_FORMAT = "VOTE %d/%d"
 M.COUNTER_GLYPHS = "VOTE 0123456789/"     -- every character the format can print
@@ -193,13 +142,8 @@ local function fc(r, g, b, a)
   return { r / 255, g / 255, b / 255, a / 255 }
 end
 
--- p_drop_shadow's values spelled out (w26b-04). A shader is one object for
--- every label and keeps the last values sent to it; the shader uses its own
--- defaults (0.5, 2, black) only while they are zero. So an empty {} took
--- the last sender's shadow: the Origins pause header's pale 238,232,155
--- (GGPanelHeader, gg_views_custom.lua:413) drew a beige box round the
--- title and counter on whichever side drew that header last. These are
--- the shader's defaults (p_drop_shadow.c) and map_data.lua:300-302's.
+-- Spelled out because a shader is shared by every label and keeps the last
+-- values sent to it; an empty {} would inherit another label's shadow.
 M.DROP_SHADOW_ARGS = { shadow_width = 0.5, shadow_height = 2, shadow_color = fc(0, 0, 0, 255) }
 local DROP_SHADOW_ARGS = M.DROP_SHADOW_ARGS
 
@@ -541,7 +485,7 @@ end
 
 function M.tally_text(yes_n, no_n, need)
   local s = string.format("Yes %d of %d needed", yes_n, need)
-  -- need = ceil(N / 2) is 2 or more exactly when N >= 3 (V2, V4).
+  -- need = ceil(N / 2) is 2 or more exactly when N >= 3.
   if need >= 2 then s = s .. string.format(", No %d", no_n) end
   return s
 end
@@ -685,7 +629,7 @@ local function hide_card()
   if M._counter then M._counter.hidden = true end
 end
 
--- True when this vote shows on the counter (TASK-374) and the counter can.
+-- True when this vote shows on the counter and the counter can.
 local function uses_counter(action)
   return M.COUNTER_ACTIONS[action] == true and M._counter ~= nil
 end
@@ -915,7 +859,7 @@ end
 -- A line about a host vote_state: info only while this level's card is up
 -- for the player, and at most INFO_PER_LEVEL of them; the rest go to debug.
 -- Info lines also go to the peer's log, so a host flooding vote_state with
--- new ids must not turn each packet into one (S327a-3).
+-- new ids must not turn each packet into one.
 local function note(line)
   local card, counter = M._card, M._counter
   local shown = (card and not card.hidden) or (counter and not counter.hidden)
@@ -927,7 +871,7 @@ local function note(line)
   end
 end
 
--- V9 vote_state {vote_id, action, args, by, yes_ids, no_ids, need,
+-- vote_state {vote_id, action, args, by, yes_ids, no_ids, need,
 -- seconds_left, result}. Returns the parsed vote or nil.
 local function parse_state(st)
   if type(st) ~= "table" or not valid_id(st.vote_id) then return nil end
@@ -1021,7 +965,7 @@ function M.request(action, args)
   return "sent"
 end
 
--- V8: a restart or level change closes any vote on this side at once.
+-- A restart or level change closes any vote on this side at once.
 function M.close(reason)
   if M._vote or M._pending then
     log.info("[VOTE_UI] card closed (%s)", tostring(reason or "reset"))

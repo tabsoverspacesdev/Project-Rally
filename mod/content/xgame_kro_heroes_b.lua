@@ -1,17 +1,11 @@
--- Origins heroes abroad, part B (TASK-704, TASK-446 W4): Origins (kr3) heroes
--- 9-16 of the Origins hero room as content sets for KR1 and Frontiers hosts.
--- Same shape as xgame_kro_heroes_a.lua (heroes 1-8; its header lists the
--- optional fields beyond xgame_heroes': hosts, unused_deps, shared_templates,
--- string_prefixes, atlas tag_shared). xgame_kro_heroes.lua merges both.
--- Data only: nothing here is wired (the set path is still Frontiers-bound,
--- see part A's header).
+-- Origins heroes abroad, part B: Origins (kr3) heroes 9-16 of the Origins
+-- hero room as content sets for KR1 and Frontiers hosts. Same shape as
+-- xgame_kro_heroes_a.lua (heroes 1-8; its header lists the optional fields).
+-- xgame_kro_heroes.lua merges both.
 --
--- Order: kr3-desktop/data/map_data.lua hero_data :534-596.
--- Facts: 2026 kr3 decompile, kr3/game_templates.lua (GT), kr3/game_scripts.lua
--- (GSC), kr3/data/game_animations.lua (GA), kr3-desktop images/fullhd atlases,
--- sounds/sounds.lua, strings/en.lua. Every template is in the hero's closure
--- (template fields, the scripts they name, names a script builds, e.g. Durax's
--- "fx_durax_ultimate_fang_" .. n at GSC:7143-7156); a parent whose fields the
+-- Every template is in the hero's closure (template fields, the scripts they
+-- name, names a script builds, e.g. Durax's
+-- "fx_durax_ultimate_fang_" .. n); a parent whose fields the
 -- child overrides is left out (bolt_elves, rabbit_kamihare, soldier_xin_shadow
 -- for Lilith's angel, the veznan demon hit fx for Wilbur's missile hit).
 -- No template, anim key or sound id below exists in KR1 or KRF; Phoenix's burn
@@ -32,9 +26,8 @@ local GUI_REF = "info_portraits_towers_0001"
 local ICON_REF = "main_icons_0001"
 
 M.SETS = {
-  -- Xin (GT:7405-7688). Daring strike (timed_attacks[1]) stuns with
-  -- mod_xin_stun (GSC:5498, 5517); its shadows are soldier_xin_shadow
-  -- (GSC:5505). The drink and inspire decals are go_decals frames.
+  -- Xin. Daring strike (timed_attacks[1]) stuns with
+  -- mod_xin_stun; its shadows are soldier_xin_shadow. The drink and inspire decals are go_decals frames.
   {
     name = "kro_xin",
     game = "kr3",
@@ -60,11 +53,11 @@ M.SETS = {
     string_prefix = "HERO_ELVES_PANDA_",
     guards = {{template = "hero_xin", at = "timed_attacks", index = 1, class = "stop"}},
   },
-  -- Phoenix (GT:9859-10228). Ring of fire (mod_phoenix_flaming_path, a tower
-  -- mod) burns with Vez'nan's mod_veznan_demon_fire (GT:17815, sprite prefix
-  -- "fire", KRO go_towers fire_*): shared and tagged as part A's kro_veznan.
-  -- The egg is aura_phoenix_egg (GSC:8139), purification spawns
-  -- missile_phoenix_small (GSC:8172). decal_phoenix_ultimate's parent
+  -- Phoenix. Ring of fire (mod_phoenix_flaming_path, a tower mod) burns with
+  -- Vez'nan's mod_veznan_demon_fire (sprite prefix "fire", Origins go_towers
+  -- fire_*): shared and tagged as part A's kro_veznan.
+  -- The egg is aura_phoenix_egg, purification spawns
+  -- missile_phoenix_small. decal_phoenix_ultimate's parent
   -- decal_rock_crater is overridden (name phoenix_hero_egg_decal).
   {
     name = "kro_phoenix",
@@ -99,9 +92,9 @@ M.SETS = {
       "ElvesHeroPhoenixTaunt", "ElvesHeroPhoenixTauntIntro", "ElvesHeroPhoenixTauntSelect"},
     string_prefix = "HERO_ELVES_PHOENIX_",
   },
-  -- Durax (GT:8659-8969). Crystallites makes hero_durax_clone (a hero,
-  -- timed_attacks[2]); the ultimate's fangs are built names (GSC:7143-7156,
-  -- GT:1382-1418). Its stun checks F_STUN bans inline (GSC:7103): no guard.
+  -- Durax. Crystallites makes hero_durax_clone (a hero, timed_attacks[2]);
+  -- the ultimate's fangs are built names. Its stun checks F_STUN bans
+  -- inline: no guard.
   {
     name = "kro_durax",
     game = "kr3",
@@ -126,8 +119,8 @@ M.SETS = {
       "ElvesHeroDuraxTauntSelect", "ElvesHeroDuraxUltimate", "ElvesHeroDuraxWalkLoop"},
     string_prefix = "HERO_ELVES_DURAX_",
   },
-  -- Lynn (GT:9575-9858). Charm of misfortune is mod_lynn_curse on her melee
-  -- (level_up GSC:7899-7901); despair slows, weakening lowers armor, fate
+  -- Lynn. Charm of misfortune is mod_lynn_curse on her melee
+  -- (set in level_up); despair slows, weakening lowers armor, fate
   -- sealed (mod_lynn_ultimate) explodes: no stun, kill or move.
   {
     name = "kro_lynn",
@@ -148,9 +141,9 @@ M.SETS = {
       "ElvesHeroLynnTauntSelect", "ElvesHeroLynnWeakening"},
     string_prefix = "HERO_ELVES_LYNN_",
   },
-  -- Bruce (GT:9262-9574). King's roar (timed_attacks[1], F_STUN) stuns;
+  -- Bruce. King's roar (timed_attacks[1], F_STUN) stuns;
   -- the ultimate's lions (lion_bruce, custom_attack F_STUN) stun too, from a
-  -- spot GUARD_AT has no row for. aura_bruce_hps is made in insert (GSC:7611).
+  -- spot GUARD_AT has no row for. aura_bruce_hps is made in insert.
   -- mod_bruce_sharp_claws' parent mod_blood_elves is overridden.
   {
     name = "kro_bruce",
@@ -175,13 +168,13 @@ M.SETS = {
     string_prefix = "HERO_ELVES_BRUCE_",
     guards = {{template = "hero_bruce", at = "timed_attacks", index = 1, class = "stop"}},
   },
-  -- Lilith (GT:8970-9261). Soul eater (melee[4], F_INSTAKILL) kills. Her
+  -- Lilith. Soul eater (melee[4], F_INSTAKILL) kills. Her
   -- angels override soldier_xin_shadow's sprite and sounds; their stun
-  -- checks F_STUN bans inline (GSC:7479). The meteor slows with Eridan's
-  -- mod_hero_elves_archer_slow (GT:15767): shared. Her go_hero_lilith holds
+  -- checks F_STUN bans inline. The meteor slows with Eridan's
+  -- mod_hero_elves_archer_slow: shared. Her go_hero_lilith holds
   -- arivan_hero_fire_explosion_* (14), the same names part A's kro_arivan
   -- loads from go_hero_arivan: shared both ways. The soul eater aura's
-  -- excluded_templates (GT:16378) is unused_deps.
+  -- excluded_templates is unused_deps.
   {
     name = "kro_lilith",
     game = "kr3",
@@ -214,14 +207,13 @@ M.SETS = {
     string_prefix = "HERO_ELVES_FALLEN_ANGEL_",
     guards = {{template = "hero_lilith", at = "melee", index = 4, class = "kill"}},
   },
-  -- Wilbur (GT:10264-10586). Layered body (render prefix "hero_wilbur_layer"
-  -- .. i, GT:10472; GA hero_wilbur_layerX_*): the loader expands layerX
-  -- as for part A's kro_rag (W10c, TASK-704). Bombs are bomb_wilbur (parent rabbit_kamihare,
-  -- sprite, aura and hit fx overridden). The missile's hit fx inherit the
-  -- Vez'nan demon fireball hit sprite (GT:1497-1500): its anim keys and KRO
-  -- go_towers frames, shared with part A's kro_veznan. The box drops
-  -- decal_rock_crater (GSC:8919; KRO go_towers artillery_thrower_explosion_
-  -- decal, the druid and entwood ports' too): shared.
+  -- Wilbur. Layered body (render prefix "hero_wilbur_layer" .. i; anim keys
+  -- hero_wilbur_layerX_*): the loader expands layerX as for part A's kro_rag.
+  -- Bombs are bomb_wilbur (parent rabbit_kamihare, sprite, aura and hit fx
+  -- overridden). The missile's hit fx inherit the Vez'nan demon fireball hit
+  -- sprite: its anim keys and Origins go_towers frames, shared with part A's
+  -- kro_veznan. The box drops decal_rock_crater (Origins go_towers
+  -- artillery_thrower_explosion_decal, the druid and entwood ports' too): shared.
   {
     name = "kro_wilbur",
     game = "kr3",
@@ -232,8 +224,8 @@ M.SETS = {
       "aura_smoke_wilbur", "mod_slow_wilbur", "box_wilbur", "aura_box_wilbur",
       "fx_box_wilbur_smoke_a", "fx_box_wilbur_smoke_b", "bomb_wilbur", "aura_bomb_wilbur"},
     shared_templates = {"decal_rock_crater"},
-    -- w26b-05: the two hit fx's parents. Their names are only the inherited
-    -- sprite names (GT:1319-1323, 1497-1500), anim keys, never spawned.
+    -- The two hit fx's parents. Their names are only the inherited
+    -- sprite names and anim keys, never spawned.
     unused_deps = {"fx_fireball_veznan_demon_hit", "fx_fireball_veznan_demon_hit_air"},
     anim_prefixes = {"hero_wilbur_", "wilbur_drone_", "fx_shot_wilbur_", "missile_wilbur_flying",
       "fx_fireball_veznan_demon_hit", "fx_wilbur_smoke_start", "decal_wilbur_smoke",
@@ -255,10 +247,10 @@ M.SETS = {
       "ElvesHeroGyroTauntIntro", "ElvesHeroGyroTauntSelect"},
     string_prefix = "HERO_ELVES_GYRO_",
   },
-  -- Faustus (GT:6746-7113). Teleport rune (ranged[3] and its aura,
+  -- Faustus. Teleport rune (ranged[3] and its aura,
   -- F_TELEPORT) moves enemies. bolt_faustus overrides bolt_elves' sprite,
-  -- hit fx and sound (GT:15539-15547); its inherited pop_mage_el_empowerment
-  -- {pop_crit_mages} never fires (upgrades_disabled, GSC:15283-15291):
+  -- hit fx and sound; its inherited pop_mage_el_empowerment
+  -- {pop_crit_mages} never fires (upgrades_disabled):
   -- unused_deps. Enervation bans F_SPELLCASTER, which KR1 doesn't have.
   {
     name = "kro_faustus",
@@ -299,8 +291,8 @@ M.SETS = {
 }
 
 -- Roster rows, part A's shape. index / portrait / icon / available_level:
--- map_data hero_data :534-596; name and desc: KRO en HERO_ELVES_<KEY>_NAME /
--- _CLASS. hud_frame: the tagged info.hero_portrait (GT hero_portraits_00NN).
+-- map_data hero_data; name and desc: Origins en HERO_ELVES_<KEY>_NAME /
+-- _CLASS. hud_frame: the tagged info.hero_portrait (hero_portraits_00NN).
 M.ROSTER = {
   {id = "hero_xin", index = 9, name = "Xin", desc = "Panda Monk", portrait = 8, icon = 8,
     available_level = 15, game = "kr3", set = "kro_xin", hosts = M.HOSTS,
@@ -331,7 +323,7 @@ M.ROSTER = {
 -- Hero spell (ultimate, power 3) per set, part A's shape (see its ULTS
 -- note). icon: info.ultimate_icon; pointer_style: info.ultimate_pointer_style
 -- or "point" when unset; cooldown: the controller's (no part B level_up
--- writes it; only Reg'son's does, GSC:4073).
+-- writes it; only Reg'son's does).
 M.ULTS = {
   kro_xin = {hero = "hero_xin", controller = "hero_xin_ultimate",
     key = "PANDAMONIUM", icon = "kro__power_button_icons_0008",
@@ -359,7 +351,7 @@ M.ULTS = {
     pointer = "kro__pointer_hero_power_0009", pointer_style = "area", cooldown = 40},
 }
 
--- Co-op work per set (network engineer), as part A's M.SYNC.
+-- Co-op sync notes per set, as part A's M.SYNC.
 M.SYNC = {
   kro_xin = "shadows soldier_xin_shadow (GSC:5505) + ult soldier_xin_ultimate: host spawns;"
     .. " daring strike / ult stuns by host finders",

@@ -38,10 +38,10 @@ namespace CoopLauncher
         public const string FontEntry = "_assets/all-desktop/fonts/ObelixPro.ttf";
         public const string FontFile = "fonts/ObelixPro.ttf";
         const int MaxFontBytes = 2 * 1024 * 1024;
-        const int CacheVersion = 3;         // 2: the font is cached too; 3: the cloud frames (TASK-710)
+        const int CacheVersion = 3;         // 2: the font is cached too; 3: the cloud frames
 
         // Sprite id, atlas, frame names to try in order (the games name a few differently).
-        // Keep in step with fetch_art.py WANTED and PLAN.md "Frames used".
+        // Keep in step with fetch_art.py WANTED.
         static readonly string[][] Wanted =
         {
             new[] { "map_bg", "screen_map", "map_background", "map_background_0001" },
@@ -60,7 +60,7 @@ namespace CoopLauncher
             new[] { "stars", "screen_map", "mapStarsContainer" },
             new[] { "hero", "gui_portraits", "heroPortrait_portraits_0001", "hero_portraits_0001" },
             new[] { "hero2", "gui_portraits", "heroPortrait_portraits_0002", "hero_portraits_0002" },
-            // TASK-710: the map clouds, cut by WorldClouds for Home's missing continents (never sent
+            // The map clouds, cut by WorldClouds for Home's missing continents (never sent
             // to the page as atlas frames). KR1 and Frontiers ship the same puff; Origins two wisps.
             new[] { "cloud", "screen_map_animations", "cloud", "ma_cloud_0001" },
             new[] { "cloud_kro_11", "screen_map", "map_background_0011" },
@@ -192,7 +192,7 @@ namespace CoopLauncher
         [DllImport("kernel32")]
         static extern bool FreeLibrary(IntPtr module);
         // The DLL's own folder for its dependencies, then System32. The launcher turns off the
-        // default search of its own folder (Program.Main, S197-8), and these flags are the
+        // default search of its own folder (Program.Main), and these flags are the
         // documented way to search the loaded DLL's folder under that.
         const uint LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR = 0x100, LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800;
 

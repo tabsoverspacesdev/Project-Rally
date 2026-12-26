@@ -1,13 +1,11 @@
 --------------------------------------------------------------------------------
--- Client level end waits for the host's (TASK-362)
+-- Client level end waits for the host's
 --
--- The game ends a level in sys.level:on_update (decompiled all/systems.lua):
--- defeat when store.lives < 1 (:162), victory when the level script is done,
--- the waves are done and LU.has_alive_enemies(store) is false (:205). Enemy
--- copies on the client are not position-corrected, so the last one can walk
--- ahead of the host's and leave the map here first (goal_line, :1432). The
--- client's store is then empty and its own victory check fired 532 ticks
--- before the host's (TASK-345 run, KRF L16, enemy_blacksurge).
+-- The game ends a level in sys.level:on_update: defeat when store.lives < 1,
+-- victory when the level script is done, the waves are done and
+-- LU.has_alive_enemies(store) is false. Enemy copies on the client are not
+-- position-corrected, so the last one can walk ahead of the host's and leave
+-- the map here first (goal_line), firing the client's victory early.
 --
 -- On the client, the level system's own victory check now sees an enemy
 -- until the host's victory arrives (host_corrections, applied in
@@ -18,14 +16,14 @@
 -- is held and the game's check decides alone.
 --
 -- Defeat is not held: on the client goal_line's lives are put back
--- (combat_events LIVES_GUARD), and goal_line is the game's only lives writer
--- (all/systems.lua:1432), so lives reach 0 only from the host's stamped lives
--- correction, at the host's tick.
+-- (combat_events LIVES_GUARD), and goal_line is the game's only lives writer,
+-- so lives reach 0 only from the host's stamped lives correction, at the
+-- host's tick.
 --
 -- Only the call made from sys.level:on_update with no excluded list is held.
 -- Level scripts call LU.has_alive_enemies from their coroutine inside the
--- same on_update (data/levels/level01.lua:38), but store.level.run_complete
--- stays false until that coroutine is dead (all/systems.lua:121-138), and the
+-- same on_update, but store.level.run_complete
+-- stays false until that coroutine is dead, and the
 -- hold needs it true, so a level script never sees the held answer.
 -- If sys.level throws, M._in_level_system stays true until the next tick's
 -- sys.level call returns; a call from another system in between could
@@ -36,14 +34,14 @@ local M = {}
 
 local log = require("mod.logger").get("LEVEL_END")
 
--- 30 s at the game's 60 ticks per second; the TASK-345 gap was 532 ticks.
+-- 30 s at the game's 60 ticks per second.
 M.HOLD_MAX_TICKS = 1800
 
 M._lockstep = nil
 M._in_level_system = false
 
 -- Per attempt: keyed on the store (a new one each level) and its
--- restart_count (game:restart keeps the store and adds 1, all/game.lua:187).
+-- restart_count (game:restart keeps the store and adds 1).
 local function new_state(store)
   return {store = store, restarts = store and store.restart_count, host_end = nil,
     held_at = nil, timed_out = false, reported = {}}
@@ -97,8 +95,7 @@ end
 
 -- Enemies here again (a late host spawn, a boss after a gap): the timeout
 -- counts only an unbroken empty stretch, so a hold that started in an early
--- gap can't release at once when the field next empties (TASK-454: KRF L11,
--- held at 44497, released 4186 ticks later while the host played on 13 s).
+-- gap can't release at once when the field next empties.
 local function clear_hold(store)
   local st = M._state
   if st.held_at == nil or st.host_end then return end
@@ -109,9 +106,8 @@ local function clear_hold(store)
 end
 
 -- The original's answer with the hold applied to its first value only. Its
--- other values (#store_enemies, #pending_enemies, all/level_utils.lua:554)
--- pass through: KRO level18.lua:49 waits on `select(2, ...)`, and a nil
--- there threw in its level script, so Bram never left `sitting` (TASK-427).
+-- other values (#store_enemies, #pending_enemies) pass through: some level
+-- scripts wait on `select(2, ...)` and throw on a nil there.
 local function with_hold(store, excluded, alive, ...)
   if not M._in_level_system or excluded ~= nil then return alive, ... end
   if alive then
@@ -181,13 +177,13 @@ end
 function M.note_host_end(kind, store)
   if (kind ~= "victory" and kind ~= "defeat") or type(store) ~= "table" then return end
   local st = state_for(store)
-  -- One "Host reports" line per kind and attempt (S362-3: one packet can
-  -- carry thousands of these events).
+  -- One "Host reports" line per kind and attempt: one packet can carry
+  -- thousands of these events.
   if not st.reported[kind] then
     st.reported[kind] = true
     log.info("Host reports %s", kind)
   end
-  -- Only a victory releases (WARDEN-236): the host's lives 0 is a stamped
+  -- Only a victory releases: the host's lives 0 is a stamped
   -- correction held to the host's tick, so a client behind the host would
   -- win with full lives if a defeat released it. Its defeat comes from that
   -- lives correction (sys.level checks lives first), or else the

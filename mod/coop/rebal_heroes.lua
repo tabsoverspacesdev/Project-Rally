@@ -1,39 +1,21 @@
--- coop/rebal_heroes.lua - ReBBBorn hero base stats and the f(N) player hero
--- nerf (docs/design/multiplayer-2p-to-6p-rebalance-plan.md sections 3.1, 3.2).
--- The rebal_heroes part of mod/coop/rebal.lua: apply(E, ctx), apply_template(E,
--- t, ctx), restore(E), on_spawn(hero, ctx).
+-- coop/rebal_heroes.lua - rebalanced hero base stats and the f(N) player
+-- hero nerf.
 --
--- Templates (3.1): apply() writes mod.content.rebal_heroes_{kr1,krf,kro} base
--- stats into the hero templates (KRO Option A rows: whole level_stats
--- curves). Every field is copied into M._vanilla, keyed by the template table
--- written to, before its first write and every write is computed from that
--- copy, so apply() twice changes nothing. restore() puts the exact vanilla
--- values back on those same tables and forgets the copies (W16C-02 #2: KR1's
--- hero_alleria snapshot never lands on Origins' own stage hero_alleria).
+-- Templates: apply() writes the content rows into the hero templates. Every
+-- field is snapshotted per template table before its first write and every
+-- write is computed from that copy, so apply() twice changes nothing and
+-- restore() never lands one game's snapshot on another game's same-named
+-- template.
 --
--- Entities (3.2): scale_hero_entity(hero, N) multiplies damage by f(N) and max
--- HP by f(N) on one hero entity. It scales the per-entity sources the game's
--- hero level_up copies from (hero.level_stats, hero.skills.*: e.g. KR1
--- scripts.hero_magnus.level_up writes ls.ranged_damage_* into its bullet
--- template, KRO hero_durax.level_up writes skills.ultimate.damage into the Hero
--- Spell controller) plus the values level_up already wrote on the entity
--- (health, attack lists). Level-ups only assign from the scaled sources, so a
--- level-up never scales twice. Call it before simulation insert: the insert
--- script runs the first level_up (all/scripts.lua:1478-1479), so bullets,
--- summons and the Hero Spell get the scaled numbers from the start.
--- Damage XP is damage_applied * xp_gain_factor (systems.lua:1170-1177), so the
--- hero's attack xp_gain_factor goes x 1/f(N). Armor, speed, range, cooldowns,
--- A KR1 shot's XP comes from its bullet template's bullet.xp_gain_factor
--- (all/script_utils.lua:408), so the hero's ranged bullet templates go
--- x 1/f(N) too, from a snapshot that restore() puts back (W16C-02 #3).
--- regen and respawn are not touched. Whole numbers: max(1, floor(v*m + 0.5)),
--- the same doubles on both sides, so host and client never drift.
+-- Entities: scale_hero_entity(hero, N) scales damage and max HP by f(N) on
+-- the sources level_up copies from (level_stats, skills) plus what the first
+-- level_up already wrote, so a level-up never scales twice. Call it before
+-- simulation insert: the insert script runs the first level_up. XP gain goes
+-- x 1/f(N), including ranged bullet templates (a KR1 shot's XP comes from
+-- its bullet). Whole numbers only, so host and client never drift.
 --
--- W16B: everything is off unless this level's latched ruleset is okr
--- (rebal_sync.active().rs, S712A-2/5): solo with no descriptor and Classic
--- stay vanilla, and a live classic_rules / fuse flip mid-level changes
--- nothing. Ported heroes under a live key (kr1__hero_alleria, or a
--- name__krf suffix) get their own game's row.
+-- Off unless this level's latched ruleset is okr; a live ruleset flip
+-- mid-level changes nothing.
 local M = {}
 
 local function logger()
@@ -52,12 +34,11 @@ M.CONTENT = { "mod.content.rebal_heroes_kr1", "mod.content.rebal_heroes_krf",
 -- The xgame_loader TAG source of each CONTENT module (kr1__, krf__, kro__).
 M.GAME_TAGS = { "kr1", "krf", "kro" }
 
--- KR_GAME -> the content tag of the running game (xhero.HOME_NAMES).
+-- KR_GAME -> the content tag of the running game.
 M.HOME_TAGS = { kr1 = "kr1", kr2 = "krf", kr3 = "kro" }
 -- The running game's own templates that share a bare name with another
--- game's row and have no row of their own: Origins' stage hero_alleria (KRO
--- GT:288). KR1's port of it lands as kr1__hero_alleria there
--- (xgame_kr1_heroes_a live_names), so the bare one is never a port.
+-- game's row and have no row of their own: Origins' stage hero_alleria. KR1's
+-- port of it lands as kr1__hero_alleria there, so the bare one is never a port.
 M.HOME_OWN = { kro = { hero_alleria = true } }
 
 -- Weak keys: a template table the game dropped needs no restore.
@@ -178,7 +159,7 @@ function M.mults(N)
     hp = mult_of(sc and sc.HERO_HP_MULT, n), xp = mult_of(sc and sc.HERO_XP_MULT, n) }
 end
 
----------------------------------------------------------------- templates (3.1)
+---------------------------------------------------------------- templates
 
 -- Every content row in a fixed order: { name, tag, row, level }.
 local function content_rows()
@@ -204,7 +185,7 @@ end
 -- The row for a template name. A live key (kr1__x, x__krf) takes only its
 -- own game's row. A bare name takes the running game's (KR_GAME) row; with
 -- none, the first other game's (a port keeps its bare name unless it
--- clashes, xgame_loader set_live_keys), never on a HOME_OWN name. KR_GAME
+-- clashes), never on a HOME_OWN name. KR_GAME
 -- unset (offline harness): the first row; KR_GAME with no tag: none.
 local function row_for(rows, tmpl)
   local base, tag = M.split_live_name(tmpl)
@@ -282,7 +263,7 @@ end
 
 -- The level_stats min/max key pair a row's melee or ranged damage goes to:
 -- <kind>_damage_min/max, or for melee the plain damage_min/max that KRF
--- van_helsing, voodoo_witch, minotaur and monkey_god use (W16A-21).
+-- van_helsing, voodoo_witch, minotaur and monkey_god use.
 local function damage_keys(ls, kind)
   local kmin, kmax = kind .. "_damage_min", kind .. "_damage_max"
   if type(ls[kmin]) == "table" and type(ls[kmax]) == "table" then return kmin, kmax end
@@ -357,8 +338,8 @@ local function apply_row(name, t, row, level)
       end
     end
   end
-  -- Origins Option A rows (rebal_heroes_kro): whole level_stats curves, only
-  -- into curves the template already has.
+  -- Origins rows carry whole level_stats curves, written only into curves the
+  -- template already has.
   if ls and type(row.level_stats) == "table" then
     for _, k in ipairs(sorted_keys(row.level_stats)) do
       local src = row.level_stats[k]
@@ -385,7 +366,7 @@ local function apply_one(key, t, r)
   return apply_row(key, t, r.row, r.level)
 end
 
--- ReBBB base stats into every hero template E holds. Count of templates
+-- Rebalanced base stats into every hero template E holds. Count of templates
 -- changed. A row goes to its port's live keys (tag__name, name__tag); the
 -- bare name gets it only when row_for picks this row for it and no live key
 -- exists, since a live key means the bare name is the running game's own
@@ -452,7 +433,7 @@ function M.restore(E)
   return #list
 end
 
-------------------------------------------------------------- entities (3.2)
+------------------------------------------------------------- entities
 
 -- Every damage number (and number array, [0] included) directly in t.
 local function scale_damage_fields(t, m)
@@ -531,8 +512,8 @@ function M.scale_hero_entity(hero, N, opts)
   if mu.n <= 1 then return false end
   local h = hero.hero
 
-  -- Sources the game's level_up copies from (entity copies: E:create_entity
-  -- deep-clones the template, all/entity_db.lua:7,129).
+  -- Sources the game's level_up copies from (E:create_entity deep-clones the
+  -- template, so these are the entity's own copies).
   local ls = h.level_stats
   if type(ls) == "table" then
     if type(ls.hp_max) == "table" then

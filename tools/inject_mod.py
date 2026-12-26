@@ -94,17 +94,17 @@ _MAIN_HOOK_ANCHOR = "KR_OS = love.system.getOS()"
 _KEYPRESSED_ANCHOR = "function love.keypressed(key, scancode, isrepeat)\n"
 _TEXTINPUT_ANCHOR = "function love.textinput(t)\n"
 
-# Stub mode (TASK-198, the default). The exe's main.lua becomes STUB_MAIN_LUA, which
+# Stub mode (the default). The exe's main.lua becomes STUB_MAIN_LUA, which
 # runs the game's own main.lua bytecode from GAME_MAIN_ENTRY, the present() overlay
 # from OVERLAY_ENTRY, then the mod. The stub's source lives in tools/stub (the repo
-# path); the entry names are inside the exe's zip. Nothing under tools/game_src or
-# decompiled/ is read.
+# path); the entry names are inside the exe's zip. No game source kept outside the
+# exe is read.
 STUB_DIR = SCRIPT_DIR / "stub"
 STUB_MAIN_LUA = STUB_DIR / "main.lua"
 STUB_OVERLAY_LUA = STUB_DIR / "overlay.lua"
 GAME_MAIN_ENTRY = "mod/_game_main.lua"
 OVERLAY_ENTRY = "mod/boot/overlay.lua"
-# TASK-258: the build's version file, generated into the exe (never into the repo's
+# The build's version file, generated into the exe (never into the repo's
 # mod/ tree). The launcher (StubInstall.cs) writes the same bytes; see version_lua_bytes.
 VERSION_ENTRY = "mod/version.lua"
 DEV_VERSION = "dev"                 # the injector's v; the launcher writes its X.Y.Z
@@ -113,7 +113,7 @@ BUILD_HASH_HEX = 12                 # b and g: this many lowercase hex character
 # Pin names of the two stub files, as the launcher's BuildInfo.PayloadPins has them.
 STUB_MAIN_PIN = "stub/main.lua"
 STUB_OVERLAY_PIN = "stub/overlay.lua"
-# W17B-07: PNG assets packed raw next to mod/**.lua and pinned in build_id like them.
+# PNG assets packed raw next to mod/**.lua and pinned in build_id like them.
 # Only flat mod/assets/<lowercase a-z 0-9 _>.png is taken; anything else under
 # mod/assets, and any PNG elsewhere in mod/, refuses the install.
 ASSETS_DIR_NAME = "assets"   # under MOD_DIR, read at call time (tests patch MOD_DIR)
@@ -123,8 +123,8 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"   # the 8-byte PNG file signature
 # file out of the exe and out of memory.
 MAX_ASSET_BYTES = 4 * 1024 * 1024
 # sha256 of the game's own main.lua bytecode in every build install accepts. KR1,
-# Frontiers and Origins ship the same main.lua (docs/GAME_INTERNALS.md "Stub
-# installer"), so one hash covers all three; main_globals.lua tells them apart.
+# Frontiers and Origins ship the same main.lua, so one hash covers all three;
+# main_globals.lua tells them apart.
 KNOWN_MAIN_LUA_SHA256 = frozenset({
     # 2026-08-13 update, 20,379 bytes, the same in KR1, Frontiers and Origins
     "351ed141a4c29daf74a46e1768a90b89c6bc6bb962fe1d7b8981bb11a989dc70",
@@ -160,7 +160,7 @@ def is_protected_target(exe_path: Path) -> bool:
 
 
 ZIP_LOCAL_MAGIC = b"PK\x03\x04"
-# Everything zipfile raises on a damaged or hostile archive (S162-2): bad headers
+# Everything zipfile raises on a damaged or hostile archive: bad headers
 # or CRCs (BadZipFile), bad deflate data (zlib.error), unknown compression
 # (NotImplementedError), encrypted entries (RuntimeError), bad fields (ValueError),
 # short files (EOFError), missing entries (KeyError).
@@ -168,7 +168,7 @@ ZIP_READ_ERRORS = (OSError, zipfile.BadZipFile, zlib.error, NotImplementedError,
                    RuntimeError, ValueError, EOFError, KeyError)
 # main.lua, main_globals.lua, version.lua and the Steam module are read whole.
 # The real main.lua is 20,379 bytes of bytecode and about 33 KB once hooked; 1 MiB
-# leaves room and stops a crafted entry from inflating hundreds of MB (S162-3).
+# leaves room and stops a crafted entry from inflating hundreds of MB.
 MAX_SMALL_ENTRY = 1024 * 1024
 # replace_exe's temp names: `<stem>.` + mkstemp's 8 random characters
 # (tempfile._RandomNameSequence: a-z, 0-9, _) + this suffix.
@@ -364,7 +364,6 @@ def add_main_lua_hooks(main_lua: str) -> str:
     Returns:
         The hooked main.lua source the injector packs into the exe.
     """
-    # 1. Add mod initialization near the top (after main_globals and KR_OS)
     init_code = '''
 -- MP Mod: Initialize (global so overlay can access it)
 _kr_mp = nil
@@ -392,14 +391,12 @@ end)
 '''
 
     if '_kr_mp' not in main_lua:
-        # Insert after the KR_OS line (main_globals already loaded)
         main_lua = main_lua.replace(_MAIN_HOOK_ANCHOR, _MAIN_HOOK_ANCHOR + init_code)
         print("  Added mod initialization")
 
-    # 1b. Hook love.graphics.present() to draw overlay (using 0-255 color range for older Love2D)
-    # Always re-inject (strip old hook if present, then add fresh one)
+    # Always re-inject the present() overlay: strip an old copy first.
     if '_mp_original_present' in main_lua:
-        # Remove old hook by stripping from marker to end-marker
+        # The start marker is overlay.lua's first comment line; keep them in step.
         old_start = main_lua.find('\n-- MP Mod: Dynamic overlay')
         old_end = main_lua.find("return _mp_original_present()\nend\n")
         if old_start >= 0 and old_end >= 0 and old_end > old_start:
@@ -407,17 +404,12 @@ end)
             main_lua = main_lua[:old_start] + main_lua[old_end:]
             print("  Stripped old present() hook for re-injection")
     if '_mp_original_present' not in main_lua:
-        # The overlay's source is tools/stub/overlay.lua, shared with stub mode
-        # (TASK-198); this mode inserts its text after the anchor line.
+        # Same source as stub mode, inserted as text after the anchor line.
         overlay_text = STUB_OVERLAY_LUA.read_text(encoding="utf-8")
         overlay_hook = "\n" + overlay_text.replace("\r\n", "\n")
         main_lua = main_lua.replace(_MAIN_HOOK_ANCHOR, _MAIN_HOOK_ANCHOR + overlay_hook)
         print("  Added overlay via present() hook")
 
-    # 1c. Hook love.update from present() - keeps trying until it works
-    # This ensures we hook it regardless of when love.update is defined
-
-    # 2. Inject key handling into love.keypressed
     key_handler = '''
 	-- MP Mod: Handle multiplayer keys
 	if _kr_mp then
@@ -427,14 +419,12 @@ end)
 '''
 
     if '_kr_mp:handle_key' not in main_lua:
-        # Insert at start of love.keypressed function body
         main_lua = main_lua.replace(
             'function love.keypressed(key, scancode, isrepeat)\n',
             'function love.keypressed(key, scancode, isrepeat)\n' + key_handler
         )
         print("  Added key handler to love.keypressed")
 
-    # 2a. Inject text input handling into love.textinput
     textinput_handler = '''
 	-- MP Mod: Handle text input for lobby
 	if _kr_mp and _kr_mp.handle_textinput then
@@ -449,8 +439,7 @@ end)
         )
         print("  Added text input handler to love.textinput")
 
-    # 2b. Mouse click handling is now done dynamically in the present() hook
-    # (love.mousepressed is defined after main_globals, so static hook doesn't work)
+    # Mouse input is hooked from present(): love.mousepressed is defined later.
     return main_lua
 
 
@@ -507,7 +496,6 @@ def _inject_text_patch(exe_path: Path) -> bool:
         print("ERROR: Invalid zip data")
         return False
 
-    # Read the game's real main.lua (decompiled 2026-08 source) and add the hook lines
     main_lua = load_main_lua_source(old_zip, source_path, exe_path)
     if main_lua is None:
         return False
@@ -517,7 +505,6 @@ def _inject_text_patch(exe_path: Path) -> bool:
         print(f"ERROR: cannot read {STUB_OVERLAY_LUA}: {exc}. Nothing was written.")
         return False
 
-    # platform_services_steam.lua
     # If the source exe still has the game's own compiled copy, keep it: it always
     # matches the game's own steam_api.dll. If an earlier injection replaced it with
     # plain text (decompiled copy or a stub), ship the decompiled copy patched for
@@ -531,7 +518,6 @@ def _inject_text_patch(exe_path: Path) -> bool:
         print("  Keeping the game's own platform_services_steam.lua (compiled original)")
     elif steam_lua_path.exists():
         steam_lua = steam_lua_path.read_text(encoding='utf-8', errors='replace')
-        # Remove BOM if present
         if steam_lua.startswith('\ufeff'):
             steam_lua = steam_lua[1:]
         steam_lua = patch_steam_init(steam_lua)
@@ -541,7 +527,6 @@ def _inject_text_patch(exe_path: Path) -> bool:
             return False
         print("  Shipping decompiled platform_services_steam.lua patched for SteamAPI_InitFlat")
 
-    # Verify steam_api_new.dll exists (loaded separately by mod for ISteamNetworkingMessages)
     game_dir = exe_path.parent
     new_dll = game_dir / "steam_api_new.dll"
     if new_dll.exists():
@@ -551,10 +536,8 @@ def _inject_text_patch(exe_path: Path) -> bool:
     if not steam_lua_path.exists():
         print("  WARNING: Could not find original platform_services_steam.lua")
 
-    # Director.lua - no longer patching, using present() hook instead
     director_lua = None
 
-    # Create new zip
     print("Creating modded archive...")
     new_zip_buffer = io.BytesIO()
 
@@ -591,7 +574,7 @@ def _inject_text_patch(exe_path: Path) -> bool:
         f.write(love_binary)
         f.write(new_zip_buffer.getvalue())
 
-    # Temp file + os.replace (S162-4, S171-3): a killed or failed write leaves the old exe.
+    # Temp file + os.replace: a killed or failed write leaves the old exe.
     if not replace_exe(exe_path, write_modded):
         return False
 
@@ -605,10 +588,9 @@ def _inject_text_patch(exe_path: Path) -> bool:
     return True
 
 
-# --- Status and remove (TASK-162) -------------------------------------------
-# Works for any of the three games: the exe, its vanilla copy and the packed
-# main.lua are found the same way (docs/research/game-detection-and-porting.md:
-# the engine and main.lua are byte-identical in KR1, Frontiers and Origins).
+# --- Status and remove -------------------------------------------------------
+# Works for any of the three games: the engine and main.lua are byte-identical
+# in KR1, Frontiers and Origins.
 
 STATE_INSTALLED = "installed"
 STATE_NOT_INSTALLED = "not_installed"
@@ -627,7 +609,7 @@ _VERSION_RELEASE_CONST = b"\x0cRELEASE"
 _VERSION_DEBUG_CONST = b"\x0cDEBUGGG"
 _GAME_GLOBALS_ENTRY = "main_globals.lua"
 # Provenance key for the compiled Steam module's sha256. Not recorded yet, so a
-# vanilla copy can only supply the module when the exe still has its own (S162-1).
+# vanilla copy can only supply the module when the exe still has its own.
 _STEAM_SHA_KEY = "platform_services_steam_bytecode_sha256"
 _STEAM_VERIFY_HINT = ("Use Steam: right-click the game > Properties > Installed Files > "
                       "Verify integrity of game files.")
@@ -895,7 +877,7 @@ def _stub_out_of_date_reason(archive: zipfile.ZipFile) -> str | None:
     if packed != set(wanted) or OVERLAY_ENTRY not in names or VERSION_ENTRY not in names:
         return "mod file list differs"
     for name, path in wanted.items():
-        # Size first, so a huge claimed entry is never inflated (S162-3).
+        # Size first, so a huge claimed entry is never inflated.
         if (archive.getinfo(name).file_size != path.stat().st_size
                 or archive.read(name) != path.read_bytes()):
             return f"{name} differs"
@@ -934,7 +916,7 @@ def _out_of_date_reason(archive: zipfile.ZipFile, exe_path: Path,
     if packed != set(wanted):
         return "mod file list differs"
     for name, path in wanted.items():
-        # Size first, so a huge claimed entry is never inflated (S162-3).
+        # Size first, so a huge claimed entry is never inflated.
         if (archive.getinfo(name).file_size != path.stat().st_size
                 or archive.read(name) != path.read_bytes()):
             return f"{name} differs"
@@ -1141,9 +1123,9 @@ def remove_mod(exe_path: Path) -> bool:
     return True
 
 
-# --- Stub install (TASK-198) -------------------------------------------------
+# --- Stub install ------------------------------------------------------------
 # Reads only the exe, its vanilla copy, mod/ and tools/stub. The C# port in the
-# launcher (TASK-197 step 1) must write the same entries: main.lua from
+# launcher must write the same entries: main.lua from
 # tools/stub/main.lua, mod/boot/overlay.lua from tools/stub/overlay.lua, and
 # mod/_game_main.lua, the game's own main.lua bytes.
 

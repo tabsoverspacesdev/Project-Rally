@@ -1,5 +1,4 @@
-// TASK-648 (board 71, SPEC 2; security S646c-2 and reader checklist 15): the launcher home's world
-// picture. After this start's world check passed ("ok" or "built"), the bytes of
+// The launcher home's world picture. After this start's world check passed ("ok" or "built"), the bytes of
 // world\current\launcher_background.png are read once through one handle, checked (size by the
 // format's formula, SHA-256 from world.json, the PNG walk with 2560 x 1440 in its header) and copied
 // to one constant path in the art cache, art\world\launcher_background.png, so the existing art
@@ -26,12 +25,12 @@ namespace CoopLauncher
 
         // For tests: runs between the check of the source and the write of the copy.
         internal static Action TestBeforeWrite { get; set; }
-        // For tests (S648-2): runs with the temp written, just before it is renamed over the copy.
+        // For tests: runs with the temp written, just before it is renamed over the copy.
         internal static Action TestBeforeSwap { get; set; }
 
-        // TASK-671 (S648-1, review note 1): another launcher holding the cache lock between this
-        // start's check and the copy gives "busy"; the copy is tried again every BusyDelayMs, at
-        // most BusyTries times in all (9 waits of 1 s), then Home keeps board 41 for this session.
+        // Another launcher holding the cache lock between this start's check and the copy gives
+        // "busy"; the copy is tried again every BusyDelayMs, at most BusyTries times in all
+        // (9 waits of 1 s), then Home keeps its default background for this session.
         public const int BusyTries = 10, BusyDelayMs = 1000;
 
         // Publish, again on "busy" only: the key, or null after any other refusal or the last try.
@@ -47,16 +46,16 @@ namespace CoopLauncher
         }
 
         // The world key (64 hex) of the build whose background the art cache now holds, or null
-        // (a fixed reason logged, and in why) when it can't: then Home keeps board 41's background.
+        // (a fixed reason logged, and in why) when it can't: then Home keeps its default background.
         // verifiedKey: what this start's WorldCache.Ensure verified, WorldCache.Verified(key, background
-        // sha256); a world.json with any other key (swapped since the check) is refused (S648-1),
-        // and so is the same key with another background hash (S671-1).
+        // sha256); a world.json with any other key (swapped since the check) is refused,
+        // and so is the same key with another background hash.
         public static string Publish(string worldRoot, string artDir, string verifiedKey, out string why)
         {
             why = null;
             try
             {
-                // TASK-668 S646c-3: the builder's own lock (WorldCache.TakeLock, the file
+                // The builder's own lock (WorldCache.TakeLock, the file
                 // world\build.lock). No world folder: nothing to copy, and none is made.
                 if (!Directory.Exists(worldRoot)) return Refuse(why = "no cache");
                 IDisposable held = WorldCache.TakeLock(worldRoot);
@@ -73,14 +72,13 @@ namespace CoopLauncher
             return null;
         }
 
-        // TASK-668 S648-3 (the manager's call, TASK-671 step 2): a scan found fewer than all three
-        // games, so the launcher removes its own Home copy (and a leftover temp of it) from
+        // A scan found fewer than all three games, so the launcher removes its own Home copy (and a leftover temp of it) from
         // art\world, by handle, under the cache lock. Only those two fixed names; the folder, any
         // other file in it and everything else stay. True: neither name is left (or there was no
         // folder; none is made). False: refused or busy (a fixed reason logged, and in why).
-        // S646c-3: the lock is WorldCache.TakeLock, as Publish. No world folder: no builder holds
+        // The lock is WorldCache.TakeLock, as Publish. No world folder: no builder holds
         // its lock, and none is made (a PC that never had all three games gets no world\).
-        // "busy" (S648 review note 5, the call made here): no retry, the copy stays for this start.
+        // "busy": no retry, the copy stays for this start.
         // The holder is a builder that found all three games (its Home shows this copy), or
         // another launcher doing this same removal; else the next start with fewer games does it.
         public static bool Withdraw(string worldRoot, string artDir, out string why)
@@ -131,7 +129,7 @@ namespace CoopLauncher
             return gone;
         }
 
-        // ---------- TASK-701: the home map's two pictures (world\home, WorldCache.EnsureHome) ----------
+        // ---------- the home map's two pictures (world\home, WorldCache.EnsureHome) ----------
         public const string OverviewName = WorldCache.OverviewFile, FullName = WorldCache.FullFile;
         const string OverviewTmp = "world_overview.tmp", FullTmp = "world_full.tmp";
         static readonly string[] HomeNames = { OverviewTmp, OverviewName, FullTmp, FullName };
@@ -242,7 +240,7 @@ namespace CoopLauncher
             foreach (var p in new[] { Path.GetDirectoryName(worldRoot), worldRoot, current, artDir })
                 if (p != null && IsLink(p)) throw new WorldFail("link in cache path");
             WorldCache.Index ix = WorldCache.ReadIndex(ReadOne(Path.Combine(current, "world.json"), -1, WorldJson.MaxBytes));
-            // TASK-671 S671-1: the key AND the background hash the check verified
+            // The key AND the background hash the check verified
             string vKey, vSha;
             if (!WorldCache.SplitVerified(verifiedKey, out vKey, out vSha) || ix.WorldKey != vKey) throw new WorldFail("keys changed");
             if (ix.Background == null || ix.Background.Sha256 != vSha) throw new WorldFail("background changed");
@@ -255,7 +253,7 @@ namespace CoopLauncher
             string dir = Path.Combine(artDir, Folder);
             if (IsLink(dir)) throw new WorldFail("link in cache path");
             Directory.CreateDirectory(dir);
-            // TASK-668 S648-2: one handle on art\world for the whole step (it can't be renamed or
+            // One handle on art\world for the whole step (it can't be renamed or
             // swapped for a link meanwhile), and every act on the two fixed names is through that
             // name's own checked handle: never check by path, then act by path.
             using (SafeFileHandle d = PinDir(dir))
@@ -263,7 +261,7 @@ namespace CoopLauncher
             return ix.WorldKey;
         }
 
-        // TASK-710 (WorldClouds): the same handle steps for art\world\clouds.
+        // For WorldClouds: the same handle steps for art\world\clouds.
         internal static bool IsLinkPath(string path) { return IsLink(path); }
         internal static SafeFileHandle PinFolder(string dir) { return PinDir(dir); }
         internal static void CopyInto(SafeFileHandle d, string dir, string name, string tmpName, byte[] bytes, string sha) { CopyIn(d, dir, name, tmpName, bytes, sha); }
@@ -286,8 +284,8 @@ namespace CoopLauncher
             return gone;
         }
 
-        // TASK-701: one verified picture into the pinned art\world (d, dir) under its fixed name,
-        // through its fixed temp name, every act by the name's own checked handle (S648-2).
+        // One verified picture into the pinned art\world (d, dir) under its fixed name,
+        // through its fixed temp name, every act by the name's own checked handle.
         static void CopyIn(SafeFileHandle d, string dir, string name, string tmpName, byte[] bytes, string sha)
         {
             {
@@ -311,7 +309,7 @@ namespace CoopLauncher
                         fs = new FileStream(t, FileAccess.Write);
                         fs.Write(bytes, 0, bytes.Length);
                         fs.Flush(true);
-                        // an older copy may be read-only (review note 2, row C): cleared on its own handle
+                        // an older copy may be read-only: cleared on its own handle
                         using (SafeFileHandle h = OpenIn(dir, name, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, out fi))
                             if (h != null) ClearReadOnly(h, fi.Attributes);
                         if (TestBeforeSwap != null) TestBeforeSwap();
@@ -327,7 +325,7 @@ namespace CoopLauncher
             }
         }
 
-        // ---------- the copy step's handles (S648-2) ----------
+        // ---------- the copy step's handles ----------
 
         // art\world itself, held without delete sharing (no rename, no swap while held): a real
         // folder (not a reparse point) whose final path is the expected one (no link above it).
@@ -424,7 +422,7 @@ namespace CoopLauncher
         }
 
         // The full path in the form GetFinalPathNameByHandle gives (.NET Framework's GetFullPath
-        // also expands 8.3 names: TEMP often holds one, like ABCDEF~1 for a long user folder, a row checks it).
+        // also expands 8.3 names: TEMP often holds one, like ABCDEF~1 for a long user folder).
         static string LongFull(string p)
         {
             return Path.GetFullPath(p).TrimEnd('\\');
@@ -445,7 +443,7 @@ namespace CoopLauncher
         }
 
         // The scan's world.background: the URL only with all three games' art and a key from this
-        // start's Publish; else null (board 41's background, reader checklist 15 (a), (e)).
+        // start's Publish; else null (the default background).
         public static string Background(string artHost, string worldKey, bool allThree)
         {
             return allThree && worldKey != null && worldKey.Length >= KeyChars ? Url(artHost, worldKey) : null;
@@ -467,11 +465,11 @@ namespace CoopLauncher
             }
         }
 
-        // ---------- one handle per file (S646c-4): never a link, never a second name ----------
+        // ---------- one handle per file: never a link, never a second name ----------
         const uint GENERIC_READ = 0x80000000, FILE_READ_ATTRIBUTES = 0x80, FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, FILE_SHARE_DELETE = 4, OPEN_EXISTING = 3;
         const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000, FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000;
         const uint FILE_ATTRIBUTE_DIRECTORY = 0x10, FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
-        // S648-2: the copy step's handles
+        // the copy step's handles
         const uint GENERIC_WRITE = 0x40000000, DELETE = 0x10000, FILE_WRITE_ATTRIBUTES = 0x100, FILE_LIST_DIRECTORY = 1, CREATE_NEW = 1;
         const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000, FILE_ATTRIBUTE_READONLY = 1, FILE_ATTRIBUTE_NORMAL = 0x80;
         // read-only, hidden, system, archive, normal, temporary, offline, not content indexed
@@ -538,23 +536,23 @@ namespace CoopLauncher
         }
     }
 
-    // TASK-701: the home map Home shows: its key (for ?k=) and the games in its picture.
+    // The home map Home shows: its key (for ?k=) and the games in its picture.
     internal sealed class HomeMap
     {
         public string Key;
         public string[] Owned;
     }
 
-    // TASK-671 (review notes 3 and 4): Home's world state, kept here so the tests reach it.
+    // Home's world state, kept here so the tests reach it.
     // "checking" (this start's cache check and Home's copy) shows nothing: no "Building" line, and
-    // world_status says "idle" so TASK-646's bar stays hidden and its poll goes on. "building" only
+    // world_status says "idle" so the build bar stays hidden and its poll goes on. "building" only
     // once a real build runs (a step past 1 and before the last). gen grows on every change the
     // page sees, so it keeps the newest of a scan answer and a push.
     internal sealed class WorldView
     {
         readonly object _lock = new object();
         readonly System.Threading.ManualResetEvent _decided = new System.Threading.ManualResetEvent(false);
-        // TASK-683: set only when the check or build ended (End); Home's first scan waits on it.
+        // Set only when the check or build ended (End); Home's first scan waits on it.
         readonly System.Threading.ManualResetEvent _ended = new System.Threading.ManualResetEvent(false);
         string _state = "idle";   // idle | checking | building | ok | built | not all games | failed: <fixed reason>
         int _step, _gen, _beganAt;
@@ -583,7 +581,7 @@ namespace CoopLauncher
         // The outcome word, and the key of Home's verified copy (null: none).
         public void End(string state, string bgKey) { End(state, bgKey, null); }
 
-        // TASK-701: and the home map this start published (null: none).
+        // And the home map this start published (null: none).
         public void End(string state, string bgKey, HomeMap home)
         {
             lock (_lock) { _state = state; _key = bgKey; _home = home; _gen++; }
@@ -592,13 +590,13 @@ namespace CoopLauncher
             Fire();
         }
 
-        // TASK-710: the clouds this start checked or cut (WorldClouds.Ensure); shown with End's push.
+        // The clouds this start checked or cut (WorldClouds.Ensure); shown with End's push.
         public void Clouds(List<CloudFrame> c)
         {
             lock (_lock) _clouds = c ?? new List<CloudFrame>();
         }
 
-        // TASK-683: Home's first scan waits for the world itself, counted from Begin: at most
+        // Home's first scan waits for the world itself, counted from Begin: at most
         // checkMs while it is only the check, at most buildMs once a real build runs. True: it
         // ended (any outcome, a failure too). False: Home shows without it and the push at End
         // swaps it in. Before Begin it does not wait. Never call it holding a lock Changed takes.
@@ -628,13 +626,13 @@ namespace CoopLauncher
         }
 
         // The scan waits at most ms for the outcome or a real build's start, so a start with a
-        // valid cache answers with the world already in it (no flash of board 41's panels).
+        // valid cache answers with the world already in it (no flash of the default panels).
         public bool WaitDecided(int ms) { return _decided.WaitOne(ms); }
 
         // The scan's world: the URL only with all three games found with art and a verified copy.
         public Dictionary<string, object> Info(string artHost, Func<string, bool> hasGame) { return Info(artHost, hasGame, null); }
 
-        // TASK-701: also the home map (overview and full URLs, null without a published one; both
+        // Also the home map (overview and full URLs, null without a published one; both
         // are the same 3396 x 3396 square, at 1440 and at 1:1), owned (per game: in the home
         // map's picture when one is published, else found with art; the page mists the others),
         // and maps (per game, mapBg's native map_bg frame of an owned game, else null).
@@ -664,13 +662,13 @@ namespace CoopLauncher
                     { "full", h != null ? WorldHome.HomeUrl(artHost, WorldHome.FullName, h.Key) : null },
                     { "owned", owned },
                     { "maps", maps },
-                    // TASK-710: the cut clouds, only with a published home map (the page draws them over its mist)
+                    // The cut clouds, only with a published home map (the page draws them over its mist)
                     { "clouds", WorldClouds.PageList(artHost, h != null ? _clouds : null) },
                 };
             }
         }
 
-        // world_status (TASK-646's bar): the check reads as "idle", so no bar flashes at start.
+        // world_status (the build bar): the check reads as "idle", so no bar flashes at start.
         public Dictionary<string, object> Status()
         {
             lock (_lock)
@@ -678,7 +676,7 @@ namespace CoopLauncher
         }
     }
 
-    // TASK-683: Program's start order. The early work (the games, their art, the world check or
+    // Program's start order. The early work (the games, their art, the world check or
     // build) goes to a worker first; only then is the window made, so it runs while the window,
     // WebView2 and the page's loading screen come up.
     internal static class StartOrder
@@ -690,7 +688,7 @@ namespace CoopLauncher
         }
     }
 
-    // TASK-683 (review 1): the early scan and the page's scan, as Launcher runs them. The early
+    // The early scan and the page's scan, as Launcher runs them. The early
     // scan's games are used by the next page scan only, once; every later scan reads them again.
     // The page's scan waits for the world with `sync` free: the world's push takes it.
     internal sealed class PageScanGate
@@ -730,7 +728,7 @@ namespace CoopLauncher
         }
     }
 
-    // TASK-683: the start's four times in ms since the launcher began, one log line once both the
+    // The start's four times in ms since the launcher began, one log line once both the
     // world work has ended and Home was answered (either order). Numbers and a fixed state word.
     internal sealed class StartTimes
     {
@@ -774,7 +772,7 @@ namespace CoopLauncher
         }
     }
 
-    // TASK-683: a worker's push to the window. False, and nothing posted, once the window is gone
+    // A worker's push to the window. False, and nothing posted, once the window is gone
     // (closed during the build): never touches a disposed control, never throws.
     internal static class UiPost
     {

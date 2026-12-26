@@ -1,45 +1,18 @@
--- ui/fuse_edge.lua: the land past the fog at the map's edges (TASK-386,
--- TASK-430, TASK-431).
+-- ui/fuse_edge.lua: the land past the fog at the map's edges.
 --
--- Visual layer of docs/design/fuse.md section 3b. The maps sit side by side,
--- Linirea | Frontiers | Origins. Each edge of the map the player is on that
--- faces a joined neighbour shows that neighbour's border strip past it, dimmed
--- and under a bank of the map's own clouds. Hover parts the fog and brightens
--- the strip; click pans the camera onto it and calls on_arrive(campaign).
+-- The maps sit side by side, Linirea | Frontiers | Origins. Each edge facing a
+-- joined neighbour shows that neighbour's border strip, dimmed under a bank of
+-- the map's own clouds. Hover parts the fog; click pans the camera onto it and
+-- calls on_arrive(campaign). The strip lies under the map's points and flags
+-- and cross-fades into the map over fuse_strip.BLEND_W px.
 --
--- The ground (TASK-431): the strip lies under the map's points, flags and
--- decos (inserted in the map view just before its points layer), and its
--- first fuse_strip.BLEND_W px overlap the map with a soft fade, so the two
--- lands cross-fade with no hard cut. At the pan's end the same px fade in
--- unmasked (the strip's `band`), so the camera stops on the neighbour's map
--- as it is. The fog: CLOUD_LAYERS (36 clouds per edge) of Linirea's own
--- map cloud (fuse_strip's cloud copy, so Frontiers' and Origins' maps have
--- it too), varied in scale, squash, flip, tilt, alpha and drift, in three
--- depths that part at different speeds. No cloud reaches more than
--- FOG_OVERLAP into the map.
+-- The map view's own scroll stops at pos.x = 0, so a left edge shifts the
+-- content right through the view's anchor (drawing, hits and screen_to_view
+-- all apply it) and grows its size by the same.
 --
--- A left edge (TASK-430): the map view's own scroll stops at pos.x = 0
--- (screen_map.lua:1821), so the map's content shifts right by the strip
--- width through the view's anchor (drawing, hits and screen_to_view all
--- apply it, kui.lua:742, :971, :1012) and its size grows by the same.
---
--- Everything is KUI views inside the game's window (no present hook, no
--- push/pop). The game's MapView update runs each edge's update.
---
--- Normal play: in a One Kingdom the current KR_GAME's NEIGHBOURS that are
--- joined (mod/coop/fuse.lua) each get an edge. Arrival asks
--- mod/coop/fuse_journey.lua request(campaign); update() polls it each frame:
--- done -> finish(), failed -> finish() and the camera goes back to where
--- the pan started. A vanilla session or plain co-op shows nothing. Until a
--- strip and the cloud are made, or if one can't be made, that edge isn't
--- shown. The TEST strip is for the debug switch only.
---
--- A closed edge (TASK-531, fuse.md J5 and 3b "At rest"): a neighbour that
--- was in our own One Kingdom but isn't in the host's session we follow
--- (version_check._own_session) keeps its fog shut, never hovers or pans.
--- When the host plays a single game, the line `<host> is playing Linirea
--- only` sits over that fog. Each frame re-reads the session, so joining,
--- leaving and rejoining open and close the same edge.
+-- All KUI views inside the game's window (no present hook, no push/pop).
+-- A neighbour that was in our own One Kingdom but isn't in the host's session
+-- keeps its fog shut and never hovers or pans.
 --
 -- Debug switch: game arg `--mp-fuse-edge-debug <mode>` puts a test strip (a
 -- crop of the current map, labelled TEST) right of the map. Modes: rest,
@@ -52,7 +25,7 @@ local log = require("mod.logger").get("FUSE_EDGE")
 local name_filter = require("mod.net.name_filter")   -- no requires, no state
 
 --------------------------------------------------------------------------------
--- Spec values (fuse.md 3b)
+-- Spec values
 --------------------------------------------------------------------------------
 
 M.STRIP_W = 320             -- design px the pan range grows per edge
@@ -97,7 +70,7 @@ M.NAME_FONT = "h_map"       -- the map font (font_subst.lua: YIKES)
 M.NAME_SIZE = 44
 M.STAGE_SIZE = 36
 
--- The closed edge's line (TASK-531): over the fog, two lines at most.
+-- The closed edge's line: over the fog, two lines at most.
 M.LINE_SIZE = 32
 M.LINE_W, M.LINE_H = 280, 120
 M.LINE_TEXT = "%s is playing %s only"
@@ -108,7 +81,7 @@ M.UNKNOWN_HOST = "Your friend"   -- name not known yet (as the CAN'T JOIN text)
 M.DEBUG_FLAG = "--mp-fuse-edge-debug"
 M.DEBUG_HOLD = { rest = 3, hover = 3, arrive = 2 }  -- loop mode, seconds
 
--- The chain (fuse.md 3b: Linirea, Frontiers, Origins): KR_GAME -> side ->
+-- The chain (Linirea, Frontiers, Origins): KR_GAME -> side ->
 -- the fuse_journey name of the neighbour there.
 M.NEIGHBOURS = {
   kr1 = { right = "krf" },
@@ -177,7 +150,7 @@ local function rng(seed)
 end
 
 local function vector()
-  -- Not the global v: image_db leaks a table named v (TASK-220).
+  -- Not the global v: image_db leaks a table named v.
   return require("klua.vector").v
 end
 
@@ -522,7 +495,7 @@ local function build_clouds(e, cloud_image, seed)
     c.r = l.r
     c.colors.tint = { l.shade, l.shade, l.shade, 255 }
     c.pos = v(e.join + sign * l.x, l.y0)
-    -- A click on the fog reaches the edge view (WARDEN-300).
+    -- A click on the fog reaches the edge view.
     pass_clicks(c)
     e.view:add_child(c)
     l.view, l.x = c, e.join + sign * l.x
@@ -604,7 +577,7 @@ function M.attach(sm, opts)
   pass_clicks(name)
   view:add_child(name)
   e.name_label = name
-  -- TASK-531: the closed edge's line, same place and look, hidden until
+  -- The closed edge's line, same place and look, hidden until
   -- set_closed shows it.
   local line = GGShaderLabel:new(v(M.LINE_W, M.LINE_H))
   line.anchor = v(M.LINE_W / 2, M.LINE_H / 2)
@@ -670,7 +643,7 @@ function M.finish()
 end
 
 --------------------------------------------------------------------------------
--- The journey (TASK-387b): arrival asks fuse_journey for the switch
+-- The journey: arrival asks fuse_journey for the switch
 --------------------------------------------------------------------------------
 
 -- Back to rest and to the camera spot the click started from.
@@ -717,7 +690,7 @@ local function poll_journey()
   end
 end
 
--- TASK-531: our own One Kingdom set while we follow a host's session
+-- Our own One Kingdom set while we follow a host's session
 -- (version_check keeps it from follow_host to restore_session), or nil.
 local function own_joined()
   local vc = package.loaded["mod.net.version_check"]
@@ -727,7 +700,7 @@ local function own_joined()
 end
 
 -- The neighbour on side of the running game's map, if it is joined, and
--- false; or, TASK-531, if it was in our own One Kingdom but isn't in the
+-- false; or, if it was in our own One Kingdom but isn't in the
 -- host's session we follow, and true (its fog stays shut). Else nil.
 function M.live_neighbour(side)
   local game = rawget(_G, "KR_GAME") or "kr1"
@@ -744,7 +717,7 @@ function M.live_neighbour(side)
 end
 
 -- The host's display name for the closed line (never a Steam id), through
--- the shared name filter (TASK-563: bad UTF-8, control, invisible or bidi
+-- the shared name filter (bad UTF-8, control, invisible or bidi
 -- characters give UNKNOWN_HOST), clipped by character with "...".
 local function host_name()
   local t = package.loaded["mod.net.transport"]
@@ -784,7 +757,7 @@ end
 
 -- Attaches each joined neighbour's edge once its strip and the cloud are
 -- made; nothing while they are made or if one failed. Every frame, each
--- attached edge follows the session (TASK-531).
+-- attached edge follows the session.
 local function live_attach(sm)
   for _, side in ipairs(M.SIDES) do
     local e = M._edges[side]
@@ -914,7 +887,7 @@ local function drive(mode, dt)
   end
 end
 
--- True while the world map owns the map screen (TASK-647): switched on
+-- True while the world map owns the map screen: switched on
 -- (lobby.update runs before world_map.update, so on a later visit the strips
 -- are ready a frame before the world attaches) or attached.
 function M.world_map_on()
@@ -937,7 +910,7 @@ local function update(dt)
   end
   if not win or not sm.map_view then return end
   if M.world_map_on() then
-    -- TASK-647: the neighbours are part of the world; an edge would fight
+    -- The neighbours are part of the world; an edge would fight
     -- the world camera over the map's pos, size and anchor.
     if not M._world_told then
       M._world_told = true

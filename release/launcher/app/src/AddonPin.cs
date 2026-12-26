@@ -1,16 +1,15 @@
-// Addon pins and file rules for TASK-314 (docs/design/addons-and-versions.md CM4, SEC3, SEC8,
-// SEC10). Read only: nothing here writes a file.
+// Addon pins and file rules. Read only: nothing here writes a file.
 //
-// PIN1 (CM4), the one hash format, byte for byte as the game computes it (T3):
+// PIN1, the one hash format, byte for byte as the game computes it:
 //   SHA-256 over the ASCII header "PIN1\n", then for each file, sorted by the path's bytes:
 //   the path (relative, '/'-separated, case kept), 0x00, the size in decimal ASCII (no sign,
 //   no leading zeros, "0" when empty), 0x00, the file's raw bytes, 0x0A.
 //   Look addons hash the same way with no file bytes (names and sizes only).
 //   An unreadable file, a link, a cap or a broken file rule gives "!failed", which never matches.
-// The shared test vector is in tests/AddonsTests.cs (PinVector) and in the TASK-314 Log.
+// The shared test vector is in tests/AddonsTests.cs (PinVector).
 //
 // The pin stops an earlier yes from carrying over to changed files. It is not a security
-// boundary (SEC5): anything running as the player can rewrite the files and enabled.json too.
+// boundary: anything running as the player can rewrite the files and enabled.json too.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -25,15 +24,15 @@ namespace CoopLauncher
         public const string Failed = "!failed";
         static readonly byte[] Header = Encoding.ASCII.GetBytes("PIN1\n");
 
-        // SEC10: the file extensions the vanilla 6.4.46 exe holds (its 1,444 file entries, read
+        // The file extensions the vanilla 6.4.46 exe holds (its 1,444 file entries, read
         // from the pinned directory: c csv fbin lua md ogg otf png ttf txt vbin), plus jpg, which
         // the design names. Lower case; a file's extension is compared after ASCII lower-casing.
         public static readonly HashSet<string> AllowedExt = new HashSet<string>(StringComparer.Ordinal) {
             "c", "csv", "fbin", "jpg", "lua", "md", "ogg", "otf", "png", "ttf", "txt", "vbin" };
 
-        // The Tested in co-op list (CM4): SHA-256 PIN1 values of addons that passed the TASK-314
-        // test plan on this release, with the id they were tested under. Hashes and ids only,
-        // never a URL (SEC11). It ships inside the signed release. Empty until T5 adds entries.
+        // The Tested in co-op list: SHA-256 PIN1 values of addons that passed the co-op test
+        // plan on this release, with the id they were tested under. Hashes and ids only,
+        // never a URL. It ships inside the signed release.
         static readonly string[][] TestedList = new string[0][];
 
         // Tests swap the list; the launcher never does.
@@ -47,7 +46,7 @@ namespace CoopLauncher
             return false;
         }
 
-        // ---------- SEC8: one path ----------
+        // ---------- one path ----------
 
         static readonly Regex ComponentRx = new Regex(@"^[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
         static readonly Regex DeviceRx = new Regex(@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -57,7 +56,7 @@ namespace CoopLauncher
         // A Windows device name, with any extension (CON, nul.txt, COM1 ...).
         public static bool IsDeviceName(string c) { return DeviceRx.IsMatch(c ?? ""); }
 
-        // Why a relative '/' path breaks SEC8, or null. maxDepth counts folders (the mod's
+        // Why a relative '/' path breaks the path rules, or null. maxDepth counts folders (the mod's
         // MAX_DEPTH, 16): "a/b.png" has depth 1.
         public static string PathProblem(string rel, int maxDepth)
         {
@@ -78,7 +77,7 @@ namespace CoopLauncher
             return null;
         }
 
-        // SEC7/SEC8 normalisation for duplicates: '\' as '/', trailing dots and spaces cut from
+        // Normalisation for duplicates: '\' as '/', trailing dots and spaces cut from
         // each part, then ASCII lower case (non-ASCII is lowered too, so it can't slip past).
         public static string FoldName(string rel)
         {
@@ -87,7 +86,7 @@ namespace CoopLauncher
             return string.Join("/", parts);
         }
 
-        // The extension SEC10 checks: after the last '.', ASCII lower case; null when none.
+        // The extension checked: after the last '.', ASCII lower case; null when none.
         public static string Ext(string rel)
         {
             int slash = rel.LastIndexOf('/');
@@ -99,7 +98,7 @@ namespace CoopLauncher
             return new string(c);
         }
 
-        // Why a file set breaks SEC8 or SEC10 by name, or null. addon.json at the top is the
+        // Why a file set breaks the path or extension rules by name, or null. addon.json at the top is the
         // manifest and needs no allowed extension.
         public static string SetProblem(IList<string> rels, int maxDepth)
         {
@@ -145,8 +144,8 @@ namespace CoopLauncher
             }
         }
 
-        // PIN1 of an addon folder, from the same listing the Addons scan uses (SEC6), plus the
-        // SEC8/SEC10 names and the MZ check. Rules reads every byte; Look reads two per file.
+        // PIN1 of an addon folder, from the same listing the Addons scan uses, plus the
+        // name rules and the MZ check. Rules reads every byte; Look reads two per file.
         public static Result ForFolder(DirectoryInfo dir, bool look, Addons.Limits lim, Func<FileSystemInfo, bool> isLink)
         {
             var r = new Result();
@@ -226,7 +225,7 @@ namespace CoopLauncher
             return sb.ToString();
         }
 
-        // PIN1 order: plain byte order of the paths (ASCII after SEC8).
+        // PIN1 order: plain byte order of the paths (ASCII after the path rules).
         public static int ByteOrder(string a, string b)
         {
             byte[] x = Encoding.UTF8.GetBytes(a), y = Encoding.UTF8.GetBytes(b);

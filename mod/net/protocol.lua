@@ -1,13 +1,9 @@
--- net/protocol.lua — Command serialization/deserialization for network
--- Uses newline-delimited JSON format for simplicity and debuggability
+-- Packet serialization: newline-delimited JSON (Love2D has no built-in JSON).
 --
 -- Packet format:
 -- {"action":"tick_cmds","net_tick":42,"state_hash":839271,"cmds":[...]}
 
 local M = {}
-
--- We use a simple JSON implementation since Love2D doesn't have built-in JSON
--- This is a minimal JSON encoder/decoder
 
 --------------------------------------------------------------------------------
 -- JSON Encoder
@@ -16,7 +12,6 @@ local M = {}
 local encode_value  -- forward declaration
 
 local function encode_string(s)
-  -- Escape special characters
   s = s:gsub('\\', '\\\\')
   s = s:gsub('"', '\\"')
   s = s:gsub('\n', '\\n')
@@ -26,7 +21,7 @@ local function encode_string(s)
 end
 
 local function encode_number(n)
-  if n ~= n then  -- NaN check
+  if n ~= n then
     return "null"
   elseif n == math.huge then
     return "1e999"
@@ -106,8 +101,7 @@ end
 
 local decode_value  -- forward declaration
 
--- Objects and arrays nested deeper than this are refused (security L-4):
--- encode can write about 9,000 levels and decode would take more, so a
+-- Objects and arrays nested deeper than this are refused: encode can write about 9,000 levels and decode would take more, so a
 -- relayed command could decode here and then throw in a later encode. Real
 -- packets nest a few levels (a tick_cmds with a hero_path is 6). M.decode
 -- resets the count before each packet.
@@ -202,7 +196,6 @@ local function decode_object(s, pos)
   end
 
   while true do
-    -- Expect string key
     if s:sub(pos, pos) ~= '"' then
       error("Expected string key at position " .. pos)
     end
@@ -305,7 +298,6 @@ M.ACTION_PEER_JOINED = "peer_joined"
 M.ACTION_PEER_LEFT = "peer_left"
 M.ACTION_ERROR = "error"
 
--- Create a join packet
 function M.make_join_packet(lobby_id, player_id)
   return {
     action = M.ACTION_JOIN,
@@ -314,7 +306,6 @@ function M.make_join_packet(lobby_id, player_id)
   }
 end
 
--- Create a tick commands packet
 function M.make_tick_cmds_packet(net_tick, state_hash, commands, player_id)
   return {
     action = M.ACTION_TICK_CMDS,
@@ -325,7 +316,6 @@ function M.make_tick_cmds_packet(net_tick, state_hash, commands, player_id)
   }
 end
 
--- Create an error packet
 function M.make_error_packet(code, message)
   return {
     action = M.ACTION_ERROR,
@@ -338,14 +328,11 @@ end
 -- Packet Serialization (newline-delimited JSON)
 --------------------------------------------------------------------------------
 
--- Serialize a packet to a line of JSON
 function M.serialize_packet(packet)
   return M.encode(packet) .. "\n"
 end
 
--- Deserialize a line of JSON to a packet
 function M.deserialize_packet(line)
-  -- Remove trailing newline if present
   line = line:gsub("[\r\n]+$", "")
   if line == "" then
     return nil, "Empty line"
@@ -362,7 +349,6 @@ function M.parse_packets(buffer)
   while true do
     local newline_pos = buffer:find("\n", start_pos, true)
     if not newline_pos then
-      -- No more complete lines
       break
     end
 
@@ -374,7 +360,6 @@ function M.parse_packets(buffer)
     start_pos = newline_pos + 1
   end
 
-  -- Return remaining incomplete data
   local remaining = buffer:sub(start_pos)
   return packets, remaining
 end
@@ -383,15 +368,13 @@ end
 -- Command Serialization Helpers
 --------------------------------------------------------------------------------
 
--- Serialize a command for the cmds array in tick_cmds packet
+-- A command for the cmds array of a tick_cmds packet.
 function M.serialize_command(cmd)
-  -- Commands are already tables, just ensure required fields
   local out = {
     type = cmd.type,
     pid = cmd.pid,
   }
 
-  -- Copy type-specific fields
   if cmd.type == M.CMD_TOWER_BUILD then
     out.holder_id = cmd.holder_id
     out.tower_type = cmd.tower_type
@@ -422,9 +405,8 @@ function M.serialize_command(cmd)
   return out
 end
 
--- Deserialize a command from the cmds array
+-- JSON decoding already produced the table.
 function M.deserialize_command(data)
-  -- Data is already a table from JSON parsing
   return data
 end
 

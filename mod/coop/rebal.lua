@@ -1,9 +1,7 @@
--- coop/rebal.lua - the One Kingdom Rebalanced lifecycle facade (TASK-712;
--- docs/design/multiplayer-2p-to-6p-rebalance-plan.md sections 1 and 3).
+-- coop/rebal.lua - the One Kingdom Rebalanced lifecycle facade.
 --
--- The one place the game hooks call (through coop/rebal_wire.lua) for ReBBBorn
--- stats and N-player scaling. It ties the rebal_* parts together and owns no
--- numbers itself:
+-- The one place the game hooks call (through coop/rebal_wire.lua) for
+-- rebalanced stats and N-player scaling. It owns no numbers itself:
 --   rebal_scaling    data: f(N), xp, H(N), B(N), Impossible extra, clamp_n
 --   rebal_towers     apply_all(E) -> fields, apply_one(E, name) -> fields, restore(E)
 --   rebal_heroes     apply(E, ctx) -> count, apply_template(E, t, ctx), restore(E),
@@ -14,15 +12,13 @@
 -- nothing here throws. Under okr a missing part or function logs one error
 -- per process and status() reports the multiplier it would carry as 1.
 --
--- Active (S712A-5, R10): only in a co-op session (lockstep.enabled) whose
--- latched level descriptor (rebal_sync.active(), set by the start packet)
--- says okr. Never in solo or Classic, and never from the live classic_rules
--- pick (S712A-2, R9). From on_level_start to on_level_end the answer is the
--- one latched at the start. Applied templates are keyed weakly by the
--- E.entities table (S712A-6, R11): each E:load is applied fresh.
+-- Active only in a co-op session whose latched level descriptor (set by the
+-- start packet) says okr; never from the live classic_rules pick, so both
+-- sides agree. Applied templates are keyed weakly by the E.entities table, so
+-- each E:load is applied fresh.
 local M = {}
 
-M.MAX_EXTRA = 1.5   -- S712A-13: ceiling of the Impossible HP extra
+M.MAX_EXTRA = 1.5   -- ceiling of the Impossible HP extra
 
 local function logger()
   local ok, lg = pcall(require, "mod.logger")
@@ -157,7 +153,7 @@ local function sync_templates(E)
   end
 end
 
--- The game's templates were just (re)built: ReBBB base stats, or vanilla.
+-- The game's templates were just (re)built: rebalanced base stats, or vanilla.
 function M.on_templates_ready(E)
   local ents = entities_of(E)
   if not ents then return false end

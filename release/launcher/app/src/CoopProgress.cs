@@ -1,7 +1,5 @@
-// Home's co-op progress (TASK-554): stars, stars available and the next co-op level of each
-// installed game, read from the co-op saves in KR1's save folder. Built to
-// release/launcher/progress-design.md; the security review's build checklist is B1-B11
-// (TASK-554 design security review).
+// Home's co-op progress: stars, stars available and the next co-op level of each
+// installed game, read from the co-op saves in KR1's save folder.
 //
 // Read only: the one open is FileMode.Open with FileAccess.Read and a share mode that never
 // stands in the game's way (B2). The saves are Lua text that the game runs; this file never runs
@@ -128,10 +126,10 @@ namespace CoopLauncher
         }
 
         // The capped read for a file the game may be writing; AddonImport.FindCustomScript uses it
-        // too (S554-7). False when the file is over max, before or during the read (it may have
+        // too. False when the file is over max, before or during the read (it may have
         // grown since the length check). Read-only callers pass ReadWrite | Delete so the game can write
-        // or delete the file while this handle is open (design section 2 step 5); a caller that writes
-        // the file back passes Read, so it never reads a half-written file (S562-1). Throws on an
+        // or delete the file while this handle is open; a caller that writes
+        // the file back passes Read, so it never reads a half-written file. Throws on an
         // unreadable file.
         internal static bool ReadCapped(FileInfo f, int max, FileShare share, Action whileOpen, out byte[] buf, out int n)
         {
@@ -314,7 +312,7 @@ namespace CoopLauncher
                 }
                 if (p < n && WordByte(b[p])) return false;   // 0x10, 1f, 12abc
                 string text = Encoding.ASCII.GetString(b, start, p - start);
-                // TryParse, not Parse: .NET Framework throws on overflow (S554-2). The result must be finite.
+                // TryParse, not Parse: .NET Framework throws on overflow. The result must be finite.
                 if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) return false;
                 return !double.IsNaN(d) && !double.IsInfinity(d);
             }
@@ -433,7 +431,7 @@ namespace CoopLauncher
                 if (c == '"') { if (!Str()) return false; kind = FieldOther; }
                 else if (c == '-' && p + 1 < n && (b[p + 1] == 'i' || b[p + 1] == 'n'))
                 {
-                    // -inf, -nan: LuaJIT's tostring of a non-finite number (S554-3).
+                    // -inf, -nan: LuaJIT's tostring of a non-finite number.
                     p++;
                     if (!Word() || !(Is("inf") || Is("nan"))) return false;
                     kind = FieldNumber;
@@ -528,7 +526,7 @@ namespace CoopLauncher
             }
         }
 
-        // ---------- the host side: one read at a time, and a 2 s cache (S554-1) ----------
+        // ---------- the host side: one read at a time, and a 2 s cache ----------
 
         public sealed class Gate
         {

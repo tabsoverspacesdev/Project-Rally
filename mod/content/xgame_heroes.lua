@@ -1,6 +1,4 @@
--- Cross-game heroes in KR1 (TASK-360a; docs/research/cross-game-heroes.md
--- section 9, slice H1; docs/design/cross-game-heroes.md). First hero:
--- Frontiers' Alric. Each hero is a fixed content set handed to
+-- Cross-game heroes in KR1. First hero: Frontiers' Alric. Each hero is a fixed content set handed to
 -- mod/content/xgame_loader.lua (M.add_set): its templates come from the
 -- loader's private pass of Frontiers' own files, its art, portraits, sounds
 -- and strings from the player's Frontiers install, read at run time and never
@@ -23,8 +21,7 @@
 --              the status given at insert (LU.insert_hero / hero_spawn), and
 --              its level_up turns flurry and sand warriors on only then
 --              (`initial`); level ups in a stage raise stats only, as at home.
---              M.start_status builds that status (design rev 2 L2/L3, the
---              studio default while owner call 1 is open): the record's level
+--              M.start_status builds that status: the record's level
 --              and bought skills, raised to the stage floor, unspent points
 --              spent round robin in hr_order (mod/autotest/hero_slot.lua's
 --              order), xp put on the running game's curve.
@@ -36,12 +33,11 @@ local M = {}
 
 M.SKILL_TOP = 3        -- the hero room's cap (all-desktop/screen_map.lua)
 M.MAX_LEVEL = 10
-M.KR1_STAGES = 26      -- design L3: the KR1 floor is ceil(stage x 10 / 26)
+M.KR1_STAGES = 26      -- the KR1 floor is ceil(stage x 10 / 26)
 -- Frontiers kr2/game_settings.lua (2026 exe): skill_points_for_hero_level,
 -- hero_xp_thresholds.
--- Origins kr3/game_settings.lua (2026 exe, the same values as TASK-480's
--- KILN-11 table; whichever lands second keeps one copy): the Origins hero
--- room page's curve (TASK-488 step 2). Its xp curve equals Frontiers'.
+-- Origins kr3/game_settings.lua (2026 exe): the Origins hero room page's
+-- curve. Its xp curve equals Frontiers'.
 M.SKILL_POINTS = {
   kr2 = {0, 3, 6, 10, 13, 16, 20, 23, 26, 30},
   kr3 = {0, 4, 8, 12, 16, 20, 24, 28, 32, 36},
@@ -66,7 +62,7 @@ end
 -- Design L3: a hero's floor in a KR1 stage (1 to 26) is ceil(stage x 10 / 26).
 function M.kr1_floor(stage)
   local s = tonumber(stage) or 1
-  -- S-W9-1: not finite before the clamp (LuaJIT math.min/max can pass a
+  -- Not finite before the clamp (LuaJIT math.min/max can pass a
   -- NaN through): NaN or -inf reads as stage 1, +inf as the last stage.
   if s ~= s or s == -math.huge then s = 1 end
   if s == math.huge then s = M.KR1_STAGES end
@@ -74,8 +70,7 @@ function M.kr1_floor(stage)
   return math.ceil(s * M.MAX_LEVEL / M.KR1_STAGES)
 end
 
--- TASK-446 W0 (design X3, kr1-persistent-hero-skill-panel.md): the floor of
--- a stage of the running game: in KR1 (running "kr1") M.kr1_floor; in
+-- The floor of a stage of the running game: in KR1 (running "kr1") M.kr1_floor; in
 -- Frontiers or Origins the stage's GS.hero_level_expected (KRF
 -- game_settings :51, KRO :54; gs is the running game_settings table, read
 -- by the caller), 1 when it has none, at most MAX_LEVEL. start_status takes
@@ -116,7 +111,7 @@ function M.skill_levels(skills, level, game, bought)
   local spent = 0
   for _, s in ipairs(list) do
     local top = math.min(#s.sk.hr_cost, M.SKILL_TOP)
-    -- A saved "nan" reads as NaN, which min/max pass on (TASK-502, S495-1):
+    -- A saved "nan" reads as NaN, which min/max pass on:
     -- 0, as a missing skill. "inf" / "1e999" clamp to top like any over-cap.
     local b = tonumber(type(bought) == "table" and bought[s.name]) or 0
     if b ~= b then b = 0 end
@@ -141,7 +136,7 @@ function M.skill_levels(skills, level, game, bought)
   return out
 end
 
--- The status a hero of `game` starts a stage with (design rev 2 L2/L3):
+-- The status a hero of `game` starts a stage with:
 -- record = the player's home-save status {xp, skills} or nil; floor = the
 -- stage's floor level (M.kr1_floor in KR1); run_thresholds = the running
 -- game's GS.hero_xp_thresholds. Returns {xp, skills}, level: xp is the
@@ -176,13 +171,13 @@ M.SETS = {
       "HeroAlricSandwarrior", "HeroAlricTaunt", "HeroAlricTauntIntro",
       "HeroAlricTauntSelect"}},
     string_prefix = "HERO_ALRIC_",
-    -- The lobby face (TASK-360d/e): Alric's Frontiers map-button portrait
+    -- The lobby face: Alric's Frontiers map-button portrait
     -- (fullhd screen_map-4, ipad screen_map-2), tagged (KR1 has a frame of
     -- that name: Gerald's). ref: KR1's own frame, loaded only on the map.
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0001"}},
   },
-  -- TASK-443 (porters' specs 443a-443e, merged). Optional loader fields:
+  -- Optional loader fields:
   --   anim_tags      frame prefixes loaded tagged (KR1 has frames of those
   --                  names); the set's animations read the tagged names
   --   sprite_tags    sprite prefixes whose animation keys KR1 has too; the
@@ -192,10 +187,10 @@ M.SETS = {
   --   sound_mixes    ids made from the set's own ids (KRF extra.lua's)
   --   sound_tags     own or shared ids KR1's own code plays (KR1 has no def):
   --                  loaded under the tagged id, the set's templates and
-  --                  scripts play that (TASK-443w; every set playing one tags it)
+  --                  scripts play that (every set playing one tags it)
   -- Every set loads only once its hero is picked (xgame_loader.set_picker).
   --
-  -- TASK-443a: Mirage (KRF hero_mirage). Templates: the hero, her bolt and
+  -- Mirage (KRF hero_mirage). Templates: the hero, her bolt and
   -- its hit fx, the shadow dance bullet and its blood fx, the dodge smoke and
   -- her illusion soldier (made in her scripts); KR1 has none of these names.
   -- Her bolt (proy_mirage_*) is in Frontiers' go_towers, untagged (KR1's
@@ -214,7 +209,7 @@ M.SETS = {
         stems = {"hero_mirage_"}},
       {file = "go_towers", ref = "archer_tower_0001",
         ref_kro = "archer_towers_0001", tag = false,
-        -- TASK-446 W1: Origins' go_towers has proy_mirage_0002-0007, the same
+        -- Origins' go_towers has proy_mirage_0002-0007, the same
         -- frames (size, trim, quad, 2026 files): the host's stay, ours fill in.
         stems = {"proy_mirage_"}, shared = {"proy_mirage_"}},
       {file = "gui_portraits", ref = "info_portraits_towers_0001", tag = true,
@@ -229,13 +224,13 @@ M.SETS = {
       "HeroMirageShadowDanceHit", "HeroMirageShadowDodge", "HeroMirageShadowDodgePuff",
       "HeroMirageTaunt", "HeroMirageTauntIntro", "HeroMirageTauntSelect"}},
     string_prefix = "HERO_MIRAGE_",
-    -- W7f: lethal strike (timed_attacks[2], kr2 GS :11088) kills and stuns.
+    -- Lethal strike (timed_attacks[2], kr2 GS :11088) kills and stuns.
     guards = {{template = "hero_mirage", at = "timed_attacks", index = 2, class = "kill"},
       {template = "hero_mirage", at = "timed_attacks", index = 2, class = "stop"}},
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0002"}},
   },
-  -- TASK-443a: Captain Blackthorne (KRF hero_pirate). Templates: the hero,
+  -- Captain Blackthorne (KRF hero_pirate). Templates: the hero,
   -- his shotgun, the kraken (aura, slow aura, stun / slow / dps mods, water
   -- decal), the barrel and its fragments and fx, the looting aura and mod;
   -- KR1 has none. RTWaterExplosion: his barrel's water hit (KRF SFX group);
@@ -265,12 +260,12 @@ M.SETS = {
       "HeroPirateExplosiveBarrel", "HeroPirateKraken", "HeroPirateTaunt",
       "HeroPirateTauntIntro", "HeroPirateTauntSelect"}},
     string_prefix = "HERO_PIRATE_",
-    -- W7f: the kraken's stun aura (aura_apply_mod.update tests the aura's flags).
+    -- The kraken's stun aura (aura_apply_mod.update tests the aura's flags).
     guards = {{template = "kraken_aura", at = "aura", class = "stop"}},
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0004"}},
   },
-  -- TASK-443a: Nivus (KRF hero_wizard). He draws with hero_mage_* frames,
+  -- Nivus (KRF hero_wizard). He draws with hero_mage_* frames,
   -- the names of KR1 Magnus's (go_hero_magnus), so his atlas loads tagged and
   -- anim_tags points his animations at the tagged names. Templates: the
   -- hero, his ray and chain ray with their mod and fx, his missile with its
@@ -299,13 +294,13 @@ M.SETS = {
       "HeroWizardMissileHit", "HeroWizardMissileSummon", "HeroWizardShoot", "HeroWizardTaunt",
       "HeroWizardTauntIntro", "HeroWizardTauntSelect", "HeroWizardTeleport"}},
     string_prefix = "HERO_WIZARD_",
-    -- TASK-446 W1: disintegrate (timed_attacks[1], vis_flags F_RANGED only)
+    -- Disintegrate (timed_attacks[1], vis_flags F_RANGED only)
     -- deals DAMAGE_EAT (kr2 game_scripts hero_wizard :12348): a kill.
     guards = {{template = "hero_wizard", at = "timed_attacks", index = 1, class = "kill"}},
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0007"}},
   },
-  -- TASK-443b. KRF kr2/game_templates.lua: hero_beastmaster :4430, its
+  -- KRF kr2/game_templates.lua: hero_beastmaster :4430, its
   -- regeneration aura, lash, boar, stampede rhino and its stun, falcon
   -- :4679-4830 (level_up writes the boar, rhino, stun, falcon, lash and aura
   -- templates, game_scripts :12644-12719). Art: go_hero_beastmaster
@@ -339,7 +334,7 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0005"}},
   },
-  -- TASK-443b. KRF hero_voodoo_witch :8305, skull aura, skull spawn, skull,
+  -- KRF hero_voodoo_witch :8305, skull aura, skull spawn, skull,
   -- its explosion and particles, death aura and its slow, bolts, magic and
   -- its slow :8521-8707 (level_up writes the skull bolt, skull, skull aura,
   -- skull spawn and aura slow templates, game_scripts :18274-18343). Art:
@@ -375,7 +370,7 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0015"}},
   },
-  -- TASK-443b. KRF hero_priest :5420, bolt, heal, revive fx, heal waves,
+  -- KRF hero_priest :5420, bolt, heal, revive fx, heal waves,
   -- blessed armor and consecrate :5686-5770 (level_up writes the bolt, heal,
   -- consecrate and armor templates, game_scripts :13788-13850). Art:
   -- go_hero_priest (hero_priest_* frames) and the bolt's hero_priest_bolt_*
@@ -392,7 +387,7 @@ M.SETS = {
     atlases = {
       {file = "go_hero_priest", ref = "archer_tower_0001",
         ref_kro = "archer_towers_0001", tag = false,
-        -- TASK-446 W1: Origins' go_towers has all 17 hero_priest_revive_*
+        -- Origins' go_towers has all 17 hero_priest_revive_*
         -- frames, the same (size, trim, quad), and the hero_priest_revive
         -- animation (add_animations keeps the host's): shared there.
         stems = {"hero_priest_"}, shared = {"hero_priest_revive_"}},
@@ -415,7 +410,7 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0003"}},
   },
-  -- TASK-443c: Grawl (kr2 game_templates hero_giant). Templates: the hero and
+  -- Grawl (kr2 game_templates hero_giant). Templates: the hero and
   -- every Frontiers-only template its fields and scripts name (stomp stun and
   -- slow, boulder, shard punch, bastion aura, death remains). HeroGiantStomp
   -- is named only in hero_giant.update. HeroGiantExplosionRock is also
@@ -444,12 +439,12 @@ M.SETS = {
       "HeroGiantExplosionRock", "HeroGiantMassiveDamage", "HeroGiantStomp", "HeroGiantTaunt",
       "HeroGiantTauntIntro", "HeroGiantTauntSelect"}},
     string_prefix = "HERO_GIANT_",
-    -- W7f: massive damage (melee.attacks[2], picked by its vis_flags).
+    -- Massive damage (melee.attacks[2], picked by its vis_flags).
     guards = {{template = "hero_giant", at = "melee", index = 2, class = "kill"}},
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0006"}},
   },
-  -- TASK-443c: Ashbite (hero_dragon), a flier (vis.flags F_FLYING, every
+  -- Ashbite (hero_dragon), a flier (vis.flags F_FLYING, every
   -- terrain, no rally node needed). fx_wildfirebarrage_explosion_1/_2 are
   -- named only at run time (wildfirebarrage_dragon.update: name .. 1 or 2).
   -- Its two bullet frames sit in Frontiers' go_towers, not its own atlas.
@@ -493,13 +488,13 @@ M.SETS = {
       "HeroDragonNapalm", "HeroDragonSmoke", "HeroDragonTaunt", "HeroDragonTauntIntro",
       "HeroDragonTauntSelect"}},
     string_prefix = "HERO_DRAGON_",
-    -- W7f: feast (timed_attacks[1], kr2 GS :14471) eats and stuns.
+    -- Feast (timed_attacks[1], kr2 GS :14471) eats and stuns.
     guards = {{template = "hero_dragon", at = "timed_attacks", index = 1, class = "kill"},
       {template = "hero_dragon", at = "timed_attacks", index = 1, class = "stop"}},
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0009"}},
   },
-  -- TASK-443c: Karkinos (hero_crab). Its burrow-out dust (fx_hero_crab_quake,
+  -- Karkinos (hero_crab). Its burrow-out dust (fx_hero_crab_quake,
   -- made in hero_crab.update) draws hero_reinforce_rocks frames: KR1 has
   -- that name in Malik's go_hero_malik, Frontiers in go_hero_crab. The set
   -- loads its own tagged (anim_tags). Its water bomb's hit_water is the giant
@@ -532,7 +527,7 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0010"}},
   },
-  -- TASK-443d: Kutsao (KRF GT hero_monk; scripts hero_monk, mod_monk_damage_
+  -- Kutsao (KRF GT hero_monk; scripts hero_monk, mod_monk_damage_
   -- reduction). Art prefix hero_kungFu (game_animations); fx_hero_monk_particle
   -- is the leopard style's hit spark. HeroMonkMultihitScream comes from KRF
   -- sounds/extra.lua (the two screams, mode random): a sound mix here.
@@ -560,7 +555,7 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0011"}},
   },
-  -- TASK-443d: Dante (KRF GT hero_van_helsing and his bullets and mods; the
+  -- Dante (KRF GT hero_van_helsing and his bullets and mods; the
   -- beacon aura and its mod come from his insert script). Art prefix
   -- Halloween_hero_vhelsing. Dead with Beacon of Light he walks as a ghost
   -- and his portraits swap to _dead (hero_portraits_0015,
@@ -592,7 +587,7 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0012"}},
   },
-  -- TASK-443d: Bonehart (KRF GT hero_dracolich, a flier with a custom spawn
+  -- Bonehart (KRF GT hero_dracolich, a flier with a custom spawn
   -- point; the golem, spines, plague carriers, disease and the fx his script
   -- makes by name). Art prefix Halloween_hero_bones; the plague carriers'
   -- trail is KRF go_towers' proy_Necromancer_particle (a page the crossbow
@@ -633,7 +628,7 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0013"}},
   },
-  -- TASK-443e. Each set: the hero, every Frontiers-only template its template
+  -- Each set: the hero, every Frontiers-only template its template
   -- names or its scripts create by literal (kr2/game_scripts.lua constants:
   -- mod_minotaur_dust, ps_minotaur_bullrush, decal_minotaur_daedalus,
   -- daedalus_enemy_decal; aura_monkey_god_divinenature, ps_monkey_god_trail;
@@ -667,7 +662,7 @@ M.SETS = {
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0014"}},
   },
-  -- TASK-443e: Saitam. Some of his oggs have "-", "[" and "]" in their
+  -- Saitam. Some of his oggs have "-", "[" and "]" in their
   -- names (xgame_loader.SOUND_FILE).
   {
     name = "monkey_god",
@@ -695,7 +690,7 @@ M.SETS = {
       "HeroMonkeyGodSpinningPoleLoopEnd", "HeroMonkeyGodTaunt", "HeroMonkeyGodTauntIntro",
       "HeroMonkeyGodTauntSelect", "HeroMonkeyGodTetsuboStorm"}},
     string_prefix = "HERO_MONKEY_GOD_",
-    -- TASK-446 W1: monkey palm (melee.attacks[5], vis_flags F_BLOCK) stuns
+    -- Monkey palm (melee.attacks[5], vis_flags F_BLOCK) stuns
     -- through mod_shock_and_awe, a mod_stun of modifier vis_flags 0 (kr2
     -- mod_monkey_god_palm.insert :18206 checks no ban): a stop.
     guards = {{template = "hero_monkey_god", at = "melee", index = 5, class = "stop"}},
@@ -726,7 +721,7 @@ M.SETS = {
       "HeroAlienDroneLoop", "HeroAlienExplosion", "HeroAlienTaunt", "HeroAlienTauntIntro",
       "HeroAlienTauntSelect"}},
     string_prefix = "HERO_ALIEN_",
-    -- W7f: abduction (timed_attacks[1], kr2 GS :13426, :13450) eats.
+    -- Abduction (timed_attacks[1], kr2 GS :13426, :13450) eats.
     guards = {{template = "hero_alien", at = "timed_attacks", index = 1, class = "kill"}},
     lobby_atlas = {file = "screen_map", ref = "mapButtons_portrait_hero_0001", tag = true,
       stems = {"mapButtons_portrait_hero_0008"}},
@@ -739,15 +734,15 @@ M.SETS = {
 -- portrait / icon are Frontiers numbers: KR1's frames of those numbers are
 -- other heroes. hud_frame is the tagged HUD portrait, loaded at level start;
 -- lobby_frame the tagged lobby face (M.lobby_portrait).
--- TASK-446 W1: these rows have no hosts, so they count in KR1 and Origins
--- (the module's SET_HOST_GAMES) and in Frontiers as before: a hosts set
--- without kr2 would change home_game and the lobby's reason in a Frontiers
--- run (hero_spawn, save_sync, t360e), which is W0's hero_picks/xhero work.
+-- These rows have no hosts, so they count in KR1 and Origins (the module's
+-- SET_HOST_GAMES) and in Frontiers: a hosts set without kr2 would change
+-- home_game and the lobby's reason in a Frontiers run (hero_spawn,
+-- save_sync).
 M.ROSTER = {
   {id = "hero_alric", name = "Alric", desc = "Champion", portrait = 1, icon = 1,
     available_level = 0, game = "kr2", set = "alric", hud_frame = "krf__hero_portraits_0001",
     lobby_frame = "krf__mapButtons_portrait_hero_0001"},
-  -- TASK-443: KRF map_data hero_data (portrait, icon, available_level as the
+  -- KRF map_data hero_data (portrait, icon, available_level as the
   -- porters read them); names and classes from KRF strings HERO_<X>_NAME /
   -- _CLASS (en). hud_frame is the template's hero_portrait (tagged).
   {id = "hero_mirage", name = "Mirage", desc = "Assassin", portrait = 2, icon = 2,
@@ -804,7 +799,7 @@ local function loader_mod()
   return type(l) == "table" and l or nil
 end
 
--- TASK-446 (B3): a row with hosts (a set of KR_GAME names) is ported only in
+-- A row with hosts (a set of KR_GAME names) is ported only in
 -- those games, read on every call: KR1's Gerald is native in KR1. A row
 -- without hosts counts everywhere, as before.
 local function row_here(row)
@@ -828,7 +823,7 @@ function M.install()
     if ok and added then n = n + 1 end
   end
   if type(loader.set_picker) == "function" then pcall(loader.set_picker, M.picked_sets) end
-  -- TASK-446 W0: KR1's and Origins' hero sets, into their loader instances
+  -- KR1's and Origins' hero sets, into their loader instances
   -- (each a no-op until its set file is in the mod).
   for _, f in ipairs({"register_kr1_hero_sets", "register_kro_hero_sets"}) do
     if type(loader[f]) == "function" then pcall(loader[f]) end
@@ -836,12 +831,12 @@ function M.install()
   return n
 end
 
--- TASK-446 W0: adds another source's roster rows (xgame_kr1_heroes,
+-- Adds another source's roster rows (xgame_kr1_heroes,
 -- xgame_kro_heroes; the loader's register_hero_sets) to M.ROSTER, so
 -- row_here, picked_sets, hero_list, home_game and every ROSTER reader know
 -- them. A row goes in (a copy) only when its id, set and game are strings,
 -- its set is one of `sets` (the names its loader added), its hosts are a
--- set of games without its own (a hero is never ported at home: B3), and
+-- set of games without its own (a hero is never ported at home), and
 -- no row holds its id or set yet. Returns the rows added. Never throws.
 function M.register_roster_rows(rows, sets)
   local ok, n = pcall(function()
@@ -873,7 +868,7 @@ function M.register_roster_rows(rows, sets)
   return ok and n or 0
 end
 
--- The loader's picker (TASK-443, xgame_loader.set_picker): the sets of the
+-- The loader's picker (xgame_loader.set_picker): the sets of the
 -- heroes the players field at the level now loading, in ROSTER order. Both
 -- sides fill mod/coop/hero.lua's player_heroes from the start packet before
 -- the level loads, so each side loads its own and the peer's hero. Read
@@ -903,7 +898,7 @@ function M.hero_list()
   if not ok or type(names) ~= "table" then return out end
   local added = {}
   for _, n in ipairs(names) do added[n] = true end
-  -- TASK-446 W0: and the sets of every other loader (KR1's, Origins').
+  -- And the sets of every other loader (KR1's, Origins').
   local okl, all = pcall(function() return loader.instances() end)
   for i, l in ipairs(okl and type(all) == "table" and all or {}) do
     if i > 1 and type(l) == "table" and type(l.set_list) == "function" then
@@ -921,7 +916,7 @@ function M.hero_list()
   return out
 end
 
--- The lobby face of a ported hero (TASK-360e; the lobby rows' portrait of a
+-- The lobby face of a ported hero (the lobby rows' portrait of a
 -- ported pick, mod/ui/lobby.lua):
 -- its frame name, loaded by the loader on the KR1 map once and put back on
 -- every later call (loader.load_lobby). Or nil and a short reason: not
@@ -943,7 +938,7 @@ function M.lobby_portrait(id)
   return row.lobby_frame
 end
 
--- TASK-488 step 2: Origins' room comes from the thunderbolt's module (the
+-- Origins' room comes from the thunderbolt's module (the
 -- Origins reads), which needs the Origins mount only.
 local function thunder_mod()
   local ok, t = pcall(require, "mod.content.xgame_thunder")
@@ -957,7 +952,7 @@ local function origins_room()
   return t and t.ROOM_ATLAS and type(t.load_room) == "function" and t or nil
 end
 
--- TASK-666: KR1's room comes from mod/content/xgame_kr1_room.lua (the
+-- KR1's room comes from mod/content/xgame_kr1_room.lua (the
 -- kr1x/ reads), only once kr1x/ is mounted (checked without loading it).
 local function kr1_room()
   local x = package.loaded["mod.content.xgame"]
@@ -971,13 +966,13 @@ local function kr1_room()
   return k
 end
 
--- TASK-446 W0 / TASK-703: a room module loads its room in game g when g is
+-- A room module loads its room in game g when g is
 -- its home (KR1) or in its ROOM_HOST_GAMES (xgame_loader: Origins).
 local function room_hosted(m, g)
   return g == "kr1" or (type(m.ROOM_HOST_GAMES) == "table" and m.ROOM_HOST_GAMES[g] == true)
 end
 
--- TASK-704 low2g: frees every foreign room's atlas (Origins, KR1 and, when
+-- low2g: frees every foreign room's atlas (Origins, KR1 and, when
 -- its loader has the call, Frontiers) so a battle starts without them.
 -- Looks only at modules already loaded (loads nothing); the rooms reload
 -- on the next open. Returns how many rooms freed something. Never throws.
@@ -996,9 +991,8 @@ function M.release_room_atlas()
   return n
 end
 
--- TASK-488 (proposal for the content-porter): the hero room pages
--- (ui/hero_pages.lua). Games whose own room this side can show on the
--- running game's map (TASK-703 ring): KR1's in Frontiers and Origins once
+-- The hero room pages (ui/hero_pages.lua). Games whose own room this side
+-- can show on the running game's map: KR1's in Frontiers and Origins once
 -- kr1x/ is mounted; Frontiers' when its loader is on, has a room and loads
 -- it here; Origins' when mounted and its room loads here. Cheap (read every
 -- frame by the page arrow); loads nothing.
@@ -1007,12 +1001,12 @@ function M.room_games()
   if running ~= "kr1" and running ~= "kr2" and running ~= "kr3" then return {} end
   local out = {}
   if running ~= "kr1" then
-    -- TASK-666: KR1's room inside Frontiers and Origins, once kr1x/ is
+    -- KR1's room inside Frontiers and Origins, once kr1x/ is
     -- mounted (and its load has not failed this session).
     local k = kr1_room()
     if k and k.available() then out[#out + 1] = "kr1" end
   end
-  -- TASK-703 ring: each other foreign room where its module loads it here.
+  -- Each other foreign room where its module loads it here.
   local loader = loader_mod()
   if running ~= "kr2" and loader and loader.enabled and loader.ROOM_ATLAS
       and type(loader.load_room) == "function" and room_hosted(loader, running) then
@@ -1032,8 +1026,8 @@ end
 function M.room_kit(game)
   local src
   if game == "kr1" then
-    -- TASK-666: KR1's room in Frontiers or Origins. Also template: the
-    -- checked hero_room_view table, a fresh copy per call (S666 r2 R3); no
+    -- KR1's room in Frontiers or Origins. Also template: the checked
+    -- hero_room_view table, a fresh copy per call; no
     -- skill curve (KR1's room shows stat dots, it buys no skills).
     src = kr1_room()
     if not src then return nil, "no KR1 install" end

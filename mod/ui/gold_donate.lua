@@ -1,21 +1,15 @@
--- ui/gold_donate.lua: the gold-give popover under a teammate's top-bar slot (TASK-713)
+-- ui/gold_donate.lua: the gold-give popover under a teammate's top-bar slot.
 --
--- Spec: the split-gold top bar design spec, section 2 (v2, the
--- owner's tweaks): two rows of chips, +25 +50 +100 and -25 -50 -100, that
--- add to or take from one pending gift. A + step past your gold gives all
--- you have left (Give-All); a - step floors at 0. The line under the chips
--- reads "Give 43 | You 43 > 0". The red X closes, the green check sends.
+-- Two rows of chips, +25 +50 +100 and -25 -50 -100, add to or take from one
+-- pending gift. A + step past your gold gives all you have left; a - step
+-- floors at 0. The red X closes, the green check sends.
 --
--- Real sprites only, from atlases every level loads: tooltip_bg_small and
--- tooltip_arrow (gui_common), select_bg (view_options), the WaveRewardFx
--- digits waveReward_0000..0011, error_feedback_0001 (red X) and the tower
--- menu's main_icons_0019 / 0020 (green / grey check). The gold minus is the
--- plus sign's own bar (rows 19-24 of its 24x44 canvas): the game has none.
+-- Sprites come from atlases every level loads. The game has no gold minus,
+-- so it is the plus sign's own bar (rows 19-24 of its 24x44 canvas).
 --
--- top_gold_bar.lua owns the bar and opens this on its hud_counters; the
--- popover is a KUI child there, so the game's KWindow draws it inside
--- KView:draw's own push/pop (no present hook, no push/pop here).
--- Coordinates below are fullhd plate px; ctx.u turns them into hud units.
+-- top_gold_bar.lua opens this as a KUI child of hud_counters, so the game's
+-- KWindow draws it (no push/pop here). Coordinates are fullhd plate px;
+-- ctx.u turns them into hud units.
 
 local M = {}
 
@@ -46,9 +40,9 @@ local ARROW_IMAGE = "tooltip_arrow"
 local CHIP_IMAGE = "select_bg"
 local CLOSE_IMAGE = "error_feedback_0001"
 local CHECK_ON, CHECK_OFF = "main_icons_0019", "main_icons_0020"
-local DIGIT_FMT = "waveReward_00%02i" -- game_gui.lua:1786
+local DIGIT_FMT = "waveReward_00%02i"
 local PLUS_INDEX = 11
-local GLYPH_ADVANCE = 0.7            -- km.round(0.7 * w), game_gui.lua:1794
+local GLYPH_ADVANCE = 0.7            -- km.round(0.7 * w), as the game's glyphs
 local PLUS_CANVAS_H, BAR_ROW0, BAR_ROW1 = 44, 19, 25
 
 local TEXT_FONT = "hud"

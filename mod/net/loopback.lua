@@ -43,7 +43,7 @@ M.MAX_READS_PER_UPDATE = 64
 M.MAX_LINE_BYTES = 4 * 1024 * 1024
 M.CONNECT_LOG_EVERY = 10         -- log every Nth failed connect attempt
 M.UNRELIABLE_MARK = "U"          -- leads an unreliable line (JSON never starts with it)
-M.UNRELIABLE_READ_MAX = 1200      -- a longer unreliable line is never decoded (S253-1)
+M.UNRELIABLE_READ_MAX = 1200      -- a longer unreliable line is never decoded
 
 local HANDSHAKE_ACTIONS = {
   p2p_hello = true,
@@ -58,7 +58,7 @@ local HANDSHAKE_ACTIONS = {
 
 local socket = nil
 local protocol = nil
-local version_check = require("mod.net.version_check")   -- TASK-258
+local version_check = require("mod.net.version_check")
 
 local log_obj = nil
 pcall(function() log_obj = require("mod.logger").get("LOOPBACK") end)
@@ -301,7 +301,7 @@ local function handle_hello(conn, packet)
   log("Received p2p_hello from %s (is_host=%s)", sender, tostring(packet.is_host == true))
   if not t.is_host then return end
 
-  -- W26B-06 (test only): a relaunched joiner claims its old seat (`seat`,
+  -- Test only: a relaunched joiner claims its old seat (`seat`,
   -- transport.set_backend's opts.seat). Taken only for a seat the host gave
   -- out (2 <= seat < next_player_id) whose socket is closed (its process
   -- died; a live seat is never taken over) and a same-build hello. The conn
@@ -342,7 +342,7 @@ local function handle_hello(conn, packet)
   if pid then
     log("Peer %s already has pid=%d, re-sending welcome", sender, pid)
   else
-    -- TASK-258: same build check as transport's host_may_admit.
+    -- Same build check as transport's host_may_admit.
     local same, vwhy = version_check.check(packet, version_check.fields())
     if not same then
       if t._host_note_version_refusal(sender, vwhy, packet) then
@@ -354,7 +354,7 @@ local function handle_hello(conn, packet)
       return
     end
     log("VERSION ok peer %s %s", sender, version_check.describe(packet))
-    version_check.note_host_ruleset()   -- TASK-710: [RULESET] session line
+    version_check.note_host_ruleset()
     pid = t.next_player_id
     t.next_player_id = pid + 1
     t.peers[pid] = {
@@ -366,7 +366,7 @@ local function handle_hello(conn, packet)
     conn.pid = pid
     is_new = true
     log("Assigned new pid=%d to peer %s", pid, sender)
-    if t._note_peer_sets then t._note_peer_sets(pid, packet) end   -- TASK-436a
+    if t._note_peer_sets then t._note_peer_sets(pid, packet) end
   end
 
   -- Welcome goes on the wire before anything on_peer_connected sends, so the
@@ -384,7 +384,7 @@ local function handle_hello(conn, packet)
     if t._announce_peer then t._announce_peer(pid) end
     fire(t.on_peer_connected, pid, sender)
   end
-  if rejoined then   -- W26B-06: after the welcome, as transport's rejoin
+  if rejoined then   -- after the welcome, as transport's rejoin
     local ok, err = pcall(t._fire_rejoined, pid, sender, loud)
     if not ok then log_error("Callback error: %s", tostring(err)) end
   end
@@ -398,14 +398,14 @@ local function handle_welcome(conn, packet)
     log("Duplicate p2p_welcome ignored")
     return
   end
-  -- TASK-258: the host's build must match ours.
+  -- The host's build must match ours.
   local same, vwhy = version_check.check(version_check.fields(), packet)
   if not same then
     fail("version mismatch: " .. t._record_version_refusal(packet, vwhy))
     return
   end
   log("VERSION ok host %s", version_check.describe(packet))
-  version_check.follow_host(packet)   -- TASK-388 (C1)
+  version_check.follow_host(packet)
 
   t.player_id = packet.your_player_id or 2
   t.state = "connected"
@@ -417,7 +417,7 @@ local function handle_welcome(conn, packet)
   t.steam_to_pid[conn.key] = 1
   conn.pid = 1
   t._handshake_complete[conn.key] = true
-  if t._note_peer_sets then t._note_peer_sets(1, packet) end   -- TASK-436a
+  if t._note_peer_sets then t._note_peer_sets(1, packet) end
   if t._announce_peer then t._announce_peer(1) end
 
   if t._direct_connect and t._direct_connect_callback then
@@ -429,7 +429,7 @@ local function handle_welcome(conn, packet)
   fire(t.on_peer_connected, 1, conn.key)
 end
 
--- TASK-258: the host refused our build. The client has one connection, the
+-- The host refused our build. The client has one connection, the
 -- host's; it is taken only while joining.
 local function handle_refuse(conn, packet)
   local t = st.t
@@ -444,7 +444,7 @@ local function process_lines(conn, lines)
   local t = st.t
   for _, raw in ipairs(lines) do
     st.stats.packets_received = st.stats.packets_received + 1
-    -- an unreliable send (TASK-253) comes as one line led by UNRELIABLE_MARK
+    -- an unreliable send comes as one line led by UNRELIABLE_MARK
     local channel, line = 0, raw
     if raw:sub(1, 1) == M.UNRELIABLE_MARK then channel, line = 1, raw:sub(2) end
     if channel ~= 0 and #line > M.UNRELIABLE_READ_MAX then
@@ -596,7 +596,7 @@ local function on_tcp_connected(sock)
     steam_id = "loopback:client",
     is_host = false,
     player_id = 0,
-    seat = t._loopback_seat,   -- W26B-06: nil unless the rig relaunched us
+    seat = t._loopback_seat,   -- nil unless the rig relaunched us
   })))
 
   if st.join_cb then
@@ -714,7 +714,7 @@ function M.send(t, data)
   return sent
 end
 
--- TASK-253: the TCP stream is reliable anyway; the mark only tells the peer
+-- The TCP stream is reliable anyway; the mark only tells the peer
 -- which channel it came on (transport's drop model makes the loss).
 function M.send_unreliable(t, data)
   if not st or t.state ~= "connected" then return false end

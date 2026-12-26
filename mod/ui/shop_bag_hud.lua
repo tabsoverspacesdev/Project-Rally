@@ -1,54 +1,24 @@
 -- ui/shop_bag_hud.lua: the in-battle item bag, the partner item notice and
--- the victory / defeat "+N" gems gnome (TASK-718, design: vault note
--- w17r-03 sections 4 and 5).
+-- the victory / defeat "+N" gems gnome.
 --
--- Bag: the last button of the powers row (Power 1, Power 2, [Origins power
--- 3], Bag; game_gui.lua:3403 puts the bag at the last power + 66). It opens
--- a tray built like the game's game_gui_bag_view (bagbar_bg 9-slice, six
--- backPack_icons slots 64 apart, bagbar_separator) with a compact two-page
--- toggle: "Linirea & Frontiers" (items 1-6) and "Origins" (items 7-12, the
--- kro_ custom atlas). Each slot shows the LOCAL player's own bag only:
--- qty 0 = the sepia backPack_icons_off frame, qty > 0 = the bright frame
--- and a white outlined count (BagItemButton, :2781-2830).
+-- The bag is the last button of the powers row and opens a two-page tray
+-- built like the game's game_gui_bag_view. Each slot shows the local
+-- player's own bag only. Hidden in Classic Co-op, Heroic and Iron, or when
+-- any frame it needs is missing.
 --
--- Hidden (one log line per reason) in Classic Co-op, in Heroic and Iron
--- (level_mode 2/3, owner rule: items off there), without the shop_item
--- module, or when any frame it needs is missing (no stand-in art). While it
--- is up, the game's own bag button (Frontiers, is_premium) stays hidden.
+-- The tray's views do not propagate clicks: the game's template does, so
+-- clicks on its wood would reach the map. Targeted items aim with the game's
+-- cursor and send request_use(id, wx, wy); the host runs the item, this
+-- module never runs a vanilla effect.
 --
--- Zero click-through: the tray and its inner views have propagate_on_* =
--- false (the game's template has true, so clicks on its wood reached the
--- map). The tray sits in the free row between the bag and the call-wave
--- plate when it fits, else (narrow screens, P3-P6 portrait strip) it lifts
--- above the row and the strip. The top bar is far above either place.
---
--- Instant items (no style: shop_catalog targeted = false) fire on the slot
--- click / F key: request_use(id) with no point, no aim step; a local
--- refusal shows notify_refused's notice.
--- Aiming (targeted items): picking an owned item sets
--- game_gui.mode = AIM_PREFIX .. id with the item's cursor (the game's orange
--- point / area ring + pointer_bag_item frame, MousePointer :4583-4655). A
--- left click on the field (a catcher right above pickview, under every HUD
--- layer) calls shop_item.request_use(id, wx, wy): the host runs the item,
--- this module never runs a vanilla effect. Right click, Esc or Q cancels.
---
--- States: bag default / hover (tooltip "Item bag (Q)") / selected (tray
--- open or aiming) / hidden; tray hidden / sliding / open; slot off (qty 0)
--- / on / pressed / pending (sent, waiting for the host's count); aiming
--- point / area, fired (confirm), refused (invalid cross). Inputs: mouse,
--- Q, Tab (page while open), F1-F6, Esc, right click. No controller in levels.
---
--- Source contract (mod.net.shop_item, SE; nil-safe until it exists):
+-- Source contract (mod.net.shop_item, nil-safe):
 --   local_bag() -> { [item_id or item key] = qty } for the local player
 --   request_use(id, wx, wy) -> true when sent
 --   can_use_at(id, wx, wy) -> bool (optional)
 -- Callers: notify_partner_use(pid, item_id, name) on both screens when any
 -- player used an item; notify_refused(id, why) when the host refused this
 -- player's use; show_level_gems(pay, first_clear) at victory/defeat.
--- Wiring: attach() once per game_gui table (as the lobby's kro_ult latch).
---
--- No drawing of its own: game views only, drawn by game_gui's window and
--- taken away with the level by game_gui:destroy().
+-- Wiring: attach() once per game_gui table.
 local M = {}
 
 local log = require("mod.logger").get("BAG_UI")
@@ -78,11 +48,11 @@ M.PENDING_S = 1.5
 M.POINTERS = { point = "pointer_point_orange", area = "pointer_area_orange" }
 M.POINTER_LAST = 10
 M.ARROW_NEXT, M.ARROW_PREV = "options_difArrows_0002", "options_difArrows_0001"
-M.STRIP_ID = "mp_portrait_strip"            -- the P3-P6 strip (SE, TASK-713 4b)
+M.STRIP_ID = "mp_portrait_strip"            -- the P3-P6 portrait strip
 M.WAVE_PLATE_W = 184.6                      -- bg_bottom_right when not found
 
--- iap_data item_idx (kr1-desktop/data/iap_data.lua) and Origins' 7-12
--- (w17 art pack order). Names: the game's INAPP_NAME_%04i when it has one.
+-- iap_data item_idx (kr1-desktop/data/iap_data.lua) and Origins' 7-12.
+-- Names: the game's INAPP_NAME_%04i when it has one.
 -- style: the aim ring of a targeted item (shop_catalog / shop_item
 -- targeted = true: the host uses the clicked point). No style: instant, a
 -- slot click fires it at once (the host ignores any point for these).
@@ -120,7 +90,7 @@ local QTY_OUTLINE = { thickness = 1, outline_color = { 0, 0, 0, 1 } }
 local QTY_GLOW = { thickness = 1, glow_color = { 0, 0, 0, 1 } }
 local SEP_X0, SEP_COUNT = 30, 5
 local ARROW_X_FROM_RIGHT, ARROW_Y = 22, 36
--- Page caption above the tray: cream, dark outline (13.4:1 on #231C17).
+-- Page caption above the tray: cream, dark outline.
 local CAP_H, CAP_FONT, CAP_SIZE = 18, "body", 13
 local CAP_COLOR = { 240, 230, 185, 255 }
 local CAP_OUTLINE = { thickness = 1.5, outline_color = { 0.14, 0.11, 0.09, 1 } }
@@ -163,11 +133,8 @@ local GEMS_COLOR = { 255, 255, 255, 255 }
 local GEMS_OUTLINE = { thickness = 1.5, outline_color = { 0, 0.62, 0.706, 1 } }
 local GEMS_GLOW = { thickness = 1, glow_color = { 0, 0.62, 0.706, 1 } }
 local GEMS_TILT = math.rad(-14)
--- "FIRST CLEAR x2" (w23b-02): a level plate on the gnome (not the tilted
--- +N label), centred under +N on the chest's lower edge, in the game's
--- button font, cream-gold with a dark outline (12.6:1 on select_bg's
--- #2B211B). The plate is the bag notices' pill; text is its sibling (a
--- child would be squashed by the plate's non-uniform scale).
+-- "FIRST CLEAR x2" plate under +N. The text is the plate's sibling: a child
+-- would be squashed by the plate's non-uniform scale.
 M.FIRST_TEXT = "FIRST CLEAR x2"
 M.FIRST_PLATE = "select_bg"
 local FIRST_W, FIRST_H, FIRST_GAP, FIRST_PAD = 210, 34, 1, 8
@@ -274,8 +241,7 @@ function M.item_name(id)
   return it.name
 end
 
--- Classic Co-op: the session ruleset (TASK-710 classic_rules / fuse); an
--- unknown ruleset is One Kingdom, as every TASK-710 gate.
+-- Classic Co-op from the session ruleset; an unknown ruleset is One Kingdom.
 local function classic()
   local cr = package.loaded["mod.coop.classic_rules"]
   if type(cr) == "table" and type(cr.active) == "function" then
@@ -306,11 +272,23 @@ function M.counts()
   return out
 end
 
+-- A co-op shop session (shop_gems.session_shop_on(store)). Off: the game's
+-- own bag is never hidden (Frontiers solo) and no empty bag is attached
+-- (Linirea + Origins, native Origins). No helper in shop_gems: on.
+function M.session_shop(store)
+  local sg = package.loaded["mod.coop.shop_gems"]
+  local f = type(sg) == "table" and sg.session_shop_on or nil
+  if type(f) ~= "function" then return true end
+  local ok, on = pcall(f, store)
+  return ok and on == true
+end
+
 -- nil when this level may show the bag, else why not.
 function M.level_problem(gg)
   if not gg or type(gg.game) ~= "table" then return "not in a level" end
   if classic() then return "Classic Co-op" end
   local store = gg.game.store
+  if not M.session_shop(store) then return "not a co-op shop session" end
   if type(store) == "table" and M.LOCK_MODES[store.level_mode] then
     return "Heroic/Iron (items off)"
   end
@@ -1215,7 +1193,7 @@ function M.show_level_gems(pay, first_clear)
   return ok and res == true
 end
 
--- w22b-03 (w22a-05 TASK-715 #2): drops the gems gnome (handle and timer)
+-- Drops the gems gnome (handle and timer)
 -- and takes its view off the end screen, so a gnome of an ended level can
 -- never be found (shop_ops settled_gnome) in the next one. Never throws.
 function M.reset_gems(why)
@@ -1336,6 +1314,11 @@ function M.attach()
   if not gg then return false end
   if classic() then   -- Classic Co-op: no bag, no hooks, no attached line
     log.debug("[BAG_UI] attach skipped: Classic Co-op")
+    return false
+  end
+  local game = type(gg.game) == "table" and gg.game or nil
+  if not M.session_shop(game and game.store) then
+    log.debug("[BAG_UI] attach skipped: not a co-op shop session")
     return false
   end
   if M._gg ~= gg then M.reset_gems("attach") end

@@ -1,26 +1,13 @@
--- ReBBBorn balance inputs for the 8 Kingdom Rush Frontiers tier-4 towers
--- (TASK-712, step 3.1). Pure data: no requires, no globals, no game calls.
---
--- Source: docs/research/rebbb-balance-reference.md, sheet "All Towers ReBBB"
--- (lines 851-1335); `line` fields point at the sheet row. Cross-checked with
--- docs/research/rebbb-towers-analysis.md section 2 (KRF table). Template
--- names match the Frontiers ports in mod/content/xgame_loader.lua.
---
--- Only the sheet's INPUT cells are copied. Never copied: the DPS, DPS/100Gold
--- and Total columns, the EHP rows, the "w/ ..." / "T1" / "Average ..." /
--- "Subtotal" rows, and cooldowns the sheet derives from a chance it also
--- lists (Sneak Attack 1.111 = 0.3333 / 0.3; Counterattack 0.4762 assumes
--- enemies hit every 1 s; Instant Kill average cooldowns).
--- Sheet typo on record: Totem Total says 2830; its prices sum to
--- 1640 = 540 + 650 + 450 (the vanilla sheet's figure). No Total is stored.
+-- ReBBBorn balance inputs for the 8 Frontiers tier-4 towers. Pure data.
+-- `line` fields point at the sheet row. Only the sheet's input cells are
+-- copied; derived columns and cooldowns derived from a listed chance are not.
 --
 -- Conventions:
 --   tier arrays are {tier 1, tier 2, tier 3}; `false` marks an empty cell.
 --   percentages are fractions (60% -> 0.6). Times are seconds.
 --   price is the sheet's Price cell (tower: build price; ability: full cost).
 --   tier_values: the sheet row gives tier numbers without naming them.
---   unit stats come from "Health Armor MR Dodge Respawn" cells
---   (legend at rebbb-balance-reference.md:1427); respawn false = "-".
+--   unit stats come from "Health Armor MR Dodge Respawn" cells; respawn false = "-".
 
 local M = {}
 
@@ -110,7 +97,7 @@ M.TOWERS = {
       {key = "pestilence", sheet_name = "Pestilence", line = 990,
         damage = {20, 20, 20}, duration = {4, 6, 8}, cooldown = 12,
         price = 540, radius = 75, note = "Radius 46.6 => 75"},
-      -- Price cells per tier row (lines 992-994); 450 is the full cost.
+      -- Price cells per tier row; 450 is the full cost.
       {key = "rider", sheet_name = "Summon Death Rider", line = 992,
         hp = {250, 300, 350}, armor = {0.4, 0.5, 0.6}, magic_armor = 0,
         dodge = 0, respawn = 12, damage = {20, 30, 40}, cooldown = 1,
@@ -156,42 +143,34 @@ for i = 1, #M.TOWERS do
   M.BY_TEMPLATE[M.TOWERS[i].template] = M.TOWERS[i]
 end
 
--- Template-path rows read by mod/coop/rebal_towers.lua (Wave 16B). Only the
--- cells where the ReBBB sheet (lines 866-1095) differs from the vanilla
--- sheet (lines 210-530) are written, converted to template units. Every
--- name and path is from the 2026 Frontiers kr2/game_templates.lua (GT);
--- each formula is from the 2026 kr2/game_scripts.lua (GS) or the shared
--- all/script_utils.lua soldier_power_upgrade (SU:2219), where each power
--- level adds `*_inc` once. None of these sub-templates exists in KR1 or KRO.
--- Mage-line power prices: the sheet shows them after Frontiers' 0.9 mage
--- upgrade (floor(price * 0.9), vanilla twister 350/250 -> 765), so the
--- price_base/price_inc written here are the pre-upgrade values.
--- Where the sheet gives only a total, price_inc stays vanilla and
--- price_base takes the change (twister, pestilence, oil).
-local FTS = 1 / 30   -- fts(n) = n / FPS, FPS = 30 (all/constants.lua:4)
+-- Template-path rows: only cells where ReBBB differs from vanilla, in template
+-- units. Each power level adds `*_inc` once. None of these sub-templates
+-- exists in KR1 or KRO.
+-- Mage-line power prices in the sheet are after Frontiers' 0.9 mage upgrade,
+-- so price_base/price_inc here are the pre-upgrade values. Where the sheet
+-- gives only a total, price_inc stays vanilla and price_base takes the change.
+local FTS = 1 / 30   -- fts(n) = n / FPS, FPS = 30
 
 M.PATCH = {
-  -- Falconer crit 0.15/0.2/0.25 -> 0.2/0.3/0.4: critical_chance + level * inc
-  -- (GS:2864; GT:1795-1796).
+  -- Falconer crit 0.15/0.2/0.25 -> 0.2/0.3/0.4: critical_chance + level * inc.
   tower_crossbow = {
     ["attacks.list.1.critical_chance_inc"] = 0.1,
   },
-  -- Weakness cooldown 10 -> 9, Spirits cooldown 8 -> 4 (GT:1734, GT:1738,
-  -- read at GS:2494). tower.price is the TREES part (vanilla 230, GT:1712).
+  -- Weakness cooldown 10 -> 9, Spirits cooldown 8 -> 4.
+  -- tower.price is the TREES part (vanilla 230).
   tower_totem = {
     ["tower.price"] = 230,
     ["attacks.list.2.cooldown"] = 9,
     ["attacks.list.3.cooldown"] = 4,
   },
-  -- Totem of Spirits radius 76.8 -> 90 (GT:860). totem_weakness copied its
+  -- Totem of Spirits radius 76.8 -> 90. totem_weakness copied its
   -- own radius at register time and stays 76.8.
   totem_silence = {
     ["aura.radius"] = 90,
   },
   -- Sneak chance 0.1/0.15/0.2 -> 0.2/0.25/0.3 (attacks[2] chance 0.05 + 0.05
-  -- per level, GT:2250-2251). Pickpocket 0.2/0.3 -> 0.3/0.6 (chance 0.1 + 0.1
-  -- per level, max_level 2, GT:2283-2284) and steal 1-3 -> 3-5 (GT:2288-2289,
-  -- rolled at all/script_utils.lua:1952). The 30% bounty cap is vanilla.
+  -- per level). Pickpocket 0.2/0.3 -> 0.3/0.6 (chance 0.1 + 0.1 per level,
+  -- max_level 2) and steal 1-3 -> 3-5. The 30% bounty cap is vanilla.
   soldier_assassin = {
     ["melee.attacks.2.chance"] = 0.15,
     ["pickpocket.chance"] = 0,
@@ -201,11 +180,11 @@ M.PATCH = {
   },
   -- Regen 25 -> 50. Attack interval 0.81 -> 0.6433 per tower (3 soldiers):
   -- melee.cooldown 2 + fts(13) -> 1.5 + fts(13), used by the shared_cooldown
-  -- attacks (SU:2077). Toughness 325/375/425 -> 350/425/500: hp_inc 50 -> 75
+  -- attacks. Toughness 325/375/425 -> 350/425/500: hp_inc 50 -> 75
   -- (275 = star-upgraded 250). Arterial Strike 25 -> 100/150/200 with
-  -- damage_inc 50 (new field, SU:2269) and chance 0.1 -> 0.2 (sheet average
+  -- damage_inc 50 (new field) and chance 0.1 -> 0.2 (sheet average
   -- cooldown 3.217 = 0.6433 / 0.2). Holy Grail chance and health regained
-  -- 0.2/0.3/0.4 -> 0.3/0.4/0.5: base 0.1 -> 0.2, inc 0.1 (SU:2309-2318).
+  -- 0.2/0.3/0.4 -> 0.3/0.4/0.5: base 0.1 -> 0.2, inc 0.1.
   soldier_templar = {
     ["regen.health"] = 50,
     ["melee.cooldown"] = 1.5 + 13 * FTS,
@@ -219,15 +198,14 @@ M.PATCH = {
   },
   -- Twister price 765 -> 630 (after the 0.9 upgrade): 200 + 2 * 250
   -- -> 180 + 225 + 225. Critical Mass cooldown 4.286 -> 1.5 = the tower's
-  -- 1.5 s shot, so the payload rolls every shot (GS:3322).
+  -- 1.5 s shot, so the payload rolls every shot.
   tower_archmage = {
     ["powers.twister.price_base"] = 200,
     ["attacks.list.1.payload_chance"] = 1,
   },
   -- Twister damage 200/360/560 -> 500/1200/2100 over 5/6/7 enemies = 100/200/
-  -- 300 each: damage_min/max + level * damage_inc (GS:4085-4086). Pickup
-  -- range 25.6 -> 65 (GS:4137). Magical -> physical: DAMAGE_PHYSICAL = 2
-  -- (all/constants.lua:127), dealt at GS:4204.
+  -- 300 each: damage_min/max + level * damage_inc. Pickup range 25.6 -> 65.
+  -- Magical -> physical: DAMAGE_PHYSICAL = 2.
   twister = {
     ["damage_min"] = 0,
     ["damage_max"] = 0,
@@ -235,8 +213,7 @@ M.PATCH = {
     ["pickup_range"] = 65,
     ["damage_type"] = 2,
   },
-  -- Critical Mass damage 30/60/90 -> 15/30/45: damage_inc 30 -> 15
-  -- (all/scripts.lua:3267-3268).
+  -- Critical Mass damage 30/60/90 -> 15/30/45: damage_inc 30 -> 15.
   bolt_blast = {
     ["bullet.damage_inc"] = 15,
   },
@@ -247,21 +224,21 @@ M.PATCH = {
     ["powers.rider.price_inc"] = 100,
   },
   -- Radius 46.6 -> 75; duration 4/5/6 -> 4/6/8: duration + level *
-  -- duration_inc (GS:4226), 3 + 1 -> 2 + 2.
+  -- duration_inc, 3 + 1 -> 2 + 2.
   pestilence = {
     ["aura.radius"] = 75,
     ["aura.duration"] = 2,
     ["aura.duration_inc"] = 2,
   },
-  -- Damage 10/15/20 -> 20/30/40: min 0, max 10 -> 20, damage_inc 5 -> 10
-  -- (level applied at GS:2987-2988 and GS:3013-3014). Speed 60 -> 100.
+  -- Damage 10/15/20 -> 20/30/40: min 0, max 10 -> 20, damage_inc 5 -> 10.
+  -- Speed 60 -> 100.
   soldier_death_rider = {
     ["melee.attacks.1.damage_max"] = 20,
     ["melee.attacks.1.damage_inc"] = 10,
     ["motion.max_speed"] = 100,
   },
-  -- Core Drill price 400/200/200 -> 350/200/200 (sheet note). tower.price is
-  -- the TREES part (vanilla 400, GT:1514).
+  -- Core Drill price 400/200/200 -> 350/200/200. tower.price is
+  -- the TREES part (vanilla 400).
   tower_dwaarp = {
     ["tower.price"] = 400,
     ["powers.drill.price_base"] = 350,
@@ -289,8 +266,7 @@ M.SUBS = {
 
 -- Sheet tree Totals that are typos. The runtime sums only the parts'
 -- tower.price, so these log as typo_fixed; the real trees are 540 + 650 +
--- 450 = 1640 (Totem, vanilla sheet line 222) and 1065 + 750 + 800 = 2615
--- (DWAARP; ReBBB line 1084 says 3815).
+-- 450 = 1640 (Totem) and 1065 + 750 + 800 = 2615 (DWAARP).
 M.TREES = {
   {name = "Tribal Axethrowers", parts = {"tower_totem"}, total = 2830},
   {name = "DWAARP", parts = {"tower_dwaarp"}, total = 3815},

@@ -1,29 +1,10 @@
--- coop/rebal_difficulty.lua - difficulty presets (TASK-712;
--- docs/design/multiplayer-2p-to-6p-rebalance-plan.md section 3.7,
--- docs/design/coop-difficulty.md rule 3).
---
--- Pure and deterministic: no game state, no logging, no globals. The caller
--- passes the running game's facts (game_profile.game() and
--- game_profile.max_difficulty()) and logs a refusal itself.
---
--- API:
---   M.validate(name)          -> preset, ok. preset is "casual" | "normal" |
---                                "veteran" | "impossible"; anything else
---                                (non-string, unknown, too long) gives
---                                "normal", false.
---   M.engine_cap(max, game)   -> the highest difficulty the game may be given:
---                                max when it is a whole number in 1..4, else 3;
---                                never above 3 in KR1 (difficulty 4 crashes it,
---                                difficulty.lua:51).
---   M.resolve(name, opts)     -> { preset, engine_difficulty, hp_extra_mult,
---                                lives }, ok. opts: max_difficulty (GS),
---                                game ("kr1" | "kr2" | "kr3"), players (N),
---                                classic (true = Classic Co-op).
+-- coop/rebal_difficulty.lua - difficulty presets. Pure and deterministic:
+-- no game state, no logging, no globals.
 --
 -- Presets: casual 1, normal 2, veteran 3, each capped at the game's max;
--- impossible = the game's max x an extra 1.15 on enemy HP, with
--- lives = max(3, N). Classic Co-op is vanilla: the same engine difficulty,
--- hp_extra_mult 1.0 and lives nil (the level's own lives stay).
+-- impossible = the game's max with extra enemy HP and lives = max(3, N).
+-- Classic Co-op is vanilla: hp_extra_mult 1.0 and the level's own lives.
+-- KR1 is never given difficulty 4: it crashes the game.
 local M = {}
 
 M.CASUAL, M.NORMAL, M.VETERAN, M.IMPOSSIBLE = "casual", "normal", "veteran", "impossible"

@@ -1,18 +1,14 @@
--- TASK-647 lane A: the One Kingdom world map on the game's own map screen.
+-- The One Kingdom world map on the game's own map screen.
 --
--- The live game's MapView (screen_map.lua:298-302) moves into a world view
--- at its layout position and scale, so its image, flags, dots, decorations,
--- animations and click areas move with it (kui.lua:739-742 draws children
--- scaled, :971-972 and :1012 invert the same transform for clicks). The
--- other two games' maps are whole, untouched images placed by the same
--- layout. Under them: the fill layer, plain sea until the launcher's cache
--- is read (the owner's missing-cache rule). In a One Kingdom session only
--- the maps and one marker per level show (bare_live, world_flags), with
--- the owner's two additions (TASK-685, 2026-12-21 03:45): every area but
--- the live game's darkened, distant clouds over the other games' areas
--- (mod/ui/world_dark.lua, over every map and marker but the live ones; a
--- click on a dark game asks to go there). Not drawn when the launcher's
--- fill is missing.
+-- The live game's MapView moves into a world view at its layout position and
+-- scale, so its image, flags, decorations, animations and click areas move
+-- with it (KUI draws children scaled and inverts the same transform for
+-- clicks). The other games' maps are whole images placed by the same layout.
+-- Under them: the fill layer, plain sea until the launcher's cache is read.
+-- In a One Kingdom session only the maps and one marker per level show, and
+-- every area but the live game's is darkened under distant clouds
+-- (world_dark.lua; a click on a dark game asks to go there). Not drawn when
+-- the launcher's fill is missing.
 --
 -- Camera: world_view.pos = -cam. It stays in the world box. Under the v 4
 -- unified world (world_cache.unified(): its art fills all four corners) it
@@ -25,7 +21,7 @@
 --
 -- Each player's own: nothing here is sent or synced.
 -- On in every One Kingdom and with --mp-world-map; off in plain co-op and
--- with --mp-no-world-map (or --mp-world-map=0). fuse_edge stands aside (lane B).
+-- with --mp-no-world-map (or --mp-world-map=0). fuse_edge stands aside.
 
 local M = {}
 
@@ -39,9 +35,7 @@ M.FLAG = "--mp-world-map"
 -- over M.FLAG.
 M.FLAG_OFF = { ["--mp-no-world-map"] = true, ["--mp-world-map=0"] = true }
 
--- v9 native layout (world-native-v9.png, 3396 x 3396, the owner's
--- world-layered.ora frame; approved 2026-12-21 23:44). World units = KR1 map
--- pixels; x, y = a map's top-left corner, s = multiply that map's own units
+-- Native layout (3396 x 3396). World units = KR1 map pixels; x, y = a map's top-left corner, s = multiply that map's own units
 -- by this: all three games at 1:1.
 M.LAYOUT = {
   kr1 = { x = 0, y = 0, s = 1 },
@@ -54,38 +48,35 @@ M.NEVER_ON_SCREEN = { x = -462, y = 0, w = 462, h = 1080 }
 M.COMING_SOON = { x = 1920, y = 0, w = 1014, h = 660 }
 M.KR1_BOTTOM = 1080              -- above this the view keeps x >= KR1_LEFT
 M.KR1_LEFT = 0
-M.ORDER = { "kro", "kr1", "krf" }   -- bottom to top: KRF is drawn over KR1 (v9)
+M.ORDER = { "kro", "kr1", "krf" }   -- bottom to top: KRF is drawn over KR1
 M.CAMPAIGN_OF = { kr1 = "kr1", kr2 = "krf", kr3 = "kro" }   -- KR_GAME -> map
 
 M.EDGE = 72                      -- window px of each edge band (the window's own units)
--- px/s at the very edge; 0 at the band's inner side. W23D-02 (the owner,
--- Rally live test: "twice as fast all around"): 720 -> 1440, every edge,
--- corner and ramp depth alike (edge_pan_dir's k scales it).
+-- px/s at the very edge; 0 at the band's inner side (edge_pan_dir's k scales it).
 M.EDGE_PAN_SPEED = 1440
 -- s of one frame's pan at most: a hitch frame (a GC burst, a tile upload)
 -- moves the camera no farther than a 10 fps frame would, never a jump.
 M.PAN_DT_MAX = 0.1
--- W23G-01 (the owner, 2026-12-24: "at least 50% ... we may honestly even do
--- 85%"): a click on another game's area glides the camera onto that game's
--- map, so the player sees the click land. FRAME_MIN is the floor the glide
+-- A click on another game's area glides the camera onto that game's map, so
+-- the player sees the click land. FRAME_MIN is the floor the glide
 -- meets whenever the view is that large (all of a map at 16:9); a smaller
 -- view shows the most it can, centred.
 M.FRAME_MIN = 0.85
 M.GLIDE_S = 0.45                 -- s of the click's glide (ease-out cubic)
 M.GLIDE_EPS = 0.5                -- world units: a framing this near is no glide
--- No HUD button stops the edge pan (W23D-02, the owner: it stopped over the
--- bottom-right menu icons): every band pans, clicks stay KUI's own.
+-- No HUD button stops the edge pan: every band pans, clicks stay KUI's own.
 M.SEA = { 88, 170, 166, 255 }    -- plain sea (design spec 5), Love 0.10.2 colours 0-255
--- A game's area when this player cannot play it here (the owner 22:11):
--- flat grey, opaque (only sea is under it); the designer may tune it.
-M.GREY = { 104, 104, 104, 255 }
+-- A game's area when this player cannot play it here and
+-- the launcher's fill doesn't cover it: opaque plain sea. world_dark darkens
+-- every absent game's cells, this box included, so it ends as the dark sea.
+M.GREY = { 88, 170, 166, 255 }
 -- The v3 fill's view pool (world_cache, 4x4 grid of 512 art tiles): one view
 -- per grid cell after the LOD's, made once per map screen and never removed.
 M.FILL_SLOTS = 16
 M.ARRIVE_S = 0.4                 -- s of a seamless arrival (world_dark.arrive 0 -> 1)
 M.HOME_KEY = { krf = "kr2", kro = "kr3" }   -- fuse.lua set keys
 M.EXE_FINDER = { krf = "frontiers_exe_path", kro = "origins_exe_path" }   -- xgame.lua
--- W7C L1 (low-2GB audit A2): in the 2026 KR1 exe only kr1-desktop
+-- Low-2 GB: in the 2026 KR1 exe only kr1-desktop
 -- data/map_data.lua's map_animations and map_decos name this group's frames,
 -- and screen_map.lua puts every one in the ma_* layers bare_live hides. Its
 -- pages but the clouds' (world_dark: `cloud`, page 1) and any a shown view
@@ -101,7 +92,7 @@ local RANK = {}
 for i, g in ipairs(M.ORDER) do RANK[g] = i end
 
 --------------------------------------------------------------------------------
--- Pure parts (tests/lua/coop/test_t647_world_map.lua)
+-- Pure parts
 --------------------------------------------------------------------------------
 
 -- World position of point (px, py) on game's own map.
@@ -182,7 +173,7 @@ local function frame_axis(c, lo, len, view)
 end
 
 -- The camera top-left nearest (cx, cy) showing the most of game's map
--- (W23G-01): all of it when the view is that large, else centred on it;
+-- all of it when the view is that large, else centred on it;
 -- then clamp_camera (every map lies in the world box). nil: unknown game.
 function M.frame_on(game, cx, cy, vw, vh, full_world)
   local l = M.LAYOUT[game]
@@ -204,7 +195,7 @@ end
 -- units): kx, ky in -1..1, the camera's way (-1 left / up), each the
 -- cursor's depth in its band, a corner both at once, the pair no longer
 -- than 1 (a diagonal no faster than an edge). 0, 0 mid-window or off the
--- window. Over a HUD button too (W23D-02): no rect is cut out.
+-- window. Over a HUD button too: no rect is cut out.
 function M.edge_pan_dir(mx, my, sw, sh)
   if type(mx) ~= "number" or type(my) ~= "number" then return 0, 0 end
   if not (mx >= 0 and mx <= sw and my >= 0 and my <= sh) then return 0, 0 end   -- NaN too
@@ -263,6 +254,7 @@ M._flags = {}        -- campaign -> its flags group (world_flags), false if not 
 M._lift = nil        -- the live map's dots and flags above every map image
 M._bare = nil        -- true once bare_live hid something on this map screen
 M._grey = {}         -- campaign -> its grey view on this map screen (attach)
+M._absent = {}       -- campaign -> why it can't be played here (none of its art is read)
 M._fill = {}         -- the launcher's fill tiles on this map screen (place_fill)
 M._fill_told = nil   -- true once this map visit's fill line is out
 M._force_nocache = false   -- test only (world_shot_op): the cache reads as failed
@@ -301,7 +293,7 @@ M._anim = nil        -- { gc, steps, cycles, ... } once drop_anims ran on this m
 M._glide = nil       -- a click's camera glide (frame_click): { game, x0, y0, x1, y1, k }
 
 local function vector()
-  -- Not the global v: image_db leaks a table named v (TASK-220).
+  -- Not the global v: image_db leaks a table named v.
   return require("klua.vector").v
 end
 
@@ -381,7 +373,7 @@ function M.unified()
   return type(cache.unified) == "function" and cache.unified() == true
 end
 
--- True during TASK-649's cloud move; no move exists yet.
+-- True during a cloud move; no move exists yet.
 function M.moving()
   return false
 end
@@ -456,7 +448,7 @@ local function far_off(game, fx, fy)
   return math.sqrt((fx - wx) ^ 2 + (fy - wy) ^ 2) / M.LAYOUT[game].s
 end
 
--- The owner's alignment check (2026-12-20) on the live map: every flag
+-- The alignment check on the live map: every flag
 -- (screen_map.lua:1569 places them at flag.pos in flags_layer), road dot
 -- (points_layer, :1543-1561) and decoration (ma_*_layer children), carried
 -- through the real view chain, against its own map image's corner; and the
@@ -528,7 +520,7 @@ local function first_camera(sm)
 end
 
 -- The HUD rects that stop the edge pan on this map screen (the autotest's
--- edge probes miss them): none since W23D-02, a fresh empty list.
+-- edge probes miss them): none, a fresh empty list.
 function M.hud_rects()
   return {}
 end
@@ -541,7 +533,7 @@ end
 
 -- True when game's exe is on this PC: xgame's own finder for the sibling
 -- exe (xgame.lua:311-317) and the same open test its mount uses (:321-330),
--- never the map image read (TASK-657's read failures must not grey a game).
+-- never the map image read (a failed image read must not grey a game).
 function M.installed(game)
   if game == "kr1" then return true end
   local finder = M.EXE_FINDER[game]
@@ -571,6 +563,30 @@ local function grey_reason(game, live)
   return nil
 end
 
+-- True when the launcher's fill shows game's realm itself (world_cache v 4,
+-- its key the absent one): no grey box goes over it.
+local function covered(game)
+  local ok, yes = pcall(function()
+    return type(cache.covers) == "function" and cache.covers(game) == true
+  end)
+  return ok and yes == true
+end
+
+-- A grey box over a realm the fill turned out to cover (the index is read
+-- after attach) goes, so the fill's art shows there and its tiles load; the
+-- realm stays absent (none of its game's art, markers or travel).
+local function drop_covered_greys()
+  for _, g in ipairs(M.ORDER) do
+    local view = M._grey[g]
+    if view and covered(g) then
+      view.hidden = true
+      if view.parent then view.parent:remove_child(view) end
+      M._grey[g] = nil
+      log.info("grey %s: box off, the fill covers it", g)
+    end
+  end
+end
+
 -- One flat grey view over game's layout rectangle in the fill slot: every
 -- map image (any one's in the overlap too) draws over it, clicks pass through.
 local function add_grey(fill, game)
@@ -584,13 +600,13 @@ local function add_grey(fill, game)
   return g
 end
 
--- True while TASK-659's move between games runs (any phase).
+-- True while a move between games runs (any phase).
 local function move_runs()
   local mv = package.loaded["mod.coop.world_move"]
   return type(mv) == "table" and mv.move ~= nil
 end
 
--- W23G-01: the click's glide onto game's map, from the camera now to
+-- The click's glide onto game's map, from the camera now to
 -- frame_on's over GLIDE_S of frame time (step). One WORLD FRAME line with
 -- the map's share in view before and after. False: no camera, or the map
 -- is already framed (no glide).
@@ -656,7 +672,7 @@ end
 -- A click on a dark game's area (world_dark): the request a marker's click
 -- makes (world_flags.travel, fuse_journey.request), with no level to open.
 -- Only a game in this session is dark (grey_reason greys the rest).
--- W23G-01: the camera glides onto that game's map first, on every click.
+-- The camera glides onto that game's map first, on every click.
 local function travel_to(game)
   M.frame_click(game)
   local ok, journey = pcall(require, "mod.coop.fuse_journey")
@@ -692,7 +708,7 @@ end
 -- A dark-area click's switch (M._trip) until fuse_proof says the new map
 -- shows or the switch ended (fuse_journey.poll, as world_flags.step_trip
 -- for a marker): map_shown clears fuse_proof.pending, which refuses every
--- later request while set (live run 20261221-075056: the 2nd trip).
+-- later request while set.
 local function trip_step()
   local game = M._trip
   if not game then return end
@@ -727,19 +743,20 @@ end
 -- seamless move's new map it starts where the uncover ended (arriving,
 -- seamless) and arrive_step brings it to rest. The mouse hover is
 -- world_dark's own (its cell test, the click's).
--- No `never` strip: W23D-02 (the owner's Rally shots, sharp slices at world
--- x = 0 and y = 1080, a step of exactly DARK): the unified world shows the
+-- No `never` strip (it left sharp slices at world x = 0 and y = 1080, a step
+-- of exactly DARK): the unified world shows the
 -- strip west of KR1, and world_dark keeps a never box a hard hole (alpha 0,
 -- no feather). Without it the strip is dark sea under KR1's own feather.
 -- Not tied to full_world(): the cache index is read after attach on every
 -- visit, and off the unified world the clamp keeps the strip off screen.
-local function dark_on(world, live, grey)
-  local g = {}
+local function dark_on(world, live, grey, absent)
+  local g, a = {}, {}
   for game in pairs(grey) do g[game] = true end
+  for game, why in pairs(absent or {}) do a[game] = why end
   local arriving = seamless_move() ~= nil or nil
   local ok = dark.attach(world, { live = live, layout = M.LAYOUT, order = M.ORDER,
     map_w = M.MAP_W, map_h = M.MAP_H, world = M.WORLD, coming_soon = M.COMING_SOON,
-    grey = g, on_travel = travel_to, lift = M._lift,
+    grey = g, absent = a, on_travel = travel_to, lift = M._lift,
     arriving = arriving, seamless = arriving })
   if ok then
     M._dark = dark.layer()
@@ -817,7 +834,7 @@ end
 
 -- Each frame (the world view's update): the camera by the cursor's edge
 -- pan (the one source; MapView's scrolling_dir is not read), clamped.
--- A click's glide (W23G-01) drives it first; the edge pan goes on after.
+-- A click's glide drives it first; the edge pan goes on after.
 local function step(dt)
   local sm = M._sm
   local kx, ky = 0, 0
@@ -849,7 +866,7 @@ local function attach(sm)
   local world = KView:new(v(0, 0))
   pass_clicks(world)
   win:add_child(world, idx)
-  -- The fill slot: plain sea (the owner's missing-cache look), the
+  -- The fill slot: plain sea (the missing-cache look), the
   -- launcher's fill tiles over it once read (place_fill), the grey on top.
   local fill = KView:new(v(0, 0))
   pass_clicks(fill)
@@ -872,21 +889,23 @@ local function attach(sm)
       pool[i] = view
     end
   end
-  -- The owner (2026-12-20 22:11): grey out a game this player cannot play
-  -- here; none of its art is read or drawn (place_others skips it).
-  local grey = {}
+  -- Grey out a game this player cannot play
+  -- here; none of its art is read or drawn (place_others skips it). A realm
+  -- the launcher's fill covers (world_cache.covers) gets no grey box.
+  local grey, absent = {}, {}
   if one_kingdom() then
     for _, g in ipairs(M.ORDER) do
       local why = grey_reason(g, live)
       if why then
-        grey[g] = add_grey(fill, g)
+        absent[g] = why
+        if not covered(g) then grey[g] = add_grey(fill, g) end
         log.info("grey %s: %s", g, why)
       end
     end
   end
   world:add_child(mv)
   -- A map ranked above the live one is drawn over all its layers (KRF on
-  -- top in the overlap, v9), so the live map's dots and flags
+  -- top in the overlap), so the live map's dots and flags
   -- move to a view above it with the map's own transform (place_live):
   -- every flag stays above every map image, at its own spot.
   local lift = nil
@@ -909,11 +928,13 @@ local function attach(sm)
   world:add_child(top)
   M._sm, M._win, M._world, M._map, M._live = sm, win, world, mv, live
   M._placed, M._pan_x, M._pan_y, M._min_x_above = {}, 0, 0, nil
-  M._flags, M._lift, M._grey = {}, lift, grey
+  M._flags, M._lift, M._grey, M._absent = {}, lift, grey, absent
   M.fill_slot, M.top_slot = fill, top
   M._fill = pool
   M._dark = nil
-  if one_kingdom() and not M._force_nocache and cache.status() ~= "failed" then dark_on(world, live, grey) end
+  if one_kingdom() and not M._force_nocache and cache.status() ~= "failed" then
+    dark_on(world, live, grey, absent)
+  end
   place_live()
 
   local class_update = mv.update
@@ -980,7 +1001,7 @@ end
 
 -- The level markers of each placed non-live map in this session, once its
 -- art is cut: in the top slot (above every map image), from its own save.
--- No road dots (the owner, 2026-12-20 22:04). One WORLD ALIGN line per
+-- No road dots. One WORLD ALIGN line per
 -- map: drawn flags, the image's two corners and every view against the
 -- layout.
 local function place_flags()
@@ -1022,7 +1043,7 @@ end
 -- A non-live map's whole image (lane B: fuse_strip.request_whole /
 -- poll_whole, no fade, so no map pixel changes) placed once it is made.
 local function place_others()
-  -- v 4 (the owner's 07:14 unified world): the other games are in the tiles,
+  -- v 4 unified world: the other games are in the tiles,
   -- so neither their whole map (fuse_strip whole:*) nor their markers
   -- (world_flags art) are read; only the live game's own are up.
   if cache.unified() then
@@ -1036,8 +1057,8 @@ local function place_others()
     return
   end
   for _, game in ipairs(M.ORDER) do
-    if game ~= M._live and M._placed[game] == nil and M._grey[game] then
-      M._placed[game] = false   -- grey: its image is never asked for
+    if game ~= M._live and M._placed[game] == nil and M._absent[game] then
+      M._placed[game] = false   -- absent: its image is never asked for
     elseif game ~= M._live and M._placed[game] == nil then
       strips.request_whole(game)
       local res, why = strips.poll_whole(game)
@@ -1075,7 +1096,7 @@ local function hide(view)
   return 1
 end
 
--- The owner's rule (2026-12-20 22:04): on the One Kingdom map only the maps
+-- On the One Kingdom map only the maps
 -- and one marker per level. The live MapView's own children other than its
 -- flags layer and our map images get hidden (screen_map.lua:1092-1131 the
 -- ma_under, KRO mask, points, ma_mid and ma_over layers: road dots,
@@ -1229,7 +1250,7 @@ local function droppable(I, dir, pages, frames)
   return out, keep, n_cloud
 end
 
--- W7C L1: once per One Kingdom KR1 map screen, after bare_live hid the
+-- Once per One Kingdom KR1 map screen, after bare_live hid the
 -- ma_* layers and world_dark built its clouds, the hidden pages go back to
 -- image_db's deferred form and a spread GC frees them (anim_gc_step).
 local function drop_anims()
@@ -1266,7 +1287,7 @@ local function anim_gc_step()
   a.steps = a.steps + 1
   if collectgarbage("step", M.ANIM_GC_STEP) then
     a.cycles = a.cycles + 1
-    cache.cycle_ended()   -- W7G: the fill's dead tiles went in this cycle too
+    cache.cycle_ended()   -- the fill's dead tiles went in this cycle too
   end
   if a.cycles >= M.ANIM_GC_CYCLES or a.steps >= M.ANIM_GC_MAX then
     a.gc = false
@@ -1311,7 +1332,7 @@ end
 -- The opaque rects over the fill (world units): the live map, each other
 -- game's placed whole image, each grey view. None in a seamless move's
 -- first part: the live map is about to go, so every tile in view is read.
--- W7C Z5: one list and one rect per game, reused every frame (the cache
+-- One list and one rect per game, reused every frame (the cache
 -- reads them in its step only).
 local opaque_list, opaque_pool = {}, {}
 local step_cam = {}   -- update's camera rect for cache.step (copied there)
@@ -1361,9 +1382,8 @@ end
 local function detach()
   if M._world then tell_fill(true) end
   cache.end_visit()   -- after the visit's line: a visit lost for memory starts over
-  -- TASK-647: the map left for a level (or the menu): the sea tiles and the
-  -- markers' art go, read again on the next visit. Not in a move between
-  -- games (TASK-659): the world stays up behind the clouds, its pictures too.
+  -- The map left for a level (or the menu): the sea tiles and the markers'
+  -- art go, read again on the next visit. Not in a move between games: the world stays up behind the clouds, its pictures too.
   local moving = package.loaded["mod.coop.world_move"]
   local released = not (type(moving) == "table" and moving.move ~= nil)
   if released then
@@ -1382,6 +1402,7 @@ local function detach()
   M.fill_slot, M.top_slot = nil, nil
   M._placed, M._pan_x, M._pan_y, M._min_x_above = {}, 0, 0, nil
   M._flags, M._lift, M._bare, M._grey, M._uncovered, M._arrive_k = {}, nil, nil, {}, nil, nil
+  M._absent = {}
   M._driven = nil   -- a driven cursor never outlives its map screen
   M._glide = nil    -- nor a click's glide (a seamless go settled it before)
   M._anim = nil     -- the next map screen's pages are its own
@@ -1397,7 +1418,7 @@ local function detach()
     local before = collectgarbage("count")
     local t0 = os.clock()
     collectgarbage("collect")
-    -- W9: and the low 2 GB it leaves the level (Run 1b: largest 4.1 at kr1:13).
+    -- And the low 2 GB it leaves the level.
     log.info("low2g after release collect_ms=%.0f kb_before=%.0f kb_after=%.0f %s",
       (os.clock() - t0) * 1000, before, collectgarbage("count"), low2g_text())
   end
@@ -1414,7 +1435,7 @@ local function update(dt)
   if not (win and sm.map_view) then return end
   if not M._win then attach(sm) end
   if M._world then
-    -- No read while TASK-659's clouds move (any phase, the way back too):
+    -- No read while the clouds move (any phase, the way back too):
     -- nothing heavy runs then; the read goes on where it was after the move.
     -- But a seamless move's first part (its go() still owed) reads every
     -- tile in view, so the world is whole when the live map goes.
@@ -1430,6 +1451,7 @@ local function update(dt)
         cam.x, cam.y, cam.w, cam.h = cx, cy, cw, ch
       end
       cache.step(M, cam, opaque_rects(sm_run ~= nil))
+      drop_covered_greys()
     end
     place_fill()
     tell_fill(false)

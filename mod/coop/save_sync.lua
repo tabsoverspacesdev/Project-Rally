@@ -1,8 +1,7 @@
--- coop/save_sync.lua — the co-op save (slot 9), the joiner's save block, the
--- session record (TASK-145; design docs/design/coop-save.md rules 1-5, 7-9)
--- and co-op wins beyond your own progress on the map (TASK-146, item 6)
+-- The co-op save (slot 9), the joiner's save block, the session record and
+-- co-op wins beyond your own progress on the map.
 --
--- API (designer TASK-148, network-engineer TASK-147):
+-- API:
 --   M.COOP_SLOT_IDX            9: the co-op save is the game's own slot_9.lua
 --   M.is_on_coop_slot()        true when the active slot is the co-op slot
 --   M.is_joiner_session()      true while this side joined someone's lobby;
@@ -36,7 +35,7 @@
 -- at once (love.filesystem.append), merged into the joiner's own slot 9 by
 -- max (so applying it twice changes nothing), then deleted:
 --   1 L=<level> M=<mode> R=<won|lost|quit> S=<stars> D=<difficulty> H=<hero> X=<xp>
--- TASK-712 S712A-3 (R14-R18): the line's ruleset is the level's, latched per
+-- The line's ruleset is the level's, latched per
 -- store at game start (latch_ruleset). A version 1 line is One Kingdom
 -- Rebalanced ("okr", the bucket today's slot 9 holds) and is what an okr
 -- level end writes; a Classic Co-op level end writes version 2, whose U=
@@ -45,16 +44,14 @@
 -- A Classic line merges into coop_classic_won / coop_classic_xp only, never
 -- into levels, coop_won or heroes.status (merge_classic); an okr line never
 -- into those two keys.
--- and one line per hero-room skill change refused while joined (TASK-477
--- L3), the hero's ranks as they are, the last line for a hero wins:
+-- One line per hero-room skill change refused while joined, the hero's ranks
+-- as they are, the last line for a hero wins:
 --   K H=<hero> <skill>=<rank> ...
--- TASK-480: a ported hero's xp from a KR1 level goes to its home game's
--- record, on the joiner and the host (record_ported):
+-- A ported hero's xp from a KR1 level goes to its home game's record, on the
+-- joiner and the host (record_ported):
 --   1 L=1 M=1 R=quit S=0 D=1 H=<hero> X=<xp on the home curve>
--- TASK-706: and per refused save of the co-op save, each achievement got and
--- each lifetime counter changed since its last line this session (A:save's
--- slot.achievements / achievement_counters, all/achievements.lua:50-62),
--- merged as got / by max:
+-- Per refused save of the co-op save, each achievement got and each lifetime
+-- counter changed since its last line this session, merged as got / by max:
 --   A G=<id>
 --   A C=<id> V=<count>
 
@@ -95,10 +92,10 @@ local SETTING_MAX_BYTES = 256
 local RECORD_VERSION = 1
 local RECORD_MAX_BYTES = 65536     -- at most 1,872 lines (35 bytes); cleared at every session end
 local RECORD_MAX_LINE = 160
-local RECORD_MAX_LINES = 2048      -- above what RECORD_MAX_BYTES holds (S145-2)
+local RECORD_MAX_LINES = 2048      -- above what RECORD_MAX_BYTES holds
 local RECORD_PATTERN =
   "^1 L=(%d%d?) M=(%d) R=(%l+) S=(%d) D=(%d) H=([%w_]+) X=(%d+)$"
--- TASK-712 R16: version 2 carries the ruleset; matched exactly (RULESETS).
+-- Version 2 carries the ruleset; matched exactly (RULESETS).
 local RECORD_VERSION_RULESET = 2
 local RECORD_PATTERN_V2 =
   "^2 L=(%d%d?) M=(%d) R=(%l+) S=(%d) D=(%d) H=([%w_]+) X=(%d+) U=(%l+)$"
@@ -124,14 +121,14 @@ local SKILL_LINE_MAX = 320         -- a 32-byte hero and 8 skills of 32 bytes fi
 local SKILL_NAME_MAX = 32
 local SKILL_RANK_MAX = 3           -- all-desktop/screen_map.lua:6284 (rank < 3 buys)
 local SKILLS_PER_LINE_MAX = 8
-local SKILL_RECORD_MAX = 49152     -- S455b-1: K lines only below this record size
--- TASK-706 achievement lines (A lines stop at SKILL_RECORD_MAX too).
+local SKILL_RECORD_MAX = 49152     -- K lines only below this record size
+-- Achievement lines (A lines stop at SKILL_RECORD_MAX too).
 local ACH_LINE_PREFIX = "A "
 local ACH_LINE_MAX = 80            -- "A C=" + a 48-byte id + " V=" + 10 digits
 local ACH_ID_MAX = 48
 local ACH_COUNT_DIGITS_MAX = 10
 local ACH_COUNT_MAX = 1000000000
--- TASK-715 (SH-R12, SH-R13): the shop's gem purse and bag, One Kingdom
+-- The shop's gem purse and bag, One Kingdom
 -- Rebalanced only, under mod-owned keys (never vanilla's gems / bag). Record
 -- lines are absolute, the last one wins, and always carry U=okr:
 --   GEM=<gems> U=okr
@@ -171,12 +168,11 @@ M._startup_done = false
 M._startup_result = nil
 M._stars = nil               -- cached {total, heroic, iron}
 M._recorded = setmetatable({}, { __mode = "k" })  -- [store] = true: line written
--- TASK-712 R14: [store] = "okr" | "classic", latched at that level's game
+-- [store] = "okr" | "classic", latched at that level's game
 -- start and read at its end; a new game start clears the older stores'.
 M._store_ruleset = setmetatable({}, { __mode = "k" })
 M._unlatched_logged = false  -- an end with no latched ruleset was logged
--- TASK-712 S16F-2 (R17): the host's own Classic level: {levels, xp} of the
--- co-op slot at its game start, held until the next map init.
+-- The host's own Classic level: {levels, xp} of the co-op slot at its game start, held until the next map init.
 M._classic_hold = nil
 M._skills_noted = {}         -- [record name] = {[hero] = K line written this session}
 M._ach_noted = {}            -- [record name] = {["G id"] = true, ["C id"] = count written}
@@ -212,15 +208,14 @@ end
 
 local function file_names()
   local storage = get_storage()
-  -- TASK-387: a One Kingdom switch's rally save (mod/coop/fuse_switch.lua
-  -- rally_fmt) uses the setting of the slot format it came from and its own
-  -- record, "_krf" / "_kro" before ".txt" (S387a-1: record lines name no
-  -- game, so one game's wins must never merge into the other's save).
+  -- A One Kingdom switch's rally save uses the setting of the slot format it
+  -- came from and its own record, "_krf" / "_kro" before ".txt" (record lines
+  -- name no game, so one game's wins must never merge into the other's save).
   local raw_fmt = tostring(storage and storage.SLOT_FILE_FMT)
   local campaign = raw_fmt:match("^rally_(kr[fo])")
   local fmt = (raw_fmt:gsub("^rally_kr[fo]", "slot_%%d"))
   local names = storage and FILE_NAMES[fmt]
-  -- TASK-394a: a tagged autotest format (runner M.tag_save_files) gets its
+  -- A tagged autotest format (runner M.tag_save_files) gets its
   -- own tagged record and setting; the player's slot_%d.lua is never tagged.
   local kind, tag = fmt:match("^slot_%%d_mp_(%l+)(_[%w_%-]+)%.lua$")
   local base = not names and kind and #tag <= 17 and FILE_NAMES["slot_%d_mp_" .. kind .. ".lua"]
@@ -271,7 +266,7 @@ local function read_file(name, max_bytes)
 end
 
 --------------------------------------------------------------------------------
--- Shop gems and bag values (TASK-715, SH-R12)
+-- Shop gems and bag values
 --------------------------------------------------------------------------------
 
 -- The item catalog, or nil (not loaded: no bag line is written or read).
@@ -368,10 +363,10 @@ end
 -- active one), so the next load_slot reads the file: a table changed while
 -- joined (a level end's last_victory and hero XP, refused by the sink) is then
 -- never the cache table the "ended" rule admits. Host upgrades never reach
--- these tables (TASK-147 keeps them in lockstep._session_upgrades and applies
--- them through an upgrades.set_levels hook). Slot files were never written
+-- these tables (lockstep._session_upgrades holds them and applies them
+-- through an upgrades.set_levels hook). Slot files were never written
 -- while joined, so what they hold is the joiner's own.
--- TASK-698 BUG-5: all_formats (the session end): the home format's slots and
+-- all_formats (the session end): the home format's slots and
 -- both rally saves too (fuse_switch.home_fmt, rally_fmt), not only the format
 -- in use, so no game's session table outlives the session as its cache.
 local OTHER_RALLY_GAMES = { "kr2", "kr3" }   -- fuse_switch.RALLY_NAMES keys
@@ -451,10 +446,10 @@ local function check_refuses(storage, kind, data, idx)
   return no
 end
 
-local note_skills   -- set below the record writer (TASK-477 L3)
-local note_achievements   -- set below note_skills (TASK-706)
-local note_shop   -- set below note_achievements (TASK-715)
-local hold_classic_save, close_classic_hold   -- set below on_level_end (S16F-2)
+local note_skills   -- set below the record writer
+local note_achievements   -- set below note_skills
+local note_shop   -- set below note_achievements
+local hold_classic_save, close_classic_hold   -- set below on_level_end
 
 local function install_sink()
   local storage = get_storage()
@@ -521,7 +516,7 @@ local function install_sink()
 end
 
 --------------------------------------------------------------------------------
--- Co-op slot heroes the game doesn't have (TASK-184)
+-- Co-op slot heroes the game doesn't have
 --------------------------------------------------------------------------------
 -- Outside KR1 the map's init indexes the game's hero_data with the slot's
 -- selected hero (all-desktop/screen_map.lua:588-589 -> get_hero_stats :86-97,
@@ -609,7 +604,7 @@ local function install_slot_check()
   return true
 end
 
--- TASK-698 BUG-3: the game force-loads the slot at every level start
+-- The game force-loads the slot at every level start
 -- (all/systems.lua:55 load_slot(nil, true), then reads the hero's status at
 -- :65-66), which drops the cache table the joined switch merged the record
 -- into. Every forced load goes on to M._on_forced_load (below; looked up at
@@ -684,9 +679,9 @@ end
 -- Record lines: one checker for the writer and the reader
 --------------------------------------------------------------------------------
 
--- The running game's heroes (TASK-477 L6): game_profile's list, which is
--- KR1's in KR1 (the table hero.HERO_LIST holds) and the game's own after a
--- switch, where hero.HERO_LIST stays KR1's (command_exec, S387c1-4), so a
+-- The running game's heroes: game_profile's list, which is KR1's in KR1 (the
+-- table hero.HERO_LIST holds) and the game's own after a switch, where
+-- hero.HERO_LIST stays KR1's, so a
 -- Frontiers or Origins line never held its hero or xp.
 local function is_known_hero(name)
   local ok, list = pcall(profile.hero_list)
@@ -697,10 +692,10 @@ local function is_known_hero(name)
   return false
 end
 
--- true, or false and the name of the first bad field. known (TASK-480,
--- optional): the hero list check for another campaign's record, as
--- make_skills_line's; the running game's list (is_known_hero) when nil.
--- limits (TASK-698, optional): {last_level, max_difficulty} of a game that
+-- true, or false and the name of the first bad field. known (optional): the
+-- hero list check for another campaign's record, as make_skills_line's; the
+-- running game's list (is_known_hero) when nil.
+-- limits (optional): {last_level, max_difficulty} of a game that
 -- is not running (OTHER_LIMITS); the running game's (game_profile) when nil.
 local function record_fields_ok(f, known, limits)
   if type(f) ~= "table" then return false, "line" end
@@ -722,12 +717,12 @@ local function record_fields_ok(f, known, limits)
   elseif not whole_in(f.xp, 0, XP_MAX) then
     return false, "xp"
   end
-  -- TASK-712 R16: nil is okr (the version 1 rule), else exactly a known one.
+  -- nil is okr (the version 1 rule), else exactly a known one.
   if f.ruleset ~= nil and RULESETS[f.ruleset] ~= true then return false, "ruleset" end
   return true
 end
 
--- TASK-712 R16: an okr line is version 1, as it always was (so the record
+-- An okr line is version 1, as it always was (so the record
 -- and save of today read the same); a Classic line is version 2 with U=.
 local function make_record_line(f, known, limits)
   local ok, bad = record_fields_ok(f, known, limits)
@@ -741,7 +736,7 @@ local function make_record_line(f, known, limits)
     f.level, f.mode, f.result, f.stars, f.difficulty, f.hero, f.xp)
 end
 
--- TASK-712 R16: the seven field texts of a version 1 or 2 line and its
+-- The seven field texts of a version 1 or 2 line and its
 -- ruleset (version 1: okr), or nil and "format" / "ruleset". Shape only.
 local function match_record_line(line)
   local l, m, r, s, d, h, x = line:match(RECORD_PATTERN)
@@ -774,8 +769,8 @@ local function skill_name_ok(k)
   return type(k) == "string" and #k >= 1 and #k <= SKILL_NAME_MAX and not k:find("[^%w_]")
 end
 
--- TASK-477 L3: the K line of a hero's ranks, or nil and the bad field. One
--- checker for the writer and the reader. known (TASK-488, optional): the
+-- The K line of a hero's ranks, or nil and the bad field. One checker for
+-- the writer and the reader. known (optional): the
 -- hero list check for another campaign's record; the running game's list
 -- (is_known_hero) when nil.
 local function make_skills_line(hero, skills, known)
@@ -818,7 +813,7 @@ local function parse_skills_line(line, known)
   return { hero = hero, skills = skills }
 end
 
--- TASK-706: the A line of {id} (got) or {id, v} (a lifetime counter), or nil
+-- The A line of {id} (got) or {id, v} (a lifetime counter), or nil
 -- and the bad field. One checker for the writer and the reader.
 local function make_ach_line(a)
   local id = type(a) == "table" and a.id
@@ -849,7 +844,7 @@ local function parse_ach_line(line)
   return a
 end
 
--- TASK-715: the GEM line of a purse, or nil and the bad field. One checker
+-- The GEM line of a purse, or nil and the bad field. One checker
 -- for the writer and the reader.
 local function make_gem_line(gems)
   if not whole_in(gems, 0, GEMS_MAX) then return nil, "gems" end
@@ -903,8 +898,8 @@ end
 
 -- Every complete line of the text: entries, bad count. A plain find per
 -- line keeps this linear, also for text with no newline at all. known,
--- limits (TASK-698, optional): another game's checks (record_fields_ok).
--- TASK-715: and shop = {lines, gems, bag}, the last valid GEM and BAG lines.
+-- limits (optional): another game's checks (record_fields_ok).
+-- And shop = {lines, gems, bag}, the last valid GEM and BAG lines.
 local function parse_record(text, known, limits)
   local entries, bad, n, skills, achs = {}, 0, 0, {}, {}
   local shop = { lines = 0 }
@@ -952,9 +947,9 @@ local function parse_record(text, known, limits)
   return entries, bad, skills, achs, shop
 end
 
--- TASK-455 fix 2 (B): campaign c's session record name ("_krf" / "_kro"
--- before ".txt", as file_names gives it while c runs), from any format.
--- TASK-480: fuse_switch is required here (its load is data only), as
+-- Campaign c's session record name ("_krf" / "_kro" before ".txt", as
+-- file_names gives it while c runs), from any format.
+-- fuse_switch is required here (its load is data only), as
 -- nothing else loads it before the session's first campaign switch.
 local function record_of(c)
   local ok, sw = pcall(require, "mod.coop.fuse_switch")
@@ -967,7 +962,7 @@ local function record_of(c)
   return base:sub(1, -5) .. "_" .. tag .. ".txt"
 end
 
--- TASK-698: campaign c's record from any format, KR1's too (record_of has
+-- Campaign c's record from any format, KR1's too (record_of has
 -- rally games only): the record name with no "_krf" / "_kro".
 local HOME_CAMPAIGN = "kr1"
 local function record_name_for(c)
@@ -976,7 +971,7 @@ local function record_name_for(c)
   return names and (names.record:gsub("_kr[fo]%.txt$", ".txt")) or nil
 end
 
--- TASK-698: the hero check of campaign c's record when c is not running
+-- The hero check of campaign c's record when c is not running
 -- (page_skills' rule): KR1's fixed roster (hero_picks.kr1_hero), else a
 -- hero whose home game is c (xgame_heroes.home_game).
 local function hero_of(c)
@@ -994,7 +989,7 @@ end
 
 local function any_hero() return true end
 
--- TASK-698 BUG-3: the ranks campaign c's record holds and its save may not
+-- The ranks campaign c's record holds and its save may not
 -- yet ({[hero] = {[skill] = rank}}, the last K line per skill wins, as the
 -- merge sets them; empty when there is none). Only the line shape is
 -- checked (the record is c's own). Quiet: hero_picks.own_home reads it.
@@ -1024,7 +1019,7 @@ end
 -- ({[hero] = xp}; empty when there is none). Only the line shape, hero and
 -- xp are checked: c may not be the running game, whose hero list and level
 -- count the full check reads; the apply checks every line in c. Quiet
--- (hero_picks' send ahead reads it every 2 s). w26b-03 bug 3: KR1's record
+-- (hero_picks' send ahead reads it every 2 s). KR1's record
 -- too (record_name_for, as pending_skills), so a joiner's KR1 room counts it.
 function M.pending_xp(c)
   local out = {}
@@ -1037,7 +1032,7 @@ function M.pending_xp(c)
     n = n + 1
     if n > RECORD_MAX_LINES then break end
     if #line <= RECORD_MAX_LINE then
-      -- TASK-712 R18: okr lines only; a Classic line's xp is never this xp.
+      -- okr lines only; a Classic line's xp is never this xp.
       local _, _, _, _, _, h, x, u = match_record_line((line:gsub("\r$", "")))
       if u ~= RULESET_OKR then h = nil end
       local xp = tonumber(x)
@@ -1051,7 +1046,7 @@ function M.pending_xp(c)
 end
 
 --------------------------------------------------------------------------------
--- Merge (design rule 5): max only, whole numbers only
+-- Merge: max only, whole numbers only
 --------------------------------------------------------------------------------
 
 -- "changed", "same" or "skip" (the slot holds something else there).
@@ -1072,7 +1067,7 @@ local function max_into(t, key, value)
 end
 
 -- A won line: into levels[L] when that level is there, else into coop_won[L]
--- (design item 6; the map section below draws and merges it). The next
+-- (the map section below draws and merges it). The next
 -- level opens at the next map init (U.unlock_next_levels_in_ranges,
 -- screen_map.lua:292), as after a solo win; mode 1 is the campaign
 -- difficulty flags and the unlock need (screen_map.lua:277, :1577;
@@ -1094,7 +1089,7 @@ local function merge_win(data, f, count)
   count(max_into(level, f.mode, f.difficulty))
 end
 
--- TASK-712: true for a Classic Co-op line; a line with no ruleset is okr.
+-- True for a Classic Co-op line; a line with no ruleset is okr.
 local function classic_line(f)
   return f.ruleset ~= nil and f.ruleset == RULESET_CLASSIC
 end
@@ -1105,7 +1100,7 @@ local function own_table(data, key)
   return type(data[key]) == "table" and data[key] or nil
 end
 
--- TASK-712 R15/R18: a Classic Co-op line into its own keys only, by the same
+-- A Classic Co-op line into its own keys only, by the same
 -- max rules: a won line into coop_classic_won[L] (stars, [mode] =
 -- difficulty), the hero's xp into coop_classic_xp[hero]. Nothing the map,
 -- the star count, the unlocks or the hero room read (levels, coop_won,
@@ -1129,15 +1124,14 @@ local function merge_classic(data, f, count)
   count(max_into(level, f.mode, f.difficulty))
 end
 
--- TASK-702 R1 (owner, 2026-12-22): every save a record merges into is one the
--- mod manages (slot 9, a rally save), and there KR1 heroes keep their xp as
--- Frontiers and Origins heroes do, whatever GS.hero_xp_ephemeral says now
--- (TASK-399 took none in KR1).
+-- Every save a record merges into is one the mod manages (slot 9, a rally
+-- save), and there KR1 heroes keep their xp as Frontiers and Origins heroes
+-- do, whatever GS.hero_xp_ephemeral says now.
 local function hero_xp_kept()
   return true
 end
 
--- other (TASK-698 BUG-2, optional): {xp_kept} of a game that is not running,
+-- other (optional): {xp_kept} of a game that is not running,
 -- whose save this merges into (flush_record); no borrow lines then.
 local function merge_entries(data, entries, other)
   local changed, skipped = 0, 0
@@ -1163,7 +1157,7 @@ local function merge_entries(data, entries, other)
     end
     if f.result == "won" and not classic_line(f) then merge_win(data, f, count) end
   end
-  -- B (TASK-455 fix 2): a hero this save has locked got xp (a borrow); the
+  -- A hero this save has locked got xp (a borrow); the
   -- apply writes no unlock, only the won levels above.
   local hp = package.loaded["mod.coop.hero_picks"]
   if other or not (type(hp) == "table" and type(hp.BORROW_GAMES) == "table"
@@ -1183,13 +1177,13 @@ local function merge_entries(data, entries, other)
   return changed, skipped
 end
 
--- TASK-477 L3: K lines in order, so a hero's last line wins (a reset lowers
--- ranks). Only a skill the save already holds for that hero is set: the map
--- reads every key there as a skill of the hero (screen_map.lua:130-140).
--- TASK-702: one of KR1's 3 trait keys (hero_save.KR1_TRAITS) for a KR1 hero
+-- K lines in order, so a hero's last line wins (a reset lowers ranks). Only
+-- a skill the save already holds for that hero is set: the map reads every
+-- key there as a skill of the hero.
+-- One of KR1's 3 trait keys (hero_save.KR1_TRAITS) for a KR1 hero
 -- whose save holds its first signature skill: KR1's own status has only the
 -- two signatures until the KR1 room first writes the 5 (kr1_skill_save).
--- W25B-03: in KR1's own save (kr1) any of the hero's 5 keys, whatever the
+-- In KR1's own save (kr1) any of the hero's 5 keys, whatever the
 -- save holds: a vanilla KR1 status has skills {} (slot_template.lua). Any
 -- other key stays skipped; parse_skills_line already caps ranks at 0..3.
 local function kr1_trait(hero, have, skill, kr1)
@@ -1203,7 +1197,7 @@ local function kr1_trait(hero, have, skill, kr1)
   return false
 end
 
--- kr1: data is KR1's own save (W25B-03).
+-- kr1: data is KR1's own save.
 local function merge_skills(data, lines, kr1)
   local changed, skipped = 0, 0
   local status = type(data.heroes.status) == "table" and data.heroes.status or {}
@@ -1225,7 +1219,7 @@ local function merge_skills(data, lines, kr1)
   return changed, skipped
 end
 
--- TASK-706: A lines into the save's achievements (got stays got) and
+-- A lines into the save's achievements (got stays got) and
 -- achievement_counters (max), the tables A:load reads (achievements.lua:45-46).
 local function merge_ach(data, lines)
   local changed, skipped = 0, 0
@@ -1250,7 +1244,7 @@ local function merge_ach(data, lines)
   return changed, skipped
 end
 
--- TASK-715 SH-R12: the record's last GEM and BAG lines set coop_gems and
+-- The record's last GEM and BAG lines set coop_gems and
 -- coop_bag (absolute: a record applied twice, or again after a crash before
 -- its delete, gives the same values), checked again just before they enter
 -- the table. changed, skipped.
@@ -1284,7 +1278,7 @@ local function merge_shop(data, shop)
 end
 
 --------------------------------------------------------------------------------
--- Apply (design rule 4)
+-- Apply
 --------------------------------------------------------------------------------
 
 local function remove_record(name)
@@ -1309,7 +1303,7 @@ local function apply_record_now()
   end
   local entries, bad, skill_lines, ach_lines, shop = parse_record(text)
   if #entries == 0 and #skill_lines == 0 and #ach_lines == 0 then
-    if shop.lines == 0 then   -- TASK-715: GEM / BAG lines alone are applied too
+    if shop.lines == 0 then   -- GEM / BAG lines alone are applied too
       remove_record(names.record)
       log.info("Co-op record: nothing to apply (%d bad lines)", bad)
       return 0
@@ -1324,10 +1318,10 @@ local function apply_record_now()
       return nil
     end
   end
-  -- TASK-455 r3 (S455r2-1, N-r2-1): the file itself. fuse_switch's wrapper
+  -- The file itself. fuse_switch's wrapper
   -- ignores force and hands a joiner with no save of its own the memory slot:
   -- the joined session's table, with the host's opened levels in it and the
-  -- record already merged (TASK-477 r1 item 3), so a merge there changes
+  -- record already merged, so a merge there changes
   -- nothing and the record is lost. The original under that wrapper may be
   -- the one from before the slot check, so the check runs here too.
   local read_slot = storage._mp_fuse_original_load_slot or storage.load_slot
@@ -1365,7 +1359,7 @@ local function apply_record_now()
     log.info("[SHOP_SAVE] record: %d lines, GEM=%s, %d changes into the save", shop.lines,
       tostring(data[GEMS_KEY]), g_changed)
   end
-  -- TASK-477: HERO SAVE per hero the record changed (P0: outside a session).
+  -- HERO SAVE per hero the record changed (P0: outside a session).
   local ls = M._lockstep
   hero_save.log_changes(heroes_before, data.heroes.status,
     type(ls) == "table" and ls.local_player_id or 0)
@@ -1385,7 +1379,7 @@ local function apply_record()
 end
 
 --------------------------------------------------------------------------------
--- The other games' records (TASK-698 BUG-2)
+-- The other games' records
 --------------------------------------------------------------------------------
 -- apply_record takes the running game's record only, as its lines are
 -- checked against the loaded game. A joiner whose sessions end elsewhere
@@ -1404,7 +1398,7 @@ end
 -- game_profile LEVEL_LIMIT and DIFFICULTY_LIMIT: the bounds of any game's line.
 local OTHER_LIMITS = { last_level = 99, max_difficulty = 9 }
 local CAMPAIGNS = { "kr1", "kr2", "kr3" }
--- Every game's rally save keeps hero xp (TASK-702 R1 for KR1, hero_xp_kept).
+-- Every game's rally save keeps hero xp (hero_xp_kept).
 local XP_KEPT = { kr1 = true, kr2 = true, kr3 = true }
 local LEVEL_KEY_SCALE = 10   -- won line key: level * 10 + mode (MODE_MAX < 10)
 
@@ -1416,9 +1410,9 @@ local function sorted_keys(t)
 end
 
 -- The compacted text of a record's lines, or nil and the bad field.
--- TASK-715: shop (parse_record's): its last GEM and BAG lines.
+-- shop (parse_record's): its last GEM and BAG lines.
 local function compact_text(entries, skill_lines, known, ach_lines, shop)
-  -- TASK-712 R15: wins and xp per ruleset, so compacting never merges the two.
+  -- Wins and xp per ruleset, so compacting never merges the two.
   local by_rs, ranks, got, counts = {}, {}, {}, {}
   for _, rs in ipairs(RULESET_ORDER) do by_rs[rs] = { wins = {}, xps = {} } end
   for _, f in ipairs(entries) do
@@ -1474,7 +1468,7 @@ local function compact_text(entries, skill_lines, known, ach_lines, shop)
       if not ok then return nil, bad end
     end
   end
-  -- TASK-706: one A line per achievement got and per counter (its max).
+  -- One A line per achievement got and per counter (its max).
   for _, a in ipairs(ach_lines or {}) do
     if a.v == nil then got[a.id] = true elseif a.v > (counts[a.id] or -1) then counts[a.id] = a.v end
   end
@@ -1546,7 +1540,7 @@ local function flush_record(c, storage, hp)
   changed = changed + merge_ach(data, ach_lines)
   changed = changed + merge_shop(data, shop)
   if changed > 0 then
-    clean_shop_keys(data)   -- TASK-715: write_lua passes no sink
+    clean_shop_keys(data)   -- write_lua passes no sink
     local ok, written = pcall(storage.write_lua, storage, save, data)
     if not ok or not written then
       log.error("Co-op record of %s kept: its save was not written", c)
@@ -1583,7 +1577,7 @@ local function flush_other_records()
   return n
 end
 
--- TASK-698 BUG-1: a joiner with no save of its own for the game it is on
+-- A joiner with no save of its own for the game it is on
 -- plays fuse_switch's memory slot (the session's table, the host's opened
 -- levels in it). The session end takes it back once the apply is done, so
 -- every later load_slot reads the file: the apply wrote it, or, with nothing
@@ -1618,7 +1612,7 @@ local function release_memory_slot(storage)
 end
 
 --------------------------------------------------------------------------------
--- Co-op wins on the map (design item 6, TASK-146)
+-- Co-op wins on the map
 --------------------------------------------------------------------------------
 -- coop_won[L] is a co-op win of a level `levels` does not hold (merge_win).
 -- Nothing of it is written into `levels` until the player's own progress
@@ -1770,7 +1764,7 @@ end
 
 -- What the flag pass reads of a coop_won entry, whole values only: the pass
 -- loops to `stars` (screen_map.lua:1580) and the panel shows [1..3] (security
--- S146-1).
+-- boundary).
 local function clean_entry(w)
   local out = {}
   if whole_in(w.stars, 0, STARS_MAX) then out.stars = w.stars end
@@ -1802,7 +1796,7 @@ local function overlay_levels()
 end
 
 -- A coop_won-only flag stands alone: its trail would start at a level the
--- player has not opened (design item 6 allows hiding it). In KR1 the trail
+-- player has not opened, so it is hidden. In KR1 the trail
 -- into level N is the road deco with trigger_level N (map_data.lua:1976-2186,
 -- `hidden = true` in its data), built per show_flags call by load_level_decos
 -- (screen_map.lua:1516, keyed by trigger_level) and opened at once by the
@@ -1881,7 +1875,7 @@ local function install_map_hooks()
     if not cls._mp_original_show_flags then cls._mp_original_show_flags = cls.show_flags end
     cls.show_flags = function(view, ...) return show_flags_with_coop_won(cls, view, ...) end
   end
-  -- The joiner's upgrades screen draws the host's levels (TASK-151).
+  -- The joiner's upgrades screen draws the host's levels.
   local ok, err = pcall(function() return require("mod.coop.upgrades_view").install() end)
   if not ok then log.error("Co-op upgrades screen hook: %s", tostring(err):sub(1, 120)) end
 end
@@ -1890,7 +1884,7 @@ end
 -- Session end
 --------------------------------------------------------------------------------
 
--- W15k-18 S18K-1: the game's achievement tables (all/achievements.lua A.ach
+-- The game's achievement tables (all/achievements.lua A.ach
 -- and the lifetime counters) still hold the joined session's values, and
 -- A:save copies them into the slot table the "ended" rule lets through. They
 -- are loaded from the slot file again, as the game's slot change does
@@ -1909,9 +1903,8 @@ end
 -- valid line, unreadable record or slot). If it or the achievement reload
 -- fails the side stays "joined" (saves refused) and the next screen change
 -- tries again.
--- TASK-698: the other games' records are flushed (BUG-2), the caches of
--- every format dropped (BUG-5) and fuse_switch's memory slot taken back
--- (BUG-1) before the state is "ended".
+-- The other games' records are flushed, the caches of every format dropped
+-- and fuse_switch's memory slot taken back before the state is "ended".
 local function end_now(reason)
   apply_record()
   local fok, ferr = pcall(flush_other_records)
@@ -2003,7 +1996,7 @@ end
 local function install_director_hook()
   local d = get_director()
   if not d or type(d.queue_load_item_named) ~= "function" then return end
-  -- TASK-387c r4: once per module. install runs at every session connect;
+  -- Once per module. install runs at every session connect;
   -- wrapping again dropped any wrapper put over this one since (fuse_proof's
   -- campaign switch: after a connect on the Frontiers map no journey home
   -- ever switched). Again only when the game's own function is back or
@@ -2031,10 +2024,10 @@ local function install_director_hook()
 end
 
 --------------------------------------------------------------------------------
--- Writing the record (design rule 3)
+-- Writing the record
 --------------------------------------------------------------------------------
 
--- TASK-712 R14: the ruleset of the level starting now, and where it came
+-- The ruleset of the level starting now, and where it came
 -- from. The level's own descriptor first (rebal_sync, net lane: its
 -- latched_ruleset() when there is one, else active().rs), else the ruleset
 -- picked for this side (classic_rules.active(), when that module is loaded).
@@ -2077,18 +2070,18 @@ local function own_hero(store)
   end
   if type(name) ~= "string" or #name > HERO_NAME_MAX or name:find("[^%w_]")
       or not is_known_hero(name) then
-    return NO_HERO, 0, name   -- TASK-480: name, for record_ported
+    return NO_HERO, 0, name   -- name, for record_ported
   end
   local xp = 0
   local util_ok, util = pcall(require, "mod.util")
   local e = util_ok and util.find_hero_by_template(store, name) or nil
   local v = type(e) == "table" and type(e.hero) == "table" and e.hero.xp or nil
   if type(v) == "number" and v == v and v >= 0 and v <= XP_MAX then xp = math.floor(v) end
-  -- TASK-702 R1: a KR1 hero's record plus what it earned (no floor start).
+  -- A KR1 hero's record plus what it earned (no floor start).
   return name, hero_save.kept_xp(store, name, xp) or xp
 end
 
--- file (TASK-480, optional): another campaign's record (record_of).
+-- file (optional): another campaign's record (record_of).
 local function append_line(line, file)
   local names = file and { record = file } or file_names()
   if not names then return end
@@ -2108,7 +2101,7 @@ local function append_line(line, file)
   return true
 end
 
--- TASK-455 fix 2 (B): when hero is this joiner's borrow this level, its own
+-- When hero is this joiner's borrow this level, its own
 -- record before this line ({pid, xp, unlocked}: the save, raised by the
 -- record not applied yet), else nil.
 local function borrow_before(hero)
@@ -2125,7 +2118,7 @@ local function borrow_before(hero)
   return { pid = pid, xp = xps[hero] or 0, unlocked = hp.unlocked(hero, hp.own_open()) }
 end
 
--- TASK-480 item 3: KR1-curve xp on the home curve, keeping the level and the
+-- KR1-curve xp on the home curve, keeping the level and the
 -- share of it. Xp x in level l (run_th[l-1] <= x < run_th[l]) becomes
 -- home_th[l-1] plus the same share of that level's span (so the home curve
 -- reads level l back); at the top level, the top threshold. Nil when a curve
@@ -2148,8 +2141,7 @@ local function home_curve_xp(xp, run_th, home_th)
   return home_th[#home_th]
 end
 
--- TASK-480 item 3 (owner decision 2026-12-18 ~23:25; manager reading
--- 2026-12-19: xp earned abroad is kept, on the home game's curve). A ported
+-- Xp earned abroad is kept, on the home game's curve. A ported
 -- KRF/KRO hero (xgame_heroes.home_game) in a KR1 level: KR1 keeps no hero xp
 -- (GS.hero_xp_ephemeral) and its save holds no status for that hero, so its
 -- xp goes to its home game's record (record_of), which that game's apply
@@ -2158,7 +2150,7 @@ end
 -- quit line opens and wins nothing (merge_win reads won lines only), and
 -- L=1, D=1 pass any game's check. The joiner's on_level_end and the host's
 -- hero_save call it, once per level end each, and only when the line raises
--- the record's xp for the hero (S480c-1). Not in a challenge level (the
+-- the record's xp for the hero. Not in a challenge level (the
 -- game keeps no xp there). True when name is such a hero (line written or
 -- not), else false.
 local function record_ported(store, name, pid)
@@ -2169,7 +2161,7 @@ local function record_ported(store, name, pid)
   local ok, home = pcall(function() return xh.home_game(name) end)
   if not ok or type(home) ~= "string" then return false end
   if store.level_challenge then return true end
-  -- TASK-712 R18: ported xp is okr's (Classic has no cross-game heroes), so
+  -- Ported xp is okr's (Classic has no cross-game heroes), so
   -- a Classic level writes no ported line and never raises okr hero xp.
   if ruleset_for(store) == RULESET_CLASSIC then
     log.info("Co-op record: ported %s P%s not recorded (Classic Co-op)", name, tostring(pid))
@@ -2187,7 +2179,7 @@ local function record_ported(store, name, pid)
   local home_th = type(xh.XP_THRESHOLDS) == "table" and xh.XP_THRESHOLDS[home] or nil
   local run_th = type(gs) == "table" and gs.hero_xp_thresholds or nil
   local home_xp = home_curve_xp(x, run_th, home_th)
-  -- TASK-702 X3: a start the floor lifted above the record (xhero
+  -- A start the floor lifted above the record (xhero
   -- floor_start) raises the record by the xp earned since, never by the floor.
   local xm = package.loaded["mod.coop.xhero"]
   local fs = home_xp and type(xm) == "table" and type(xm.floor_start) == "function"
@@ -2205,7 +2197,7 @@ local function record_ported(store, name, pid)
     line, bad = make_record_line({ level = 1, mode = MODE_CAMPAIGN, result = "quit", stars = 0,
       difficulty = 1, hero = name, xp = home_xp }, function(h) return h == name end)
   end
-  -- S480c-1: no line unless it raises the record's xp for the hero (an X=0
+  -- No line unless it raises the record's xp for the hero (an X=0
   -- line raises nothing), so a restart loop can't fill the record.
   local have = line and (M.pending_xp(home)[name] or 0) or 0
   if not line then
@@ -2233,13 +2225,13 @@ local function on_level_end(store, result)
     stars = type(store.game_outcome) == "table" and store.game_outcome.stars or nil
   end
   local hero, xp, other = own_hero(store)
-  if hero == NO_HERO then   -- TASK-480 item 3: a ported pick's xp, to its home record
+  if hero == NO_HERO then   -- a ported pick's xp, to its home record
     record_ported(store, other, type(M._lockstep) == "table" and M._lockstep.local_player_id)
   end
   local f = {
     level = store.level_idx, mode = store.level_mode, result = result, stars = stars,
     difficulty = store.level_difficulty, hero = hero, xp = xp,
-    ruleset = ruleset_for(store),   -- TASK-712 R14: latched at game start
+    ruleset = ruleset_for(store),   -- latched at game start
   }
   local line, bad = make_record_line(f)
   if not line then
@@ -2248,7 +2240,7 @@ local function on_level_end(store, result)
   end
   local was = borrow_before(hero)
   if append_line(line) then
-    -- TASK-478 (M6): the hero and xp the line holds, for before/after reads.
+    -- The hero and xp the line holds, for before/after reads.
     log.info("Co-op record: level %d %s recorded (stars %d) H=%s X=%d", f.level, result, stars,
       f.hero, f.xp)
     log.info("[SAVE_RULESET] level %d %s recorded as %s", f.level, result, f.ruleset)
@@ -2259,7 +2251,7 @@ local function on_level_end(store, result)
   end
 end
 
--- TASK-712 S16F-2 (R17): the host's own Classic Co-op level. The game writes
+-- The host's own Classic Co-op level. The game writes
 -- its result into the slot itself: last_victory and the hero's xp before
 -- save_slot (all/systems.lua:109-119, :174-243), the hero's xp before the
 -- quit or restart save (all-desktop/game_gui.lua:1504-1535), and map init
@@ -2347,7 +2339,7 @@ end
 local function on_game_start(store)
   if type(store) == "table" then
     M._recorded[store] = nil
-    -- TASK-712 R14: this level's ruleset; any older store's latch goes.
+    -- This level's ruleset; any older store's latch goes.
     local rs, source = latch_ruleset()
     M._store_ruleset = setmetatable({ [store] = rs }, { __mode = "k" })
     log.info("[SAVE_RULESET] level %s latched %s (%s)", tostring(store.level_idx), rs, source)
@@ -2369,14 +2361,14 @@ end
 local function on_slot_changed()
   if M._save_state == "ended" then M._save_state = "none" end
   M._stars = nil
-  M._classic_hold = nil   -- S16F-2: the held levels were another slot's
+  M._classic_hold = nil   -- the held levels were another slot's
 end
 
 local function on_slot_written(idx)
   if idx == M.COOP_SLOT_IDX then M._stars = nil end
 end
 
--- TASK-477 L3: a hero-room buy or reset saves the map's slot table at once
+-- A hero-room buy or reset saves the map's slot table at once
 -- (all-desktop/screen_map.lua:5935-5937, :5850-5853). While joined the sink
 -- refuses that save and the session end drops the table (drop_slot_caches),
 -- so a refused save of the co-op save writes a K line for each hero whose
@@ -2400,7 +2392,7 @@ note_skills = function(storage, data, idx)
   for _, hero in ipairs(order) do
     local st = heroes[hero]
     local line = type(st) == "table" and make_skills_line(hero, st.skills) or nil
-    -- S455b-1: K lines stop at SKILL_RECORD_MAX, so level-end lines always
+    -- K lines stop at SKILL_RECORD_MAX, so level-end lines always
     -- keep the last 16 KB of the record.
     local size = line and noted[hero] ~= line and (file_size(names.record) or 0) or 0
     if line and noted[hero] ~= line and size + #line > SKILL_RECORD_MAX then
@@ -2416,7 +2408,7 @@ note_skills = function(storage, data, idx)
   end
 end
 
--- TASK-706: the same refused save of the co-op save also carries A:save's
+-- The same refused save of the co-op save also carries A:save's
 -- achievements and lifetime counters (all/achievements.lua:50-62, which then
 -- clears dirty), lost with the session otherwise: an A line for each one got
 -- and each counter whose value differs from its last line this session.
@@ -2478,7 +2470,7 @@ note_achievements = function(storage, data, idx)
   log.debug("Co-op record: %d achievement lines", #parts)
 end
 
--- TASK-715 SH-R13, fail closed: "okr", "classic", or nil when it can't be
+-- Fail closed: "okr", "classic", or nil when it can't be
 -- read (then no shop value is read or written). With a store: the ruleset
 -- latched at its game start only. Without (the map): fuse's ruleset, and
 -- classic while any latched level is.
@@ -2549,7 +2541,7 @@ local function shop_open(store, what)
   return false
 end
 
--- F-3 (W17C audit): on another game's save the values are absolute only
+-- On another game's save the values are absolute only
 -- when fuse_switch carried KR1's purse and bag into it (shop_live); else
 -- that save's total (0 on a fresh rally save) would replace KR1's purse.
 local function shop_carried(what)
@@ -2597,7 +2589,7 @@ local function note_bag_now(bag, store)
   return append_shop_line("B", line)
 end
 
--- TASK-715 (SH-R12): the player's new purse, an absolute whole number in
+-- The player's new purse, an absolute whole number in
 -- 0..GEMS_MAX, into the KR1 home record (and the KR1 co-op table held now),
 -- host and joiner alike: the joiner's slot saves are refused, and the line
 -- is applied at its session end or the next start. store: the level's (its
@@ -2622,7 +2614,7 @@ function M.note_bag(bag, store)
   return r == true
 end
 
--- Read side (SH-R12): data's purse and bag checked (a bad purse reads 0;
+-- Read side: data's purse and bag checked (a bad purse reads 0;
 -- bad and unknown items are dropped), nil, nil when the shop is off.
 function M.read_shop(data, store)
   if shop_ruleset(store) ~= RULESET_OKR or type(data) ~= "table" then return nil, nil end
@@ -2634,7 +2626,7 @@ function M.read_shop(data, store)
   return gems, bag or {}
 end
 
--- TASK-715: a refused save of the co-op save carries the purse and bag as
+-- A refused save of the co-op save carries the purse and bag as
 -- the game holds them (a shop that set them and saved, as the hero room
 -- does): a GEM / BAG line when they differ from the last ones written.
 -- The KR1 save only (the record the lines go to), One Kingdom only.
@@ -2696,13 +2688,13 @@ end
 
 local function install()
   install_sink()
-  install_forced_load_merge()   -- TASK-698 BUG-3: before the slot check wraps it
+  install_forced_load_merge()   -- before the slot check wraps it
   install_slot_check()
   install_director_hook()
   install_signals()
   local ok, err = pcall(install_map_hooks)
   if not ok then log.error("Co-op map hooks: %s", tostring(err):sub(1, 120)) end
-  -- Challenge hero lock as the level's init sets it (TASK-338); before a level loads.
+  -- Challenge hero lock as the level's init sets it; before a level loads.
   local hs = package.loaded["mod.hooks.hero_spawn"]
   if hs and hs.install_level_lock_hook then
     local hs_ok, hs_err = pcall(hs.install_level_lock_hook)
@@ -2720,13 +2712,13 @@ function M.is_on_coop_slot()
   return storage.active_slot_idx == M.COOP_SLOT_IDX
 end
 
--- TASK-702 R1: the one switch of KR1's GS.hero_xp_ephemeral (kr1/
+-- The one switch of KR1's GS.hero_xp_ephemeral (kr1/
 -- game_settings.lua:72; read by all/systems.lua:110 and all-desktop/
 -- game_gui.lua:1505, :1523). Off for a save the mod manages (the co-op slot,
 -- a joined session, One Kingdom), vanilla's value back for any other save.
 -- hero_spawn calls it at each level load, after any game switch refilled
 -- game_settings. Returns true when the running save keeps KR1 hero xp.
--- TASK-710 G4: never in Classic Co-op (fuse.is_classic, read live): KR1
+-- Never in Classic Co-op (fuse.is_classic, read live): KR1
 -- heroes keep vanilla's ephemeral xp there, on any slot.
 function M.keep_hero_xp()
   local gs = package.loaded["game_settings"]
@@ -2753,19 +2745,19 @@ function M.is_joiner_session()
   return M._save_state == "joined"
 end
 
--- TASK-488 (proposal for the software-engineer): a hero room page's save
+-- A hero room page's save
 -- (ui/hero_pages.lua: another game's room shown on KR1's map). c is that
 -- game ("kr2", "kr3"), data its save table as the room changed it (Select,
 -- a skill buy or reset). Written to c's rally save (hero_picks.save_name),
 -- never to the running game's slot, and only over a rally save that is
--- there and loads (S488-2: a template-only file would pass for a campaign
+-- there and loads (a template-only file would pass for a campaign
 -- open_rally never made); its version_string is kept. Never inside the apply
--- or its one-save door. While joined (no own saves, TASK-477), a K line for
+-- or its one-save door. While joined (no own saves), a K line for
 -- each of c's heroes whose ranks changed since its last K line this session
 -- goes to c's own record (record_of(c)), the hero checked against c's list
 -- (xgame_heroes.home_game), not the running game's; c's apply takes it when
--- c runs (477c). Returns true, or false and a reason.
--- TASK-702: c "kr1" too (kr1_skill_save): KR1's own record, KR1's roster.
+-- c runs. Returns true, or false and a reason.
+-- c "kr1" too (kr1_skill_save): KR1's own record, KR1's roster.
 local function page_skills(c, data)
   if not M.get_save_from_others() then return false, "setting off" end
   local name = record_name_for(c)
@@ -2796,7 +2788,7 @@ local function page_skills(c, data)
   return true, n
 end
 
--- TASK-698 BUG-4: a page save outside a session writes c's save at once, so
+-- A page save outside a session writes c's save at once, so
 -- the K lines c's record still holds (a joined session's, set by rank, not
 -- by max, when c's apply runs) would later undo the page's newer edit. Per
 -- hero with such lines (in data, with skills): when the page left its ranks
@@ -2859,7 +2851,7 @@ function M.page_save(c, data)
   local storage = get_storage()
   local name = hp.save_name(c)
   if not storage or type(name) ~= "string" then return false, "no save name" end
-  -- TASK-698 BUG-4: forced, so have is the file, not the page's own table
+  -- Forced, so have is the file, not the page's own table
   -- (load_lua hands out the storage cache, which the page edits).
   local lok, have = pcall(storage.load_lua, storage, name, true)
   if not lok or type(have) ~= "table" or type(have.heroes) ~= "table" then
@@ -2893,9 +2885,9 @@ function M.page_save(c, data)
   return true
 end
 
--- TASK-702: a joiner's buy or Reset in KR1's own Hero Room on KR1's map
+-- A joiner's buy or Reset in KR1's own Hero Room on KR1's map
 -- (ui/kr1_hero_skills writer; data is the map's save table). A joined
--- session has no own save (TASK-477), so the slot is never written: each
+-- session has no own save, so the slot is never written: each
 -- KR1 hero whose ranks changed since its last K line goes to KR1's own record
 -- (page_skills "kr1", KR1's roster), and apply_record_now merges it into
 -- this player's slot 9 at the session end (merge_skills: the 3 trait keys
@@ -2920,8 +2912,7 @@ function M.apply_at_startup()
   M._startup_done = true
   install()
   M._startup_result = apply_record()
-  -- TASK-698 BUG-2: and the other games' records (a crash, or a session that
-  -- ended before this fix).
+  -- And the other games' records (left by a crash).
   local ok, err = pcall(flush_other_records)
   if not ok then
     log.error("Co-op startup: records not flushed: %s", tostring(err):sub(1, 120))
@@ -2929,7 +2920,7 @@ function M.apply_at_startup()
   return M._startup_result
 end
 
--- TASK-477 r1 item 3: a joined switch into a game whose record waits (a
+-- A joined switch into a game whose record waits (a
 -- crash, or a session that ended on another game). Its lines go into the
 -- slot table storage hands out (the cache, or fuse_switch's memory slot),
 -- never to disk, and the file stays: the session end applies it with this
@@ -2958,14 +2949,14 @@ local function merge_into_loaded()
   end
   local changed = merge_entries(data, entries)
   changed = changed + merge_skills(data, skill_lines, profile.is_kr1())
-  -- TASK-715: the purse and bag too, so a refused save never notes older ones.
+  -- The purse and bag too, so a refused save never notes older ones.
   changed = changed + merge_shop(data, shop)
   log.info("Co-op record merged while joined (not saved): %d lines, %d changes, %d bad",
     #entries + #skill_lines + shop.lines, changed, bad)
   return #entries + #skill_lines + shop.lines
 end
 
--- TASK-698 BUG-3 (install_forced_load_merge): a forced load of the co-op
+-- install_forced_load_merge: a forced load of the co-op
 -- slot while joined, outside the apply and its door (the apply reads the
 -- file to merge into it), gets the waiting record's skill ranks (K lines,
 -- the last rank wins) set into the table it returns, as merge_into_loaded
@@ -2981,7 +2972,7 @@ function M._on_forced_load(storage, idx, data)
   if storage:get_slot_name(idx or storage.active_slot_idx) ~= coop_name then return end
   local entries, bad, skill_lines, _, shop = waiting_record()
   if not entries then return end
-  -- TASK-715: the record's purse and bag too (the file's are older), so the
+  -- The record's purse and bag too (the file's are older), so the
   -- next refused save of this table never notes them.
   if shop.lines > 0 then merge_shop(data, shop) end
   if #skill_lines == 0 then return end
@@ -2990,14 +2981,14 @@ function M._on_forced_load(storage, idx, data)
     .. "%d changes, %d bad", #skill_lines, changed, bad)
 end
 
--- TASK-477 L4: a record (coop_session.txt, _krf, _kro: file_names) is read
+-- A record (coop_session.txt, _krf, _kro: file_names) is read
 -- against the loaded game's levels and heroes (record_fields_ok), so a
 -- campaign's record can be applied only while that game is loaded.
 -- fuse_switch's commit calls this once the game's data and slot file are in,
 -- before anything reads that save: a record left by a crash, or by a session
--- that ended on another game (TASK-455 fix 2: a borrow's xp too), is applied
--- then, and the slot caches are dropped so the map reads the file.
--- While joined (TASK-477 r1 item 3) the save is never written: the record is
+-- that ended on another game (a borrow's xp too), is applied then, and the
+-- slot caches are dropped so the map reads the file.
+-- While joined the save is never written: the record is
 -- merged into the slot table the game holds (load_slot: the map, the hero
 -- room and the refused saves' K lines read it) and the file stays for the
 -- session end. Lines applied or merged, else nil.
@@ -3033,7 +3024,7 @@ end
 -- The host's level gate
 --------------------------------------------------------------------------------
 
--- The host's level gate (design rule 8): the level is open in the host's own
+-- The host's level gate: the level is open in the host's own
 -- co-op save (`levels` or `coop_won`). A peer's summary never opens a level.
 function M.host_has_level(level_idx)
   if not whole_in(level_idx, 1, profile.last_level()) then return false end
@@ -3052,9 +3043,9 @@ end
 -- Level complete
 --------------------------------------------------------------------------------
 
--- No save from here (design rule 1, TASK-145): the host's own victory save
--- and map init write its slot; the joiner's level end goes to the record.
--- Nothing calls it since TASK-147 (host_authority sends no mp_victory).
+-- No save from here: the host's own victory save and map init write its
+-- slot; the joiner's level end goes to the record. Nothing calls it
+-- (host_authority sends no mp_victory).
 function M.on_level_complete(level_idx)
   log.debug("Level %s complete: nothing saved here", tostring(level_idx))
 end

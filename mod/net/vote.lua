@@ -1,5 +1,4 @@
--- Group votes: restart, call a wave early, quit (TASK-327a; design
--- docs/design/synced-restart.md V2, V3, V9, V10).
+-- Group votes: restart, call a wave early, quit.
 --
 -- The host is the judge. Players send vote_start {action, args},
 -- vote_cast {vote_id, yes} and vote_cancel {vote_id} on lockstep's immediate
@@ -21,7 +20,7 @@
 --   closed with no result: the starter cancels or leaves, the level ends or
 --     changes, or a call_wave's group went out on its own. When the last
 --     other voter leaves, the starter is alone and the vote passes (N = 1).
---   a player who leaves loses their vote, and N and need are recomputed (V10).
+--   a player who leaves loses their vote, and N and need are recomputed.
 -- The card may answer from inside on_vote_state (the autotest bots do), so a
 -- broadcast can re-enter handle(); the open vote is cleared before each
 -- final broadcast and nothing reads it after one.
@@ -32,9 +31,9 @@ local log = require("mod.logger").get("VOTE")
 
 M.ACTIONS = { call_wave = true, restart = true, quit = true }
 M.REQUESTS = { vote_start = true, vote_cast = true, vote_cancel = true }
-M.VOTE_SECONDS = 10      -- V2 timeout, wall time; silence counts as no
-M.RETRY_SECONDS = 5      -- V9 retry wait after a failed or cancelled vote, any action (S327a-4)
-M.RESTART_GAP_SECONDS = 3  -- no restart vote this long after a restart (S327a-1)
+M.VOTE_SECONDS = 10      -- timeout, wall time; silence counts as no
+M.RETRY_SECONDS = 5      -- retry wait after a failed or cancelled vote, any action
+M.RESTART_GAP_SECONDS = 3  -- no restart vote this long after a restart
 M.MAX_GROUP = 1000       -- call_wave group: a whole number from 1 (levels have tens)
 M.MAX_PID = 64           -- player ids are small whole numbers (lockstep MAX_PLAYERS 8)
 M.DROP_INFO_MAX = 5      -- VOTE drop info lines per reason per level, then debug
@@ -44,7 +43,7 @@ M._seq = 0               -- last vote id handed out; per process, never reset
 M._retry = {}            -- [pid] = wall time the starter's retry wait ends
 M._last_restart = nil    -- {at = wall time, tick = store.tick after it}: the host's last restart this level entry
 M._drops = {}            -- [reason] = drops this level
-M._gone = {}             -- [pid] = true: left this level by a forced exit (V10)
+M._gone = {}             -- [pid] = true: left this level by a forced exit
 M._hooks = nil           -- {send, run, now, level_running}, from lockstep
 M._ls = nil              -- lockstep
 
@@ -75,7 +74,7 @@ local function connected()
   if type(ls) ~= "table" or type(ls.connected_players) ~= "table" then return set end
   -- a peer the peer watch reports silent counts as gone while it stays silent
   local silent = type(ls._peer_silent) == "table" and ls._peer_silent or {}
-  -- TASK-442 (d): a rejoined pid sits on the map until its level_loaded
+  -- a rejoined pid sits on the map until its level_loaded
   local away = type(ls._rejoin_away) == "table" and ls._rejoin_away or {}
   for pid, on in pairs(ls.connected_players) do
     if on == true and whole_in(pid, 1, M.MAX_PID) and not M._gone[pid] and not silent[pid]
@@ -99,7 +98,7 @@ local function sorted_ids(set)
   return ids
 end
 
--- The card on this side (mod/ui/vote_card.lua, TASK-327b), if it loads.
+-- The card on this side (mod/ui/vote_card.lua), if it loads.
 -- Callers read on_vote_state off the module at call time, never a cached
 -- copy, so a wrapper put on the field (the autotest bots') runs.
 local function card()
@@ -136,7 +135,7 @@ local function broadcast(v, result)
 end
 
 -- Per starter, whatever the action: cycling call_wave, restart and quit
--- can't put up a card faster than one per RETRY_SECONDS (S327a-4).
+-- can't put up a card faster than one per RETRY_SECONDS.
 local function set_retry(v)
   M._retry[v.by] = now() + M.RETRY_SECONDS
 end
@@ -167,14 +166,13 @@ local function wave_callable(store, group)
   return whole_in(sent, 0, M.MAX_GROUP) and group == sent + 1
 end
 
--- The group went out (wave_group_number is the last group sent,
--- all/systems.lua:388-389).
+-- The group went out (wave_group_number is the last group sent).
 local function wave_gone(store, group)
   local sent = store.wave_group_number
   return finite(sent) and sent >= group
 end
 
--- V10 and V2: drop the votes of players who left, recompute need, and pass or
+-- Drop the votes of players who left, recompute need, and pass or
 -- fail when the tally or the timer decides it. True when the vote finished.
 local function evaluate(v)
   local players = connected()
@@ -189,7 +187,7 @@ local function evaluate(v)
   end
   if count(players) <= 1 then
     -- the last other voter left: the starter is alone, and a vote at N = 1
-    -- passes, as a fresh one does (the manager's call, 2026-12-17)
+    -- passes, as a fresh one does
     finish(v, "pass", "alone")
     return true
   end
@@ -231,7 +229,7 @@ local function start(body, pid)
     return drop("no level", pid, action)
   end
   if M._gone[pid] then return drop("left the level", pid, action) end
-  -- S442-1: a rejoined pid is out of N, so its own start would pass alone
+  -- a rejoined pid is out of N, so its own start would pass alone
   if type(ls._rejoin_away) == "table" and ls._rejoin_away[pid] ~= nil then
     return drop("rejoining", pid, action)
   end
@@ -241,9 +239,9 @@ local function start(body, pid)
   if wait and t < wait and t >= wait - M.RETRY_SECONDS then
     return drop("retry wait", pid, action)
   end
-  -- S327a-1: the joiner applies a restart at most once a second and only once
-  -- its tick moved since the last one, so the host never asks for one sooner
-  -- (N-327a-4: paused at the restart's tick, the 3 s alone would split).
+  -- The joiner applies a restart at most once a second and only once its
+  -- tick moved since the last one, so the host never asks for one sooner
+  -- (paused at the restart's tick, the 3 s alone would split).
   local last = M._last_restart
   if action == "restart" and last and ((t < last.at + M.RESTART_GAP_SECONDS and t >= last.at)
       or store.tick == last.tick) then
@@ -342,11 +340,11 @@ function M.on_state(st)
   if not ok then log.error("VOTE card failed: %s", tostring(err)) end
 end
 
--- HOST: a raw call_wave or quit_level from a joiner (V9), dropped by lockstep.
+-- HOST: a raw call_wave or quit_level from a joiner, dropped by lockstep.
 -- A joiner's quit_level is its forced exit (game_hooks.quit_now: the
--- sync-start timeout or an addon guard's refusal): the manager's decision of
--- 2026-12-17 counts it as a V10 leave for the rest of this level, so N and
--- need are recomputed and that player's vote is dropped.
+-- sync-start timeout or an addon guard's refusal); it counts as a leave for
+-- the rest of this level, so N and need are recomputed and that player's
+-- vote is dropped.
 function M.note_raw_drop(cmd_type, pid)
   drop(cmd_type == "call_wave" and "raw call_wave" or "raw quit_level", pid, "not voted")
   if cmd_type ~= "quit_level" or not whole_in(pid, 1, M.MAX_PID) or M._gone[pid] then return end
@@ -356,7 +354,7 @@ function M.note_raw_drop(cmd_type, pid)
   if v then evaluate(v) end
 end
 
--- Level entry and restart (V8): the open vote ends here with no broadcast
+-- Level entry and restart: the open vote ends here with no broadcast
 -- (every side closes its own card), and retry waits and drop counts start
 -- over. Players gone by a forced exit stay gone until the next level entry.
 function M.reset(reason)
@@ -373,7 +371,7 @@ function M.reset(reason)
   end
 end
 
--- HOST (S327a-1): lockstep's host_restart, after the restart ran; tick is
+-- HOST: lockstep's host_restart, after the restart ran; tick is
 -- the new level's store.tick.
 function M.note_restart(tick)
   M._last_restart = {at = now(), tick = tick}

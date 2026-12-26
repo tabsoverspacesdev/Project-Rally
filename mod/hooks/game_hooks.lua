@@ -4,13 +4,11 @@
 -- - Tower menu (build, sell, rally, upgrade, buy)
 -- - PickView (hero movement)
 -- - Start level (syncs P1→P2)
--- - Go to map, restart and wave calls: team votes (TASK-327c)
+-- - Go to map, restart and wave calls: team votes
 -- - Hero room (hero selection sync)
 -- - Wave trigger (intercept send_next_wave)
--- - Play lock (TASK-032): tower actions, wave calls, powers and hero moves
+-- - Play lock: tower actions, wave calls, powers and hero moves
 --   are refused with a ping until hero_spawn says every hero is in
---
--- Extracted from lockstep.lua to reduce god-module complexity.
 
 local M = {}
 
@@ -25,8 +23,7 @@ local gold = require("mod.coop.gold")
 
 -- On-screen ping while the play lock holds (same channel as NOT YOUR SPOT).
 local HEROES_LOCK_PING = "WAIT - HEROES NOT IN YET"
--- The host's own difficulty unusable (TASK-059): DIFFICULTY_NORMAL
--- (all/constants.lua:349) is played and sent.
+-- The host's own difficulty unusable: DIFFICULTY_NORMAL is played and sent.
 local DIFFICULTY_FALLBACK = 2
 
 -- Tower menu actions refused while the play lock holds: everything that
@@ -110,7 +107,7 @@ M._pickview_hooked = false
 M._original_pickview_on_down = nil
 
 -- {e = tower, arg = action_arg} while a tw_buy_attack waits for its map
--- click (TASK-170), else nil.
+-- click, else nil.
 M._buy_point = nil
 
 M._start_level_hooked = false
@@ -119,9 +116,8 @@ M._original_start_level = nil
 M._go_to_map_hooked = false
 M._original_go_to_map = nil
 
--- TASK-327c (docs/design/synced-restart.md V1, V8, V9): restart, quit and
--- wave calls are team votes. A click asks through the card (327b); the
--- host judges it (327a) and on a pass runs the action on every side.
+-- Restart, quit and wave calls are team votes. A click asks through the
+-- card; the host judges it and on a pass runs the action on every side.
 M._restart_hooked = false
 M._restart_executing = false
 M._restart_resets = {}   -- name -> fn(store, info), run before game:restart
@@ -170,7 +166,7 @@ function M.reset()
   log.info("Hooks reset - will re-install on next update")
 end
 
--- TASK-387c: a campaign switch (mod/coop/fuse_switch.lua commit) drops
+-- A campaign switch drops
 -- screen_map, game_gui and their tables, so the sticky flags above name
 -- dead tables: the new ones are hooked again on the next update. Only the
 -- flags; the lobby and ownership are left as they are (unlike M.reset).
@@ -196,20 +192,18 @@ end
 -- In multiplayer a sunray's user_selection.new_pos is set only by the synced
 -- set_tower_point (command_exec aim.run, at a boundary on every side) and the
 -- tower's script takes it at the next tick. Local UI that clears it in
--- between (tw_point, all-desktop/game_gui.lua:6967; deselect_all, :1388, from
--- a right-click, Escape or a map click) would cancel the shot on one side
--- only, so those keep it. A player's own aim is never in new_pos before that
--- boundary (aim_click puts it back), and in the game a placed aim can't be
--- cancelled either (the click deselects the tower, :6464).
--- Per game (TASK-169; TASK-334): KR1's sunray, else the game's own: KRF's
--- Neptune shrine (tower_neptune, the same new_pos: kr2/game_scripts.lua
--- :3797-3895); none in KRO.
+-- between (tw_point; deselect_all from a right-click, Escape or a map click)
+-- would cancel the shot on one side only, so those keep it. A player's own
+-- aim is never in new_pos before that boundary (aim_click puts it back), and
+-- in the game a placed aim can't be cancelled either.
+-- Per game: KR1's sunray, KRF's Neptune shrine (tower_neptune, the same
+-- new_pos); none in KRO.
 local OTHER_AIM_TOWERS = { kr2 = "tower_neptune" }
 local AIM_TOWER = profile.is_kr1() and "tower_sunray" or OTHER_AIM_TOWERS[profile.game()]
 
--- The new_pos of e in multiplayer when command_exec's buy_attack wrote it
--- (TASK-170), else nil: kept like a sunray aim, since the tower's script
--- takes it at its next update.
+-- The new_pos of e in multiplayer when command_exec's buy_attack wrote it,
+-- else nil: kept like a sunray aim, since the tower's script takes it at its
+-- next update.
 local function pending_buy_point(e)
   local cx = package.loaded["mod.hooks.command_exec"]
   local marks = type(cx) == "table" and cx._buy_attack_points
@@ -251,8 +245,7 @@ local function hook_deselect_all(game_gui)
 end
 
 -- A view game_gui shows now. game:restart runs game_gui:init again, which
--- makes a new towermenu and pickview (all/game.lua:191; game_gui.lua:455,
--- :459, :758-759); those get the hooks again (TASK-292).
+-- makes a new towermenu and pickview; those get the hooks again.
 local function gui_part(name)
   local gg = package.loaded["all-desktop.game_gui"] or package.loaded["game_gui"]
   return type(gg) == "table" and gg[name] or nil
@@ -283,8 +276,8 @@ function M.try_hook_tower_menu()
         return
       end
 
-      -- Check ownership before allowing any tower action (upgrade_power since
-      -- TASK-030; a shared plot has no owner, so its powers stay open)
+      -- Check ownership before allowing any tower action (a shared plot has
+      -- no owner, so its powers stay open)
       if item.action == "tw_upgrade" or item.action == "tw_unblock" or item.action == "tw_sell"
           or item.action == "upgrade_power" or item.action == "tw_rally" then
         if ownership.enabled and not ownership.can_build_on_spot(entity) then
@@ -348,8 +341,7 @@ function M.try_hook_tower_menu()
           return
         end
 
-      -- Buy attack (TASK-170; the game's button, all-desktop/game_gui.lua:
-      -- 7030-7045). With ignore_point the buy is sent now; else the original
+      -- Buy attack (the game's button). With ignore_point the buy is sent now; else the original
       -- enters point mode and hides the menu, its user_selection writes are
       -- put back, and the map click sends the buy (aim_click).
       elseif item.action == "tw_buy_attack" then
@@ -381,7 +373,7 @@ function M.try_hook_tower_menu()
 
       -- Sunray aim (tw_point): this button only enters the game's point mode
       -- (the original); the aim is sent from the map click (aim_click). The
-      -- original clears new_pos (all-desktop/game_gui.lua:6967): a peer's aim
+      -- original clears new_pos: a peer's aim
       -- that ran at the last boundary is kept (pending_aim).
       elseif item.action == "tw_point" then
         local sel = game_gui.selected_entity
@@ -404,12 +396,11 @@ function M.try_hook_tower_menu()
 end
 
 --------------------------------------------------------------------------------
--- Taps (TASK-134): J.T.'s ice and his dying body
+-- Taps: J.T.'s ice and his dying body
 --------------------------------------------------------------------------------
 
--- Modes with their own left-click branch in PickView:on_down
--- (all-desktop/game_gui.lua:6410-6503); in any other mode the click is the
--- plain one (:6506-6526): entity_at_pos, ui.clicked = true, select.
+-- Modes with their own left-click branch in PickView:on_down; in any other
+-- mode the click is the plain one: entity_at_pos, ui.clicked = true, select.
 local POINT_MODES = { "RALLY_TOWER", "RALLY_HERO", "SELECT_POINT", "POWER_1", "POWER_2",
   "POWER_3", "BAG_ITEM" }
 
@@ -434,7 +425,7 @@ end
 
 -- A plain click on an entity whose clicks are routed (command_exec
 -- tap_takes_click: J.T.'s ice in any state, J.T. dying, the KRF/KRO level
--- objects of TASK-269a): the game's click
+-- objects): the game's click
 -- runs for its selection and sound, the ui.clicked it sets is put back (a
 -- local flag would count here only), and when the click counts now
 -- (command_exec tap_for_click, the receivers' own tests) it goes to the host
@@ -464,7 +455,7 @@ function M.tap_click(game_gui, view, button_arg, x, y)
 end
 
 --------------------------------------------------------------------------------
--- Sunray aim (TASK-135)
+-- Sunray aim
 --------------------------------------------------------------------------------
 
 -- Host ids are below CLIENT_ID_OFFSET (100000); a target_id above is not sent.
@@ -483,9 +474,9 @@ local function aim_target_id(sel, p, store)
   return nil
 end
 
--- A map click in point mode after a tw_buy_attack button (TASK-170; KRF
+-- A map click in point mode after a tw_buy_attack button (KRF
 -- tower_pirate_camp): the game's click runs for its check, invalid cross and
--- deselect (:6452-6465); the in_progress and new_pos it sets are put back, and
+-- deselect; the in_progress and new_pos it sets are put back, and
 -- the accepted point goes to the host as buy_attack {holder_id, arg, x, y
 -- (whole pixels)}, which every side runs at the same tick (command_exec).
 local function buy_point_click(game_gui, view, button_arg, x, y, sel, bp)
@@ -514,16 +505,15 @@ local function buy_point_click(game_gui, view, button_arg, x, y, sel, bp)
 end
 
 -- A map click in point mode on a selected tower with a point check (level 9's
--- sunray, the only one in KR1: tw_point, all-desktop/game_gui.lua:6962-6970).
--- The game's click runs for its check, invalid cross and deselect
--- (:6452-6465); the new_pos it sets is put back, because a local aim would
+-- sunray, the only one in KR1: tw_point).
+-- The game's click runs for its check, invalid cross and deselect;
+-- the new_pos it sets is put back, because a local aim would
 -- fire on this side only, and the accepted point goes to the host as
 -- set_tower_point {holder_id, x, y (whole pixels), target_id}, which every
 -- side runs at the same tick (command_exec aim.run). True when it took the
 -- click. After a tw_buy_attack button the click is buy_point_click's.
--- TASK-334: also this game's aim tower with no point check (KRF's Neptune
--- shrine; the game takes any point, game_gui.lua:6455): the same path, no
--- target_id.
+-- Also this game's aim tower with no point check (KRF's Neptune shrine; the
+-- game takes any point): the same path, no target_id.
 function M.aim_click(game_gui, view, button_arg, x, y)
   local sel = game_gui.selected_entity
   local bp = M._buy_point
@@ -608,9 +598,8 @@ function M.try_hook_pickview()
         return
       end
 
-      -- W17A SH-R8: a bag item click never runs the game's fire path
-      -- (game_gui.lua:6491-6502 inserts user_item_* here and fire_item
-      -- writes slot.bag, gold and lives); it goes to the host instead.
+      -- A bag item click never runs the game's fire path (it inserts
+      -- user_item_* and writes slot.bag, gold and lives); it goes to the host.
       if current_mode == (rawget(_G, "GUI_MODE_BAG_ITEM") or "BAG_ITEM") then
         M.bag_item_click(game_gui, x, y)
         return
@@ -618,9 +607,8 @@ function M.try_hook_pickview()
 
       local sel = game_gui.selected_entity
 
-      -- Barracks rally (TASK-071): the game's click code checks the point
-      -- and sets barrack.rally_pos / rally_new on this side only
-      -- (all-desktop/game_gui.lua:6413-6432). Let it run for its checks, flag
+      -- Barracks rally: the game's click code checks the point and sets
+      -- barrack.rally_pos / rally_new on this side only. Let it run for its checks, flag
       -- and sound, put the two fields back, and send the accepted point as
       -- set_rally, which every side applies at the tick it runs.
       if current_mode == (rawget(_G, "GUI_MODE_RALLY_TOWER") or "RALLY_TOWER")
@@ -633,9 +621,8 @@ function M.try_hook_pickview()
           b.rally_pos, b.rally_new = old_pos, old_new
           -- Whole pixels: the host runs its own copy, the client the JSON one.
           -- Rounded toward the ellipse centre on each axis, so a point the
-          -- game accepted stays inside the range command_exec checks (the
-          -- click read pos and range_offset, game_gui.lua:6418; KR1 centres
-          -- are whole numbers).
+          -- game accepted stays inside the range command_exec checks (KR1
+          -- centres are whole numbers).
           local off = sel.tower.range_offset
           local cx, cy = sel.pos.x + off.x, sel.pos.y + off.y
           local rx = p.x > cx and math.floor(p.x) or math.ceil(p.x)
@@ -650,7 +637,7 @@ function M.try_hook_pickview()
         return
       end
 
-      -- Sunray aim (TASK-135): the accepted point goes to the host as
+      -- Sunray aim: the accepted point goes to the host as
       -- set_tower_point.
       if current_mode == (rawget(_G, "GUI_MODE_SELECT_POINT") or "SELECT_POINT")
           and mp_active() and M.aim_click(game_gui, self, button_arg, x, y) then
@@ -680,7 +667,7 @@ function M.try_hook_pickview()
           end
         end
 
-        -- Another player's hero, selected to look at (TASK-361 rule 5): the
+        -- Another player's hero, selected to look at: the
         -- click deselects it and does nothing else; nothing moves.
         if owner_pid and owner_pid ~= local_pid() then
           log.debug("Partner hero deselected: P%d clicked with P%d's hero (%s)",
@@ -703,15 +690,14 @@ function M.try_hook_pickview()
         lockstep.send_move_hero(sel.template_name, wx, wy)
       end
 
-      -- A plain click on J.T.'s ice or dying body goes to the host as `tap`
-      -- (TASK-134).
+      -- A plain click on J.T.'s ice or dying body goes to the host as `tap`.
       if mp_active() and plain_click_mode(current_mode)
           and M.tap_click(game_gui, self, button_arg, x, y) then
         return
       end
 
-      -- Power 3 (KRO, TASK-268): the game's point check reads HUD portrait
-      -- 1's hero (all-desktop/game_gui.lua:6481-6490), P1's on every side.
+      -- Power 3 (KRO): the game's point check reads HUD portrait 1's hero,
+      -- P1's on every side.
       -- Check this player's own hero's ultimate, then put the list back.
       if power_n == 3 and mp_active() then
         local store = game_gui.game and game_gui.game.store
@@ -777,8 +763,7 @@ function M.try_hook_start_level()
 
       log.info("P1 starting level %d mode %d - syncing to P2", level_idx, level_mode)
 
-      -- The level must be open in the host's own co-op save (design rule 8,
-      -- TASK-145); a peer's save never opens or blocks it. Protected so a
+      -- The level must be open in the host's own co-op save; a peer's save never opens or blocks it. Protected so a
       -- broken save can never throw out of the host's click. If it throws,
       -- the level starts.
       if mp_active() then
@@ -798,8 +783,8 @@ function M.try_hook_start_level()
         end
       end
 
-      -- Difficulty (TASK-059): the host's own value at its own click, the
-      -- one start_level hands the level (all-desktop/screen_map.lua:1078).
+      -- Difficulty: the host's own value at its own click, the one
+      -- start_level hands the level.
       -- Unusable (nil, not 1 to 3): both sides play DIFFICULTY_FALLBACK.
       local ce = require("mod.hooks.command_exec")
       local difficulty = type(self.user_data) == "table" and self.user_data.difficulty or nil
@@ -811,7 +796,7 @@ function M.try_hook_start_level()
       end
 
       if mp_active() then
-        -- TASK-387c (fuse.md 4c, H4-H6): each player's hero resolved for
+        -- Each player's hero resolved for
         -- this campaign, never the raw stored selections. Protected: a
         -- failure sends the stored ones as before (one error line).
         local selections
@@ -850,16 +835,16 @@ function M.try_hook_start_level()
             level_difficulty = difficulty,
             hero_selections = selections,
             hero_statuses = hero_statuses,
-            -- TASK-031 case 2: the round id our lockstep.init gives this
+            -- The round id our lockstep.init gives this
             -- level; the client takes it, so both sync starts expect it.
             round_id = (lockstep._sync_round_id or 0) + 1,
-            -- TASK-387c: the host's running game ("kr1", "kr2"); a client
+            -- The host's running game ("kr1", "kr2"); a client
             -- on another one travels there first (command_exec).
             campaign = ce.running_campaign(),
           },
           ts = os.time(),
         }
-        -- W16B (R6): the rebalance descriptor; fail closed, no start without it.
+        -- The rebalance descriptor; fail closed, no start without it.
         local ok_rb, stamped = pcall(function()
           return require("mod.coop.rebal_wire").stamp_start(packet.cmd_data)
         end)
@@ -870,7 +855,7 @@ function M.try_hook_start_level()
           rawset(_G, "_mp_last_ping_frame", rawget(_G, "_mp_frame") or 0)
           return  -- Don't start the level
         end
-        -- TASK-429c: the stage's thunder_level, from the host's own lobby.
+        -- The stage's thunder_level, from the host's own lobby.
         pcall(lockstep.stamp_start_thunder, packet.cmd_data)
         if transport then
           transport.send(protocol.encode(packet))
@@ -928,7 +913,7 @@ function M.try_hook_go_to_map()
         return game_gui._mp_original_go_to_map(self, ...)
       end
       -- Leaving with nobody to ask (not co-op, or the card's "run"): the
-      -- hooks reset as on any exit before TASK-327c (lockstep.reset_hooks).
+      -- hooks reset as on any other exit (lockstep.reset_hooks).
       if not mp_active() or M.request_vote("quit") == "run" then
         rawset(_G, "_mp_reset_hooks_pending", true)
         return game_gui._mp_original_go_to_map(self, ...)
@@ -968,7 +953,7 @@ function M.quit_now(game_gui, why)
 end
 
 --------------------------------------------------------------------------------
--- Votes (TASK-327c; V9 protocol, the host side is 327a)
+-- Votes
 --------------------------------------------------------------------------------
 
 -- Asks the team through the card (mod/ui/vote_card.lua, 327b): "run" when
@@ -985,7 +970,7 @@ function M.request_vote(action, args)
 end
 
 --------------------------------------------------------------------------------
--- Restart (TASK-327c): a click asks the team; a passed vote restarts everyone
+-- Restart: a click asks the team; a passed vote restarts everyone
 --------------------------------------------------------------------------------
 
 -- name -> fn(store, info): a reset to run before game:restart on every side
@@ -994,8 +979,7 @@ function M.add_restart_reset(name, fn)
   M._restart_resets[name] = fn
 end
 
--- Every Restart button calls game_gui:restart_game (all-desktop/
--- game_gui.lua:552, :3941, :4142, :4340; the function :1522).
+-- Every Restart button calls game_gui:restart_game.
 function M.try_hook_restart_game()
   if M._restart_hooked then return end
   if not mp_active() then return end
@@ -1034,7 +1018,7 @@ function M.run_restart(info)
     local ok, err = pcall(M._restart_resets[name], store, info)
     if not ok then log.error("RESTART reset %s failed: %s", name, tostring(err)) end
   end
-  -- TASK-486: game:restart empties the store (all/simulation.lua:11-25); every
+  -- game:restart empties the store; every
   -- player's hero is spawned again, with its intro and play lock, as at a level
   -- entry (lockstep.reset_hooks).
   local ok_h, err_h = pcall(hero_spawn.reset_hero_spawning)
@@ -1044,7 +1028,7 @@ function M.run_restart(info)
   M._restart_executing = true
   local ok, err = pcall(original, game_gui)
   M._restart_executing = false
-  -- W16B (TASK-712 R8): game:restart reset player_gold and the entities
+  -- game:restart reset player_gold and the entities
   -- after the "rebal" reset ran; the floor lift and hero sweep again.
   if ok then pcall(function() require("mod.coop.rebal_wire").post_restart(store) end) end
   log.info("RESTART run epoch=%s by P%s: %d resets, %s", tostring(info.epoch),
@@ -1056,9 +1040,8 @@ end
 -- Hero Room Hook
 --------------------------------------------------------------------------------
 
--- TASK-667: Frontiers' and Origins' own room (HeroRoomView) has no
--- select_hero: its Select is select_but.on_click (all-desktop/
--- screen_map.lua:5374), which sets heroes.selected (:5394) and saves the
+-- Frontiers' and Origins' own room (HeroRoomView) has no select_hero: its
+-- Select is select_but.on_click, which sets heroes.selected and saves the
 -- slot. The select_hero flow below for it: a hero another player holds is
 -- blocked, else the room's own Select, then the pick for the running game.
 -- Only the game's own class (a hero_pages page is a private-env copy that
@@ -1140,7 +1123,7 @@ function M.try_hook_hero_room()
       if mp_active() and name then
         hero.set_player_hero(local_pid(), name)
         lockstep.send_hero_select(name)
-        -- TASK-387c (fuse.md 4c H1/H3): the current pick, sent ahead with
+        -- The current pick, sent ahead with
         -- this campaign as its home pick.
         local ok_p, err_p = pcall(function()
           require("mod.coop.hero_picks").on_local_pick(name)
@@ -1158,7 +1141,7 @@ function M.try_hook_hero_room()
       if mp_active() then
         hero.set_player_hero(local_pid(), nil)
         lockstep.send_hero_select("")
-        -- TASK-387c r3 (WARDEN-295 1): no current pick any more (4c H1).
+        -- No current pick any more.
         local ok_d, err_d = pcall(function()
           require("mod.coop.hero_picks").on_local_deselect()
         end)
@@ -1178,11 +1161,10 @@ end
 -- Wave Controls Hook (play lock: flag click, next-wave button, hotkey)
 --------------------------------------------------------------------------------
 
--- TASK-361 (docs/design/hero-select-key.md rules 1, 3, 4): in multiplayer
--- SPACE clicks this player's own portrait (hero.own_portrait), never
--- heroes[1] as the game's key does (all-desktop/game_gui.lua:990-993). The
--- key path skips the disabled check a mouse click gets, so a portrait the
--- game disabled on death (:2013-2021) does nothing here. Returns true when
+-- In multiplayer SPACE clicks this player's own portrait (hero.own_portrait),
+-- never heroes[1] as the game's key does. The key path skips the disabled
+-- check a mouse click gets, so a portrait the game disabled on death does
+-- nothing here. Returns true when
 -- the key was SPACE and is handled; hero_1/hero_2 stay the game's (portrait
 -- N = player N's hero; the pickview hook guards moves).
 function M.hero_key(gui, key, isrepeat)
@@ -1190,7 +1172,7 @@ function M.hero_key(gui, key, isrepeat)
       or key ~= (rawget(_G, "KEYPRESS_SPACE") or "space") then
     return false
   end
-  -- The game's chain tries an enabled power with that key first (:984-989).
+  -- The game's chain tries an enabled power with that key first.
   local ks = gui.key_shortcuts or {}
   for n = 1, 3 do
     local btn = gui["power_" .. n]
@@ -1272,7 +1254,7 @@ function M.intercept_wave_trigger()
 
     local store = game_gui.game.store
     -- A call held until this side offers its group arms the flag here, with
-    -- its guard, so the check below doesn't take it for a click (TASK-124).
+    -- its guard, so the check below doesn't take it for a click.
     require("mod.hooks.command_exec").apply_held_wave_call(store)
     if store.send_next_wave == true then
       local exec_until = rawget(_G, "_mp_wave_exec_until") or 0
@@ -1287,7 +1269,7 @@ function M.intercept_wave_trigger()
       end
 
       -- No group offered: nothing would consume the flag, so drop it rather
-      -- than call whatever group comes next (TASK-124).
+      -- than call whatever group comes next.
       local offered = store.next_wave_group_ready
       if type(offered) ~= "table" then
         store.send_next_wave = false
@@ -1314,15 +1296,15 @@ end
 
 -- The pending start comes from a checked start_battle (command_exec ready
 -- path): {idx, mode, difficulty}. It starts on the host's difficulty or not
--- at all (TASK-059); _mp_start_executing is reset outside the pcall. It is
--- kept while there is no map yet or the map is on its way, and taken once
--- the map is the active screen (TASK-111); anywhere else the start refuses.
+-- at all; _mp_start_executing is reset outside the pcall. It is kept while
+-- there is no map yet or the map is on its way, and taken once the map is
+-- the active screen; anywhere else the start refuses.
 -- `at` is the os.clock of its packet (command_exec.held_start_ok).
 function M.check_pending_level_start()
   local pending = rawget(_G, "_mp_pending_level")
   if not pending then return end
   local ce = require("mod.hooks.command_exec")
-  -- Dropped once its co-op session is over or it is too old (S111-4).
+  -- Dropped once its co-op session is over or it is too old.
   local held = type(pending) == "table" and pending or {}
   if not ce.held_start_ok(held.at, held.idx, "pending") then
     rawset(_G, "_mp_pending_level", nil)
@@ -1349,31 +1331,20 @@ function M.check_pending_level_start()
 end
 
 --------------------------------------------------------------------------------
--- Harasser dodge wedge (TASK-233; vanilla Origins, both sides)
+-- Harasser dodge wedge (vanilla Origins, both sides)
 --------------------------------------------------------------------------------
 
--- Origins source, decompiled from the exe (kr3/... and KRO's own all/...;
--- the game's bytecode lines, as in tracebacks, are marked "bc"):
--- enemy_twilight_elf_harasser.update (kr3/game_scripts.lua:9778-9920, bc
--- 8903-9021) dodges only when `dodge.active and vis.bans ~= F_ALL` (:9792),
--- else it walks with SU.y_enemy_walk_until_blocked(..., function() return
--- this.dodge.active end) (:9875, bc 8983-8986). That walk returns false
--- before any step or yield while the function is true (all/script_utils.lua
--- :2753-2765), and the script's `if not cont` arm has no yield, so the loop
--- never yields and the game hangs (TASK-231/232; the watchdog's traceback
--- was at bc 8984). The state arises in one tick: a soldier's hit sets
--- dodge.active (all/script_utils.lua:131-147, unit_dodges), and a mage
--- bolt's alter reality (kr3/game_scripts.lua:15296-15300) queues
--- mod_teleport_mage on the harasser. The teleport's queue sets vis.bans =
--- F_ALL at once (all/scripts.lua:5714-5735), but its stun comes only with
--- the insert at the next tick (:5753-5765), and the harasser's coroutine
--- runs after both in that tick. The guard: in exactly that state, on every
--- side (the client inserts its own mod_teleport_mage and runs its harasser
--- copies' scripts too), the walk yields one tick and returns false as the
--- game's would. By
--- the next tick the teleport's stun holds the harasser, and its end (or a
--- refused insert's dequeue, :5737-5751) puts the bans back, so the game's
--- own dodge branch runs then.
+-- enemy_twilight_elf_harasser.update dodges only when `dodge.active and
+-- vis.bans ~= F_ALL`, else it walks with SU.y_enemy_walk_until_blocked(...,
+-- function() return this.dodge.active end). That walk returns false before
+-- any step or yield while the function is true, and the script's `if not
+-- cont` arm has no yield, so the loop never yields and the game hangs. The
+-- state arises in one tick: a soldier's hit sets dodge.active, and a mage
+-- bolt's alter reality queues mod_teleport_mage, whose queue sets vis.bans =
+-- F_ALL at once but whose stun comes only with the insert next tick. The
+-- guard: in exactly that state, on every side, the walk yields one tick and
+-- returns false as the game's would. By the next tick the teleport's stun
+-- holds the harasser, and its end puts the bans back.
 local HARASSER = "enemy_twilight_elf_harasser"
 
 -- The harasser's script would spin here: dodge waiting, every ban set, not
@@ -1412,7 +1383,7 @@ function M.try_hook_dodge_walk()
     return SU._mp_original_walk_until_blocked(store, this, ignore_soldiers, func)
   end
   SU.y_enemy_walk_until_blocked = guard
-  -- CM8 (TASK-314, S314T3-1): the function built here is the guard;
+  -- The function built here is the guard;
   -- mod/coop/guards.lua puts it back when something replaces it, and a
   -- co-op level is refused while it is missing.
   local gok, guards = pcall(require, "mod.coop.guards")
@@ -1421,7 +1392,7 @@ function M.try_hook_dodge_walk()
   end
 end
 
--- CM8 (S314T3-2): when addons.lua's love.update wrapper has stopped (a
+-- When addons.lua's love.update wrapper has stopped (a
 -- script replaced love.update), its guard check runs from here, and
 -- guards.lua counts frame_check as a missing guard.
 function M.guard_watchdog()
@@ -1433,20 +1404,17 @@ function M.guard_watchdog()
 end
 
 --------------------------------------------------------------------------------
--- KRO L17 Malik's cage (TASK-337b-1)
+-- KRO L17 Malik's cage
 --------------------------------------------------------------------------------
 -- Power 1 on the cage's thunder_rect while it is ready frees Malik:
--- malik_slave_controller.fn_can_power (kr3/game_scripts.lua :22435-22443)
--- sets got_thunder as a side effect of the point check, and its update
--- (:22472-22530) then frees him and inserts hero_baby_malik (:22567). The
--- level asks it (kr3/data/levels/level17.lua:20-24), and the game asks the
--- level while the clicker's GUI checks the point (all-desktop/game_gui.lua
--- :6470; power_thunder_control.can_select_point, kr3/game_scripts.lua
--- :18179), so in co-op it would free him on the clicker's side only. In
+-- malik_slave_controller.fn_can_power sets got_thunder as a side effect of
+-- the point check, and its update then frees him and inserts
+-- hero_baby_malik. The game asks the level while the clicker's GUI checks
+-- the point, so in co-op it would free him on the clicker's side only. In
 -- multiplayer the level's check keeps got_thunder as it was
 -- (try_hook_cage_check), and command_exec's use_power_1 run calls
 -- M.free_cage at the net tick on every side. The autotest's point test
--- (actions.lua power_point_test) reads through M.cage_kept always.
+-- reads through M.cage_kept always.
 local CAGE_CONTROLLER = "malik_slave_controller"
 local CAGE_LEVELS = { kr3 = 17 }                 -- game -> level with a cage
 -- The GUI's test before it asks the level (all-desktop/game_gui.lua:6470).
@@ -1456,7 +1424,7 @@ local CAGE_TERRAIN_FAERIE = 1024                 -- all/constants.lua:197
 local CAGE_PATH_WIDTH = 1.4285714285714286       -- game_gui.lua:6470
 
 -- The cage controller of store's level, or nil (other games and levels, or
--- freed: its script removes it, kr3/game_scripts.lua :22584).
+-- freed: its script removes it).
 local function cage_controller(store)
   if type(store) ~= "table" or type(store.entities) ~= "table" or profile.is_kr1()
       or store.level_idx ~= CAGE_LEVELS[profile.game()] then
@@ -1509,11 +1477,10 @@ local function is_finite(v)
 end
 
 -- use_power_1's run on every side at the net tick (command_exec): (wx, wy)
--- in the cage's thunder_rect (V.is_inside, klua/vector.lua:62) and the
--- click's test (no cliff or faerie cell, no power-1 path node near, so the
--- GUI would ask the level) set got_thunder, whatever ready_to_free is. The
--- cage reads got_thunder only inside a ready window (kr3/game_scripts.lua
--- :22476-22478, :22511-22521), so a side that runs the cast after its
+-- in the cage's thunder_rect and the click's test (no cliff or faerie cell,
+-- no power-1 path node near, so the GUI would ask the level) set got_thunder,
+-- whatever ready_to_free is. The cage reads got_thunder only inside a ready
+-- window, so a side that runs the cast after its
 -- window (a late command, or a click in the window's last ticks) frees
 -- Malik at the start of its next one; every side ends freed. True when
 -- got_thunder is set.
@@ -1558,13 +1525,13 @@ end
 --------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------------
--- TASK-702: KR1's 5-slot hero skills (mod/content/kr1_hero_skills.lua)
+-- KR1's 5-slot hero skills (mod/content/kr1_hero_skills.lua)
 --------------------------------------------------------------------------------
 
 local KR1_SKILLS_LOAD_KEY = "_mp_kr1_skills_original_load"   -- E field: the game's E:load
 local REBAL_LOAD_KEY = "_mp_rebal_original_load"   -- E field: E:load under the rebal wrap
 -- msgs tables already given the KR1 skill strings (a game switch puts in a
--- fresh one, fuse_switch commit:strings; TASK-665).
+-- fresh one).
 M._kr1_strings_done = setmetatable({}, { __mode = "k" })
 
 local function kr1_skills_mod()
@@ -1572,16 +1539,15 @@ local function kr1_skills_mod()
   return ok and type(ks) == "table" and ks or nil
 end
 
--- TASK-710 G3: Classic Co-op keeps KR1's shipped hero skills: no E:load
+-- Classic Co-op keeps KR1's shipped hero skills: no E:load
 -- hook, no skill strings, and a hook already in place patches nothing.
 local function classic_rules_on()
   local ok, on = pcall(function() return require("mod.coop.classic_rules").active() end)
   return ok and on == true
 end
 
--- R4.1 on the templates of one E:load (each makes a new entities table,
--- all/entity_db.lua:12-26: the map's at screen_map.lua:204, a level's at
--- systems.lua:63), KR1 only. CC as game_templates.lua:76 has it.
+-- The skill templates on one E:load (each makes a new entities table: the
+-- map's and each level's), KR1 only.
 local function patch_kr1_templates(E)
   if not profile.is_kr1() or type(E.entities) ~= "table" or classic_rules_on() then return end
   local ks = kr1_skills_mod()
@@ -1626,9 +1592,9 @@ function M.try_hook_kr1_skills()
   end
 end
 
--- W16B (TASK-712): wraps E:load once, in every ruleset, so each new entities
--- table gets the rebalance templates (okr) or stays vanilla (Classic) right
--- after the load and before UP:patch_templates (all/systems.lua:63-72). Only
+-- Wraps E:load once, in every ruleset, so each new entities table gets the
+-- rebalance templates (okr) or stays vanilla (Classic) right after the load
+-- and before UP:patch_templates. Only
 -- tables loaded after the hook: a running level's upgraded ones are kept.
 function M.try_hook_rebal_templates()
   local E = package.loaded["entity_db"]
@@ -1646,24 +1612,15 @@ function M.try_hook_rebal_templates()
 end
 
 --------------------------------------------------------------------------------
--- W17A (TASK-715 / TASK-718): shop, bag and gems hooks
+-- Shop, bag and gems hooks
 --------------------------------------------------------------------------------
 
-local SHOP_RULESET_OKR = "okr"   -- save_sync RULESET_OKR
-
--- SH-R13: the shop, bag and gems are on only in a One Kingdom session whose
--- ruleset latched for this store (save_sync _store_ruleset, set at game
--- start) is okr; the live value only when nothing was latched. Off on a
--- throw (fail closed).
+-- The shop, bag and gems follow shop_gems.session_shop_on (okr
+-- latched for this store, and a One Kingdom holding Frontiers or a co-op
+-- session in the Frontiers exe). Off on a throw (fail closed).
 local function shop_store_on(store)
   local ok, on = pcall(function()
-    local fuse = require("mod.coop.fuse")
-    if fuse.joined == nil then return false end
-    local ss = package.loaded["mod.coop.save_sync"]
-    local latched = type(ss) == "table" and type(ss._store_ruleset) == "table"
-      and type(store) == "table" and ss._store_ruleset[store] or nil
-    if latched ~= nil then return latched == SHOP_RULESET_OKR end
-    return not fuse.is_classic()
+    return require("mod.coop.shop_gems").session_shop_on(store)
   end)
   return ok and on == true
 end
@@ -1673,7 +1630,7 @@ local function level_store()
   return type(game) == "table" and type(game.store) == "table" and game.store or nil
 end
 
--- SH-R8: the selected bag item at a map click goes to the host as a request
+-- The selected bag item at a map click goes to the host as a request
 -- (mod/net/shop_item); nothing local is inserted, spent or credited. Classic
 -- Co-op has no bag: the click is dropped.
 function M.bag_item_click(game_gui, x, y)
@@ -1701,9 +1658,8 @@ function M.bag_item_click(game_gui, x, y)
   if not ok then log.error("[SHOP] bag item %s not sent: %s", item, tostring(err):sub(1, 120)) end
 end
 
--- SH-R8 belt: in co-op BagButton:fire_item (game_gui.lua:2663-2772: slot.bag,
--- storage:save_slot, player_gold, lives, boss lives_cost templates) never
--- runs; only its deselect. Per bag_button object (game_gui:init makes a new
+-- Belt and braces: in co-op BagButton:fire_item (slot.bag, save_slot,
+-- player_gold, lives) never runs; only its deselect. Per bag_button object (game_gui:init makes a new
 -- one each level), the original kept on it. Classic: the button is hidden.
 local function guarded_fire_item(self, ...)
   if not mp_active() then return rawget(self, "_mp_original_fire_item")(self, ...) end
@@ -1723,12 +1679,10 @@ function M.try_guard_bag_button()
   if not bb.hidden and not shop_store_on(level_store()) then bb.hidden = true end
 end
 
--- Bag item pointers (W17A item 3): the game installs them only when premium
--- and only for KRF (game_gui.lua:4628-4658, `IS_KR2 or IS_KR2`; KRO gets {}).
--- {item, pointer frame, pointer style}: 1-6 are KRF's frames
--- (pointer_bag_item_000N is item N, game_gui.lua:4630-4655), 7-12 the mod's
--- Origins frames (mod/content/shop_kro_atlas.lua) in the iap_data order of
--- the engine audit section 2.
+-- Bag item pointers: the game installs them only when premium and only for
+-- KRF (`IS_KR2 or IS_KR2`; KRO gets {}). {item, pointer frame, pointer
+-- style}: 1-6 are KRF's frames (pointer_bag_item_000N is item N), 7-12 the
+-- mod's Origins frames (mod/content/shop_kro_atlas.lua) in iap_data order.
 local BAG_POINTERS = {
   { "atomic_bomb", "pointer_bag_item_0001", "area" },
   { "atomic_freeze", "pointer_bag_item_0002", "area" },
@@ -1744,7 +1698,7 @@ local BAG_POINTERS = {
   { "gem_timewarp", "kro_pointer_bag_item_0012", "area" },
 }
 local BAG_POINTER_BASES = { point = "pointer_point_orange", area = "pointer_area_orange" }
-local BAG_POINTER_FRAMES = 10   -- pointer_*_orange_0001..0010 (game_gui.lua:4576-4596)
+local BAG_POINTER_FRAMES = 10   -- pointer_*_orange_0001..0010
 
 local function frame_known(name)
   local I = package.loaded["klove.image_db"]
@@ -1752,8 +1706,8 @@ local function frame_known(name)
 end
 
 -- One animated base with the item frame as its child, as
--- MousePointer:initialize builds pb_point / pb_area (game_gui.lua:4573-4601);
--- update_pointer sets the child's image per item (:4673-4680).
+-- MousePointer:initialize builds pb_point / pb_area; update_pointer sets the
+-- child's image per item.
 local function bag_pointer_view(prefix, item_frame)
   local KImageView, V = rawget(_G, "KImageView"), rawget(_G, "V")
   local pb = KImageView:new(prefix .. "_0001")
@@ -1798,12 +1752,10 @@ function M.try_install_bag_pointers()
   log.info("[SHOP] bag pointers: %d added", added)
 end
 
--- W19-01: a shop item's script emits its overlay signal on every game; the
--- game_gui handler looks its overlay layer up (wid = game_gui.window:ci,
--- game_gui.lua:77-79, freeze :267-298, bomb :300-321, timewarp :323-354,
--- wrath :356-383) and indexes it. A game whose GUI has no such layer threw
--- in the item's coroutine (live game_gui.lua:239/255/263/283). Such an emit
--- is a no-op now; with the layer present it runs as before. The original
+-- A shop item's script emits its overlay signal on every game; the game_gui
+-- handler looks its overlay layer up (freeze, bomb, timewarp, wrath) and
+-- indexes it. A game whose GUI has no such layer threw in the item's
+-- coroutine. Such an emit is a no-op now; with the layer present it runs as before. The original
 -- emit is kept on the signal module.
 local ITEM_OVERLAY_LAYERS = {
   ["atomic-freeze-starts"] = "layer_user_item_freeze",
@@ -1841,10 +1793,9 @@ function M.try_guard_item_overlays()
   log.info("[SHOP] item overlay signals guarded")
 end
 
--- SH-R15: no real-money or ad path is reachable while the mod runs. The
--- gems store (shop_views.lua:17-118), its IAP buy and rewarded ad
--- (:579-588, :546-577) do nothing, and the shop's more-gems button
--- (:184-190) is hidden each time the shop shows. Originals kept on each
+-- No real-money or ad path is reachable while the mod runs. The gems store,
+-- its IAP buy and rewarded ad do nothing, and the shop's more-gems button is
+-- hidden each time the shop shows. Originals kept on each
 -- class (rawset: not a declared method).
 local IAP_BLOCKS = {
   { "GemsStoreView", "show" },
@@ -1890,13 +1841,11 @@ function M.try_block_iap()
   end
 end
 
--- G5 (TASK-715 finish line 5): vanilla enemy-drop gems never reach slot.gems
--- in One Kingdom co-op. wave_spawn:init sets store.gems_per_wave
--- (systems.lua:345-352); at 0 every carrier gets floor(0 * ...) = 0 gems
--- (:303-304), so the death add and show-gems-reward (:1084-1087) never run
--- and the victory/defeat adds (:181, :238) add 0. The spawner's math.random
--- and km.rand_sign calls (:258, :262, :304) still run as before. Endless
--- adds straight to gems_collected (:422-424), so that is held at 0 too.
+-- Vanilla enemy-drop gems never reach slot.gems in One Kingdom co-op.
+-- wave_spawn:init sets store.gems_per_wave; at 0 every carrier gets 0 gems,
+-- so the death add and show-gems-reward never run and the victory/defeat adds
+-- add 0. The spawner's math.random and km.rand_sign calls still run as
+-- before. Endless adds straight to gems_collected, so that is held at 0 too.
 M._gems_off_logged = setmetatable({}, { __mode = "k" })
 
 function M.stop_carrier_gems()
@@ -1915,10 +1864,9 @@ function M.stop_carrier_gems()
   end
 end
 
--- W17A item 5: the host pays the level's gems through mod/net/shop_item on
--- its game-victory / game-defeat (systems.lua:240, :202, both pass store).
--- Once per store and restart count: game:restart keeps the store
--- (all/game.lua:186-200).
+-- The host pays the level's gems through mod/net/shop_item on its
+-- game-victory / game-defeat. Once per store and restart count:
+-- game:restart keeps the store.
 M._gems_paid = setmetatable({}, { __mode = "k" })
 
 local function host_gem_payout(store, won)
@@ -1927,14 +1875,14 @@ local function host_gem_payout(store, won)
   if M._gems_paid[store] == run or not shop_store_on(store) then return end
   M._gems_paid[store] = run
   local ok, err = pcall(function()
-    -- F-1 (W17C audit): lockstep is the 3rd argument; without it the
+    -- lockstep is the 3rd argument; without it the
     -- function returns nil and sends nothing.
     require("mod.net.shop_item").host_broadcast_gems(store, won, lockstep)
   end)
   if not ok then log.error("[GEMS] host payout not sent: %s", tostring(err):sub(1, 120)) end
 end
 
--- S17C-3: shop_item's own level-end step on every side (a held award paid
+-- shop_item's own level-end step on every side (a held award paid
 -- at this side's own result), when the build has it.
 local function local_gem_level_end(store, won)
   if not mp_active() or type(store) ~= "table" or not shop_store_on(store) then return end
@@ -1973,7 +1921,7 @@ function M.try_hook_gem_payout()
   end
 end
 
--- TASK-713: the top gold bar (mod/ui/top_gold_bar), when the build has it.
+-- The top gold bar (mod/ui/top_gold_bar), when the build has it.
 -- Installed once with the wallet providers (no players while gold is off,
 -- so the game's HUD stays as it is) and a sender for gifts; updated every
 -- frame in a level.

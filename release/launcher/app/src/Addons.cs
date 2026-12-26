@@ -1,4 +1,4 @@
-// The launcher's Addons list (TASK-259 step 3; docs/design/addons-and-versions.md R4).
+// The launcher's Addons list.
 //
 // A read-only twin of the mod's scan (mod/coop/addons.lua): the same rally-addons folder in
 // the game's save folder, the same addon.json and enabled.json rules, the same kinds and the
@@ -42,7 +42,7 @@ namespace CoopLauncher
             public int MaxFiles = 4096;                             // M.MAX_FILES
             public int MaxEntries = 8192;                           // M.MAX_ENTRIES
             public int MaxDepth = 16;                               // M.MAX_DEPTH
-            // M.MAX_HASH_BYTES. 192 MB (owner, TASK-314): ReBBBorn's changed files are about
+            // M.MAX_HASH_BYTES. 192 MB: ReBBBorn's changed files are about
             // 155-180 MB (estimated from its public listing; no local copy). The session budget
             // below still bounds the startup check as a whole.
             public long MaxHashBytes = 192L * 1024 * 1024;
@@ -64,13 +64,13 @@ namespace CoopLauncher
             public string Kind;      // look | rules | refused | unchecked
             public string Why;       // for refused and unchecked
             internal List<long> Sizes = new List<long>();   // file sizes in path order, for the size caps
-            // TASK-314: the PIN1 pin of the files as they are now (null when not worked out in
+            // The PIN1 pin of the files as they are now (null when not worked out in
             // this list: past the list's hash budget, or not Look/Rules), whether it is on the
-            // Tested list, and why Rally won't turn it on (SEC8, SEC10, MZ), or null.
+            // Tested list, and why Rally won't turn it on (names, extensions, MZ), or null.
             public string Pin;
             public bool Tested;
             public string Blocked;
-            // SEC4: the kind the files give before any consent check, and whether the addon is on
+            // The kind the files give before any consent check, and whether the addon is on
             // but refused because its kind or files changed since the yes (the page asks again).
             public string RawKind;
             public bool Reconsent;
@@ -78,7 +78,7 @@ namespace CoopLauncher
             internal List<string> Files = new List<string>();             // its files in path order
         }
 
-        // ---------- addon.json and enabled.json: the shared rules (TASK-259 Log, S259L-1) ----------
+        // ---------- addon.json and enabled.json: the shared rules ----------
         // T. Text rules (addon.json and enabled.json). A file that breaks any rule is unreadable.
         //   T1. Read at most 65,536 bytes. A longer file is unreadable.          (ReadJson)
         //   T2. The bytes must be well-formed UTF-8 (RFC 3629): no overlong forms, no
@@ -90,7 +90,7 @@ namespace CoopLauncher
         //       string = ", then zero or more bytes that are not " and not 0x00-0x1F, then ".
         //       addon.json = ws { ws } ws, or ws { ws member (ws , ws member)* ws } ws,
         //         where member = string ws : ws string.
-        //       enabled.json (E2, TASK-314 SEC4) = ws [ ws ] ws, or
+        //       enabled.json (E2) = ws [ ws ] ws, or
         //         ws [ ws object (ws , ws object)* ws ] ws, where object is the addon.json grammar.
         //   T6. In any object, a key that appears twice (byte-equal) makes the file unreadable.
         //       In addon.json, keys other than id, name and version are allowed and ignored.
@@ -218,13 +218,13 @@ namespace CoopLauncher
             return Encoding.ASCII.GetBytes(text.Append("]\n").ToString());
         }
 
-        // F2 (TASK-563 part B, TASK-565): addons.lua's manifest() keeps a name only when
+        // addons.lua's manifest() keeps a name only when
         // mod/net/name_filter.lua's sanitize(name, nil, MAX_NAME) gives it back unchanged. So a
         // name is refused when it isn't valid UTF-8, holds a C0 control or DEL (Lua %c, ASCII only
         // in LuaJIT), is "[unknown]", holds a code point in name_filter's M.DROP, has more than
         // MARKS_MAX combining marks in a row (M.MARKS: U+0300-036F, U+1AB0-1AFF, U+1DC0-1DFF,
         // U+20D0-20FF and U+FE20-FE2F, all 5 blocks counted together), or holds nothing but the
-        // spaces has_visible strips and those marks (TASK-594/595). cut_chars never cuts:
+        // spaces has_visible strips and those marks. cut_chars never cuts:
         // MAX_NAME bytes are at most MAX_NAME characters.
         // NameDrop is M.DROP and NameMarks is M.MARKS range by range; change both together.
         static readonly int[][] NameDrop = {
@@ -338,10 +338,10 @@ namespace CoopLauncher
         static bool IsLink(FileSystemInfo f) { return (f.Attributes & FileAttributes.ReparsePoint) != 0; }
 
         // isLink: tests stand in for a real link (the launcher never makes one).
-        // pins: also work out each Look and Rules addon's PIN1 pin (TASK-314), Rules ones within
+        // pins: also work out each Look and Rules addon's PIN1 pin, Rules ones within
         // the session hash budget in list order.
         // consent: check each enabled addon against its enabled.json entry as the game does
-        // (SEC4). false gives the kinds the files alone decide; the switch uses that, so an
+        // false gives the kinds the files alone decide; the switch uses that, so an
         // addon whose kind changed can be asked again.
         public static Report Scan(string saveFolder, Limits lim = null, Func<FileSystemInfo, bool> isLink = null, bool pins = true, bool consent = true)
         {
@@ -389,7 +389,7 @@ namespace CoopLauncher
             // folders, no addon is looked at and every addon is off for the session. Items are
             // files and folders. Every folder counts, whatever its name and wherever it resolves.
             // Exactly 64 folders, or exactly 8,192 items, is still fine. So the folder is read
-            // only up to one item past the cap (S259L-3).
+            // only up to one item past the cap.
             var items = new List<FileSystemInfo>();
             try
             {
@@ -421,7 +421,7 @@ namespace CoopLauncher
                 if (isLink(d)) { r.Others.Add(new Other { Folder = d.Name, Why = "a link, which the launcher doesn't follow" }); continue; }
                 Addon a;
                 try { a = LookAt(d, enabled, lim, isLink); }
-                catch (Exception ex) { if (!IsReadError(ex)) throw; r.Others.Add(new Other { Folder = d.Name, Why = "unreadable" }); continue; }   // S259L-4
+                catch (Exception ex) { if (!IsReadError(ex)) throw; r.Others.Add(new Other { Folder = d.Name, Why = "unreadable" }); continue; }
                 if (a == null) { r.Others.Add(new Other { Folder = d.Name, Why = "not an addon (no valid addon.json)" }); continue; }
                 // look_at and hash_files: only an enabled addon is checked against its entry and
                 // hashed, in folder order, as the game does. A disabled Rules one gets the
@@ -479,10 +479,10 @@ namespace CoopLauncher
         // other entries it had, in order; it is written in grammar E2 (EntriesBytes), which the
         // mod's reader takes as is. A file that isn't valid E2 is left alone.
         //
-        // SEC3 (TASK-314): a Rules addon goes on only when consentPin is the PIN1 pin the consent
+        // A Rules addon goes on only when consentPin is the PIN1 pin the consent
         // screen showed and it equals the pin worked out here from the files as they are now.
-        // Look and Rules addons that break SEC8, SEC10 or the MZ check never go on.
-        // SEC4: turning on writes {id, kind, pin, tested} for the files as they are now. Turning
+        // Look and Rules addons that break the name, extension or MZ check never go on.
+        // Turning on writes {id, kind, pin, tested} for the files as they are now. Turning
         // on an addon that is already on replaces its entry: that is the "ask again" after its
         // kind or files changed.
         public static List<string> SetEnabled(string saveFolder, string id, bool on, Limits lim = null, Func<FileSystemInfo, bool> isLink = null, string consentPin = null)
@@ -633,7 +633,7 @@ namespace CoopLauncher
                 string pin = BitConverter.ToString(h.Hash).Replace("-", "").ToLowerInvariant();
                 if (pin != a.Consent.Pin) { Refuse(a, "its files changed since it was turned on"); a.Reconsent = true; return; }
                 a.Pin = pin;
-                // S314R-1: the tag comes from the Tested list only. The entry's tested flag can be
+                // The tag comes from the Tested list only. The entry's tested flag can be
                 // written by hand, so it is for the game alone.
                 a.Tested = AddonPin.IsTested(pin);
             }
@@ -721,7 +721,7 @@ namespace CoopLauncher
                 var top = stack.Pop();
                 if (top.Value > lim.MaxDepth) return "folders too deep";
                 // The game counts a whole folder's entries before it walks them; read no more than
-                // would pass that count (S259L-3).
+                // would pass that count.
                 var items = new List<FileSystemInfo>();
                 try
                 {
@@ -752,8 +752,8 @@ namespace CoopLauncher
         }
 
         // addons.lua classify: "look" | "rules", or "refused" and why.
-        // Per file, in path order, as the game does: the top-level rules, then SEC8 for each name
-        // part, then two paths that differ only in A-Z case, then the SEC10 extension list. A
+        // Per file, in path order, as the game does: the top-level rules, then bad_component for each name
+        // part, then two paths that differ only in A-Z case, then the extension list. A
         // link is listed by name with a trailing '/' and gets the top-level rules only.
         public static string Classify(IList<string> files, out string why)
         {
@@ -788,7 +788,7 @@ namespace CoopLauncher
             return rules ? "rules" : "look";
         }
 
-        // addons.lua bad_component (SEC8): 1-255 of A-Z a-z 0-9 . _ -, no dot first or last,
+        // addons.lua bad_component: 1-255 of A-Z a-z 0-9 . _ -, no dot first or last,
         // no Windows device name before the first dot.
         static readonly Regex ComponentRx = new Regex(@"^[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant);
         static bool BadComponent(string c)

@@ -711,7 +711,7 @@ class StubInstallTest(InjectorTestCase):
         self.assertEqual(entries.pop("mod/init.lua"), b"return {}\n")
         self.assertEqual(entries.pop("mod/coop/gold.lua"),
                          (self.mod_dir / "coop" / "gold.lua").read_bytes())
-        # TASK-258: the generated version file, over the pins of what was packed.
+        # The generated version file, over the pins of what was packed.
         pins = {"stub/main.lua": self.stub_main.read_bytes(),
                 "stub/overlay.lua": self.stub_overlay.read_bytes(),
                 "mod/init.lua": b"return {}\n",
@@ -890,7 +890,7 @@ class NoGameSourceTest(InjectorTestCase):
         return self.game_dir / "Kingdom Rush.vanilla.exe"
 
 
-import temp_guard  # noqa: E402,F401  TASK-260: refuses unless the temp folder is inside the repo (run_tests.py)
+import temp_guard  # noqa: E402,F401  refuses unless the temp folder is inside the repo (run_tests.py)
 
 if __name__ == "__main__":
     unittest.main()

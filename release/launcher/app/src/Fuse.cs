@@ -1,4 +1,4 @@
-// One Kingdom (TASK-384, docs/design/fuse.md 2d): the two small files the launcher and the mod
+// One Kingdom: the two small files the launcher and the mod
 // share in Linirea's save folder (%APPDATA%\kingdom_rush\). Steam's rungameid takes no
 // arguments, so these carry the request and the progress. Neither holds a Steam id, name or path.
 //
@@ -35,7 +35,7 @@ namespace CoopLauncher
         public const string ProgressName = "mp_fuse_progress.txt";
         public const int MaxProgressBytes = 128;
 
-        // Steam store pages for the store buttons (TASK-297 pattern): fixed ids, the same as
+        // Steam store pages for the store buttons: fixed ids, the same as
         // mod/coop/hop.lua GAMES and mod/ui/hop_panel.lua.
         public static readonly Dictionary<string, int> StoreAppIds = new Dictionary<string, int>
         {
@@ -70,8 +70,8 @@ namespace CoopLauncher
         // The enable rule (fuse.md 2b) as the launcher checks it before writing a request, or null
         // when a One Kingdom session may start. Co-op must be in Linirea and current: with the installer,
         // its status must be "installed" (an out-of-date mod doesn't know mp_fuse) or
-        // "test_build" (TASK-434: Status's testBuild, a whole dev or newer build); without one,
-        // detection's CoopState "ok" is all the launcher can see (WARDEN-275 item 2).
+        // "test_build" (Status's testBuild, a whole dev or newer build); without one,
+        // detection's CoopState "ok" is all the launcher can see.
         public static string RequestRefusal(bool kr1Found, string coopState, bool installer, string modState,
             bool frontiers, bool origins, bool kr1Running)
         {
@@ -79,7 +79,7 @@ namespace CoopLauncher
             if (installer)
             {
                 if (modState == "out_of_date" || modState == "game_updated") return "Update co-op first.";
-                // TASK-434: a whole dev or newer build the player put in may start One Kingdom.
+                // A whole dev or newer build the player put in may start One Kingdom.
                 if (modState != "installed" && modState != ModInstaller.StateTestBuild) return "Install co-op first.";
             }
             else if (coopState != "ok") return "Install co-op first.";
@@ -88,7 +88,7 @@ namespace CoopLauncher
             return null;
         }
 
-        // The button's request (Launcher.FuseRequest) and --test-rally (TASK-402a, TestRun.cs):
+        // The button's request (Launcher.FuseRequest) and --test-rally (TestRun.cs):
         // the enable rule with the installer's own status read now, then the request file.
         // Returns the request's nonce; throws with the refusal.
         public static string Request(ModInstaller mod, FoundGame kr1, bool frontiers, bool origins, out int set)
@@ -99,8 +99,19 @@ namespace CoopLauncher
             if (modState == ModInstaller.StateOutdated && st["testBuild"] is bool && (bool)st["testBuild"]) modState = ModInstaller.StateTestBuild;
             string why = RequestRefusal(found, found ? kr1.CoopState : null, installer, modState, frontiers, origins, found && Detect.IsRunning(kr1));
             if (why != null) throw new InvalidOperationException(why);
+            why = FirstRunRefusal(GameFiles.SaveFolder());
+            if (why != null) throw new InvalidOperationException(why);
             set = SetOf(frontiers, origins);
             return WriteRequest(GameFiles.SaveFolder(), UnixNow(), set);
+        }
+
+        public const string NeverLaunched = "Launch Kingdom Rush once normally first, then close it before hosting One Kingdom or co-op.";
+
+        // The game makes its save folder on its first normal start; until then the request has
+        // nowhere to go. Null when the folder is there.
+        public static string FirstRunRefusal(string saveFolder)
+        {
+            return !string.IsNullOrEmpty(saveFolder) && Directory.Exists(saveFolder) ? null : NeverLaunched;
         }
 
         public static long UnixNow() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }

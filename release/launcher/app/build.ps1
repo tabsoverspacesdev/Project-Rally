@@ -11,25 +11,24 @@
 #   ... -WebView2Dir <folder>   a folder holding the two DLLs
 #   ... -Release       refuse any source but the NuGet package, and refuse to run in a
 #                      checkout: a release is built only by tools\release\make_release.py,
-#                      from a copy of one commit's files (TASK-315)
+#                      from a copy of one commit's files
 #   ... -ReleaseRepo <owner/name>   the GitHub repo whose releases the launcher checks
 #                      for updates (fixed into the exe; without it update checks are off).
 #                      -Release always checks the public repo, tabsoverspacesdev/Project-Rally,
 #                      and refuses any other.
 #   ... -Python <python.exe>   with -Test, the Python that runs tests\cross_check.py
 #                      (default: the first python.exe on PATH, outside WindowsApps)
-#   ... -Friends       a dev build with the Friends tab (TASK-313) in it, to test the kept
+#   ... -Friends       a dev build with the Friends tab in it, to test the kept
 #                      code; refused with -Release. Only $ShipFriends below ships it.
 #   ... -TestRun       a test build for the rig with --test-install, --test-remove,
-#                      --test-rally and --test-uninstall (src\TestRun.cs, TASK-402a,
-#                      TASK-423); refused with -Release. Every other
-#                      build fails if its exe holds a $TestRunTokens name (S402a-1).
+#                      --test-rally and --test-uninstall (src\TestRun.cs); refused with
+#                      -Release. Every other build fails if its exe holds a $TestRunTokens name.
 #   ... -TestFeed http://127.0.0.1:<port>   with -TestRun and -ReleaseRepo only: update
 #                      checks read the self-update kit's feed there instead of GitHub
-#                      (TASK-176, tools\release\selfupdate_kit.py). Kept in
+#                      (tools\release\selfupdate_kit.py). Kept in
 #                      BuildInfo.TestFeedBase, which only a -TestRun build has.
 #
-# Co-op install (TASK-197): the launcher installs the mod itself (src\StubInstall.cs,
+# Co-op install: the launcher installs the mod itself (src\StubInstall.cs,
 # a port of tools\inject_mod.py's stub mode); players need no Python. Its payload is
 # copied next to the exe: mod\**.lua minus the dead code a release leaves out
 # ($notShipped), mod\assets\*.png (raw bytes), and stub\main.lua + stub\overlay.lua
@@ -57,7 +56,7 @@ param(
     [string]$TestFeed
 )
 $ErrorActionPreference = 'Stop'
-# TASK-379: the one switch for the Friends tab (TASK-313), off until Discord linking and Steam
+# The one switch for the Friends tab, off until Discord linking and Steam
 # friends work. While it is $false a build has none of it: the C# behind `#if FRIENDS` is not
 # compiled, and each "#if FRIENDS" ... "#endif FRIENDS" block in ui\ is cut from build\ui. The
 # build then checks that neither the exe nor build\ui holds a friends name ($FriendsTokens).
@@ -66,7 +65,7 @@ $ShipFriends = $false
 if ($Release -and $Friends) { throw "-Friends is for dev builds only; a release has the Friends tab only through `$ShipFriends in build.ps1" }
 $withFriends = $ShipFriends -or $Friends
 if ($Release -and $TestRun) { throw "-TestRun is for test builds only; a release never has the test flags (S402a-1)" }
-# TASK-176: the kit's loopback feed, only in a -TestRun build, only http://127.0.0.1:<port>.
+# The self-update kit's loopback feed, only in a -TestRun build, only http://127.0.0.1:<port>.
 if ($PSBoundParameters.ContainsKey('TestFeed')) {
     if ($Release -or -not $TestRun) { throw "-TestFeed needs -TestRun; a release or a player's build never reads a test feed" }
     if (-not $ReleaseRepo) { throw "-TestFeed needs -ReleaseRepo (the feed serves that repo's releases)" }
@@ -74,7 +73,7 @@ if ($PSBoundParameters.ContainsKey('TestFeed')) {
 }
 $here = $PSScriptRoot
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $here '..\..\..'))
-# A release packs exactly one commit's files (TASK-315). tools\release\make_release.py copies
+# A release packs exactly one commit's files. tools\release\make_release.py copies
 # them out of the commit, blob by blob, into a folder with no .git and runs this script there.
 # In a checkout (a .git folder, or a worktree's .git file) the working tree's files, committed
 # or not, would go in instead, so -Release refuses before anything is deleted or built.
@@ -169,7 +168,7 @@ Copy-Item $wv.Core, $wv.Loader $out
 $wv = [pscustomobject]@{ Core = (Join-Path $out 'Microsoft.Web.WebView2.Core.dll'); Loader = (Join-Path $out 'WebView2Loader.dll'); Source = $wv.Source; Package = $wv.Package }
 Assert-WebView2 $wv
 # Pinned into the exe too: it opens its window only beside these exact DLLs, else it runs
-# setup (Setup.Needed, S257-1).
+# setup (Setup.Needed).
 $wvCoreSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $wv.Core).Hash
 $wvLoaderSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $wv.Loader).Hash
 
@@ -206,9 +205,9 @@ $notShipped = @('mod/net/lockstep_old.lua', 'mod/net/steam_client.lua', 'mod/net
                 'mod/net/steam_messages_v2.lua', 'mod/ui/drawing_demo.lua')
 # export_public TEST_ONLY: left out of every build but -TestRun, which the rig installs and
 # needs the start gold (and --mp-fuse-hide's mask) from. Kept out of $notShipped on purpose:
-# the rig reads that list to pick its install route. -Release never has -TestRun (line 68).
+# the rig reads that list to pick its install route. -Release never has -TestRun.
 $testRunOnly = @('mod/autotest/start_gold.lua', 'mod/autotest/mount_mask.lua')
-# TASK-441j: the rest of mod/autotest is test-run-only too, left out by rule (export_public.py
+# The rest of mod/autotest is test-run-only too, left out by rule (export_public.py
 # test_only), all but the two files init.lua requires on every launch (AUTOTEST_RUNTIME, same
 # list). Only a -TestRun build, the rig's, keeps the autotest so the rig can drive it.
 $autotestRuntime = @('mod/autotest/config.lua', 'mod/autotest/crash.lua')
@@ -222,7 +221,7 @@ Get-ChildItem -LiteralPath $modRoot -Recurse -File | Where-Object { $_.Extension
     if (-not $TestRun -and $rel -like 'mod/autotest/*' -and $autotestRuntime -notcontains $rel) { return }
     Add-Payload $_.FullName $rel
 }
-# mod/assets/<name>.png: owner-made art (no game pixels; .gitignore lists each one). Copied
+# mod/assets/<name>.png: original art (no game pixels; .gitignore lists each one). Copied
 # byte for byte (no CRLF step: that would corrupt a binary) and pinned like the .lua files.
 # StubInstall.PinPathOk takes only ^mod/assets/[a-z0-9_]+\.png$ (case-sensitive), at most
 # MaxPayloadFile (4 MiB), with the 8-byte PNG signature; anything else fails the build.
@@ -249,7 +248,7 @@ if (-not ($payloadPins -contains 'mod/init.lua')) { throw "mod\init.lua not foun
 if ($TestRun) { foreach ($t in $testRunOnly) { if (-not ($payloadPins -contains $t)) { throw "-TestRun build lacks $t" } } }
 Write-Host "Co-op installer: built in, $($payloadPins.Count / 2) files pinned"
 
-# One version for the launcher and the mod: the repo's VERSION file (release/docs/updates.md).
+# One version for the launcher and the mod: the repo's VERSION file.
 $versionFile = Join-Path $here '..\..\..\VERSION'
 if (-not (Test-Path $versionFile)) { throw "VERSION not found at the repo root" }
 $version = (Get-Content $versionFile -Raw).Trim()
@@ -257,7 +256,7 @@ if ($version -cnotmatch '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$') { throw "VERSION
 Write-Host "Version $version"
 
 # The release feed: owner/name of the public GitHub repo, or none (update checks off).
-# A release build is pinned to the public repo (TASK-186; asset links are pinned to it, S176-3).
+# A release build is pinned to the public repo, and so are its asset links.
 $PublicReleaseRepo = 'tabsoverspacesdev/Project-Rally'
 if ($Release) {
     if ($ReleaseRepo -and $ReleaseRepo -cne $PublicReleaseRepo) { throw "-Release checks only $PublicReleaseRepo for updates, not $ReleaseRepo" }
@@ -290,7 +289,7 @@ else {
 
 Copy-Item (Join-Path $here 'ui') (Join-Path $out 'ui') -Recurse
 
-# TASK-379: names only the Friends tab's code holds. Without $withFriends none may be in the
+# Names only the Friends tab's code holds. Without $withFriends none may be in the
 # exe (as UTF-8 or UTF-16 text) or in build\ui, or the build stops.
 $FriendsTokens = @('FriendsPanel', 'SteamFriends', 'SteamHelper', 'InviteTicket', 'steam-helper', 'friends_', 'friends-col', '#if FRIENDS',
     '#endif FRIENDS', 'steamFriends', 'friendMutes', 'withfriends', 'loadFriends', 'friendsCol', 'friendsAct', 'friendsnote',
@@ -302,8 +301,8 @@ function Assert-NoFriends([string]$file) {
         if ($text.Contains($t) -or $text.Contains($wide)) { throw "$file holds '$t', but this build has no Friends tab (`$ShipFriends)" }
     }
 }
-# TASK-402a (S402a-1): names only src\TestRun.cs holds. Without -TestRun none may be in the exe.
-# TestFeedBase (TASK-176): the loopback feed's name; BuildInfo has it only in a -TestRun build.
+# Names only src\TestRun.cs holds. Without -TestRun none may be in the exe.
+# TestFeedBase: the loopback feed's name; BuildInfo has it only in a -TestRun build.
 $TestRunTokens = @('TestRun', '--test-install', '--test-remove', '--test-rally', '--test-uninstall', 'TestFeedBase')
 function Assert-NoTestRun([string]$file) {
     $text = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($file))   # one char per byte
@@ -312,9 +311,8 @@ function Assert-NoTestRun([string]$file) {
         if ($text.Contains($t) -or $text.Contains($wide)) { throw "$file holds '$t', but only a -TestRun build may have the test flags" }
     }
 }
-# TASK-671: the rig's world build lives only in the test exe (tests\RigWorld.cs). No player or
-# -TestRun exe may hold its switch or folder name.
-# TASK-671 (f): the same for the shot run (tests\RigShots.cs) and its seams in src\, which only the
+# The rig's world build lives only in the test exe (tests\RigWorld.cs). No player or
+# -TestRun exe may hold its switch or folder name. The same goes for the shot run (tests\RigShots.cs) and its seams in src\, which only the
 # test compile's define turns on.
 $TestExeOnlyTokens = @('--rig-world', 'RigWorld', '_wcache', '--rig-shots', 'RigShots', '_lshots', 'RigAllow', 'RigStart', 'RigController')
 function Assert-NoTestExeOnly([string]$file) {
@@ -346,7 +344,7 @@ if (-not $withFriends) {
 Write-Host "Friends tab: $(if ($withFriends) { 'in this build' } else { 'left out' })"
 
 # The page's files, pinned into the exe: it opens its window only beside exactly these
-# (Setup.Needed, S257-3). "ui/<path>" and SHA-256 pairs, hashed from the copies that ship.
+# (Setup.Needed). "ui/<path>" and SHA-256 pairs, hashed from the copies that ship.
 $uiOut = (Resolve-Path (Join-Path $out 'ui')).Path
 $uiPins = @()
 foreach ($f in (Get-ChildItem -LiteralPath $uiOut -Recurse -File | Sort-Object FullName)) {
@@ -378,11 +376,11 @@ namespace CoopLauncher { internal static class BuildInfo {
 "@
 
 $src = Get-ChildItem (Join-Path $here 'src') -Filter *.cs | ForEach-Object { $_.FullName }
-# v9 world map (the owner, 2026-12-21 23:44, TASK-699): his approved fill art, embedded; WorldCache pins its SHA-256.
+# The world map's fill art, embedded; WorldCache pins its SHA-256.
 $fillArt = Join-Path $here 'assets\world_fill_v5.png'
 if (-not (Test-Path -LiteralPath $fillArt -PathType Leaf)) { throw "assets\world_fill_v5.png is missing" }
 $fillRes = "-resource:$fillArt,world_fill_v5.png"
-# The exe's icon, Rally logo #3 (owner 2026-12-24): owner-made art, 16 to 256 px frames.
+# The exe's icon: 16 to 256 px frames.
 $exeIcon = Join-Path $here 'assets\rally.ico'
 if (-not (Test-Path -LiteralPath $exeIcon -PathType Leaf)) { throw "assets\rally.ico is missing" }
 $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll', 'System.IO.Compression.dll', 'System.Security.dll', $wv.Core)
@@ -405,7 +403,7 @@ if ($Test) {
     # Every test writes temp files only in the repo's test temp folder (git-ignored), the one
     # tools/run_tests.py picks: studio\test-reports\_tmp, or .test-tmp in a copy without studio\.
     # TEMP, TMP and TMPDIR point there for the test compiles, the test exe and cross_check,
-    # then go back. The test exe and TASK-260's Python guard refuse any other temp folder.
+    # then go back. The test exe and the Python test guard refuse any other temp folder.
     $testTmp = if (Test-Path -LiteralPath (Join-Path $repoRoot 'studio') -PathType Container) {
         Join-Path $repoRoot 'studio\test-reports\_tmp' } else { Join-Path $repoRoot '.test-tmp' }
     New-Item -ItemType Directory -Force $testTmp | Out-Null
@@ -426,7 +424,7 @@ if ($Test) {
         if ($Real) { $targs = @('--real-copy', '--detect', '--art', '--status') }
         & $testExe @targs
         if ($LASTEXITCODE -ne 0) { throw "tests failed" }
-        # The port against the Python injector, on the same fake exes (TASK-197). A public clone
+        # The port against the Python injector, on the same fake exes. A public clone
         # has no tests\cross_check.py (the export ships only the .cs tests), so there it is skipped.
         $crossCheck = Join-Path $here 'tests\cross_check.py'
         if (-not (Test-Path -LiteralPath $crossCheck) -or -not (Test-Path -LiteralPath (Join-Path $repoRoot 'tools\inject_mod.py'))) {

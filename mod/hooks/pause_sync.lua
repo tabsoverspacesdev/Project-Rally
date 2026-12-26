@@ -1,48 +1,25 @@
 -- hooks/pause_sync.lua — Tick-stamped MP pause, resume countdown, notification safety net
 --
--- Pause model (TASK-014 option B, chosen by the owner):
---   * ESC / HUD pause / F12 on any side sends a "pause" REQUEST to the host.
---   * The host picks the pause tick T (its current store.tick), and broadcasts
---     the confirmed pause immediately (not tick-synced: no net tick boundary
---     happens while the sim is paused). See lockstep.send_pause_control.
---   * Each side keeps simulating until its own store.tick reaches T, then
---     pauses. A side already past T pauses at once (overshoot, debug log).
---   * Closing the pause view sends a "start_countdown" request. The host
---     confirms it and every side runs a 3 s wall-clock countdown, then
---     unpauses. Everyone resumes from the same tick T.
---   * is_mp_paused() is true while paused or counting down. main_hook uses it
---     (TASK-019) to stop force-unpausing store.paused during an MP pause.
+-- Pause model:
+--   * Any side sends a "pause" request to the host. The host stamps the pause
+--     tick T (its current store.tick) and broadcasts it immediately: no net
+--     tick boundary happens while the sim is paused.
+--   * Each side simulates until its own store.tick reaches T, then pauses.
+--   * Resume is a host-confirmed 3 s wall-clock countdown; everyone resumes
+--     from the same tick T.
 --
 -- States: "idle" -> "pending" (confirmed pause, tick T not reached yet)
 --         -> "paused" -> "countdown" -> "idle"
---
--- Usage:
---   local pause_sync = require("mod.hooks.pause_sync")
---   pause_sync.init(send_game_command_fn)
---   pause_sync.arm(round_id) / pause_sync.disarm()  -- once per level start
---   lockstep: host_authorize() + apply_control() for pause-control packets
---   -- per-frame:
---   pause_sync.try_hook_pauseview()
---   pause_sync.check_notification_pause()
---   pause_sync.update_countdown()
 
 local M = {}
 
 local log = require("mod.logger").get("PAUSE")
 
---------------------------------------------------------------------------------
--- Configuration
---------------------------------------------------------------------------------
-
 M.COUNTDOWN_SECONDS = 3          -- Resume countdown length (wall-clock seconds)
 M.MAX_COUNTDOWN_SECONDS = 10     -- Clamp for durations received from the network
--- A local request (pause or resume) with no confirmed answer after this many
--- seconds is dropped. A stuck resume falls back to a local countdown.
+-- An unanswered local request is dropped after this many seconds; a stuck
+-- resume falls back to a local countdown.
 M.REQUEST_TIMEOUT = 5
-
---------------------------------------------------------------------------------
--- State
---------------------------------------------------------------------------------
 
 M._state = "idle"                -- idle | pending | paused | countdown
 M._pause_seq = 0                 -- Seq of the current confirmed pause (host-assigned)
@@ -54,7 +31,7 @@ M._countdown_end_time = 0        -- Wall-clock end of the countdown
 M._requested = nil               -- Outstanding local request: "pause" | "resume"
 M._request_time = 0
 
--- Derived flags kept for lockstep.get_status() and older readers
+-- Derived flags kept for lockstep.get_status()
 M._mp_paused = false
 M._countdown_active = false
 
@@ -70,11 +47,7 @@ local send_command = nil
 M.lobby_ready = false
 M.armed_round = nil
 
---------------------------------------------------------------------------------
--- Helpers
---------------------------------------------------------------------------------
-
--- Wall-clock seconds. love.timer is real time, independent of frame rate.
+-- Wall-clock seconds, independent of frame rate.
 local function now()
   local love_ref = rawget(_G, "love")
   if love_ref and love_ref.timer and love_ref.timer.getTime then
@@ -87,8 +60,7 @@ local function find_game_gui()
   return package.loaded["all-desktop.game_gui"] or package.loaded["game_gui"]
 end
 
--- The pauseview shown now. game:restart runs game_gui:init again, which makes
--- a new one (all/game.lua:191; game_gui.lua:520, :772), TASK-292.
+-- game:restart runs game_gui:init again, which builds a new pauseview.
 local function current_pauseview()
   local gg = find_game_gui()
   return gg and gg.pauseview or nil
@@ -175,54 +147,40 @@ local function finish_countdown(store)
   set_ping("GAME RESUMED!")
 end
 
---------------------------------------------------------------------------------
--- Initialization / arming
---------------------------------------------------------------------------------
-
--- Accept a send_command callback: fn(cmd_type, cmd_data) -> bool
+-- send_game_command_fn: fn(cmd_type, cmd_data) -> bool
 function M.init(send_game_command_fn)
   send_command = send_game_command_fn
   log.info("pause_sync initialized")
 end
 
--- Arm pause sync for a multiplayer level. Called once per level start.
 function M.arm(round_id)
   M.lobby_ready = true
   M.armed_round = round_id
   log.info("pause sync armed (round=%s)", tostring(round_id))
 end
 
--- Disarm (solo level, or no peer connected). Silent: solo must log nothing.
+-- Silent: solo must log nothing.
 function M.disarm()
   M.lobby_ready = false
   M.armed_round = nil
 end
 
--- Legacy setter, kept for callers that pass a bool.
 function M.set_lobby_ready(ready)
   if ready then M.arm(M.armed_round) else M.disarm() end
 end
 
--- True from the moment the local sim stops for an MP pause until the
--- countdown ends. Contract for main_hook (TASK-019).
+-- main_hook relies on this to stop force-unpausing store.paused during an MP pause.
 function M.is_mp_paused()
   return M._state == "paused" or M._state == "countdown"
 end
 
--- True when an extra catch-up tick (TASK-047) may run after the local sim
--- reached `tick`: idle, or a confirmed pause still pending with tick < T. So
--- an extra tick can reach T but never pass it. False while paused, counting
--- down, or pending with no valid T.
+-- An extra catch-up tick may reach T but never pass it.
 function M.extra_tick_allowed(tick)
   if M._state == "idle" then return true end
   if M._state ~= "pending" then return false end
   local pause_tick = M._pause_tick
   return type(tick) == "number" and type(pause_tick) == "number" and tick < pause_tick
 end
-
---------------------------------------------------------------------------------
--- Reset (called on level transitions)
---------------------------------------------------------------------------------
 
 local function clear_pause_state()
   set_state("idle")
@@ -235,7 +193,7 @@ local function clear_pause_state()
   M._requested = nil
 end
 
--- Does NOT touch the armed flag: lockstep.init re-arms each level, and the
+-- Leaves the armed flag alone: lockstep.init re-arms each level, and the
 -- pending hook reset can run after init on the same frame.
 function M.reset_hooks()
   M._pauseview_hooked = false
@@ -246,16 +204,12 @@ function M.reset_hooks()
   log.info("Hooks reset")
 end
 
--- Alias for command_exec compatibility (quit_level)
 function M.reset()
   clear_pause_state()
 end
 
--- A synced restart (TASK-327a, design V8), on every side before game:restart:
--- idle with no tick T, by, countdown or request, the pause view hidden through
--- the original hide and store.paused false. _pause_seq and _host_seq are kept,
--- so a late pause packet from before the restart fails the seq <= _pause_seq
--- check (apply_control) and the next pause counts on from them.
+-- Runs on every side before game:restart. _pause_seq and _host_seq are kept so
+-- a late pause packet from before the restart fails the stale-seq check.
 function M.restart_reset(store)
   local was = M._state
   set_state("idle")
@@ -270,10 +224,6 @@ function M.restart_reset(store)
   if type(store) == "table" then store.paused = false end
   log.info("restart reset: %s -> idle (seq=%d kept)", tostring(was), M._pause_seq)
 end
-
---------------------------------------------------------------------------------
--- Host authority + apply (called from lockstep for pause-control packets)
---------------------------------------------------------------------------------
 
 -- HOST ONLY. Turn a pause-control request into a confirmed command.
 -- Returns cmd_type, cmd_data, or nil if the request is redundant.
@@ -306,9 +256,7 @@ function M.host_authorize(cmd_type, cmd_data, from_pid, store)
   return nil
 end
 
--- TASK-502 (S495-3): a packet number field. Absent (nil) is ok and returns
--- nil. tonumber("nan") is NaN and "1e999" is inf; NaN passes every min/max
--- clamp, so both are refused explicitly, and `whole` refuses a fraction.
+-- NaN passes every min/max clamp, so NaN and inf are refused explicitly.
 local function net_number(v, whole)
   if v == nil then return true, nil end
   local n = tonumber(v)
@@ -342,7 +290,6 @@ function M.apply_control(cmd_type, cmd_data, from_pid, store)
     M._countdown_after_pause = nil
     M._requested = nil
     set_state("pending")
-    -- Pause now if we already reached T, else update_countdown() waits for it
     if store and (store.tick or 0) >= M._pause_tick then
       enter_pause(store)
     else
@@ -368,11 +315,8 @@ function M.apply_control(cmd_type, cmd_data, from_pid, store)
   end
 end
 
---------------------------------------------------------------------------------
--- Legacy command_exec handlers. Pause control no longer goes through
--- command_exec (lockstep routes it to host_authorize/apply_control).
---------------------------------------------------------------------------------
-
+-- Legacy command_exec handlers; lockstep routes pause control to
+-- host_authorize/apply_control instead.
 function M.handle_pause(from_pid)
   log.debug("legacy handle_pause from P%s ignored", tostring(from_pid))
 end
@@ -384,10 +328,6 @@ end
 function M.handle_start_countdown(duration)
   log.debug("legacy handle_start_countdown(%s) ignored", tostring(duration))
 end
-
---------------------------------------------------------------------------------
--- Pauseview hooks (local input -> requests to the host)
---------------------------------------------------------------------------------
 
 local function request(kind, cmd_type, cmd_data)
   if M._requested == kind and now() - M._request_time < M.REQUEST_TIMEOUT then
@@ -406,7 +346,6 @@ local function request(kind, cmd_type, cmd_data)
       log.info("start_countdown not sent (peer gone?) — local countdown")
       begin_countdown(M.COUNTDOWN_SECONDS)
     elseif kind == "pause" and M._state == "idle" and not input_locked then
-      -- Left alone: pause locally at the current tick (resume falls back too)
       local store = get_store(nil)
       log.info("pause not sent (peer gone?) — local pause")
       -- seq is left alone so a later host-confirmed pause is never seen as stale
@@ -422,8 +361,8 @@ local function request(kind, cmd_type, cmd_data)
   log.info("%s requested (local)", cmd_type)
 end
 
--- Hook pauseview:show() and :hide(). Originals are stored on the pauseview
--- object so a re-hook of the same instance after reset_hooks() recovers them.
+-- Originals are stored on the pauseview object so a re-hook of the same
+-- instance after reset_hooks() recovers them.
 function M.try_hook_pauseview()
   if M._pauseview_hooked and current_pauseview() == M._pauseview_obj then return end
   if not M.lobby_ready then return end
@@ -448,8 +387,7 @@ function M.try_hook_pauseview()
     M._original_pauseview_show = pauseview._mp_original_show
     M._original_pauseview_hide = pauseview._mp_original_hide
 
-    -- show(): ESC / HUD pause button / focus loss. In MP the view is only
-    -- shown by enter_pause() once the confirmed pause reaches tick T.
+    -- In MP the view is only shown by enter_pause() once tick T is reached.
     pauseview.show = function(self, ...)
       if not M.lobby_ready then
         return self._mp_original_show(self, ...)
@@ -459,7 +397,6 @@ function M.try_hook_pauseview()
       end
     end
 
-    -- hide(): ESC / Resume button
     pauseview.hide = function(self, ...)
       if not M.lobby_ready or M._state == "idle" then
         return self._mp_original_hide(self, ...)
@@ -477,14 +414,9 @@ function M.try_hook_pauseview()
   end)
 end
 
---------------------------------------------------------------------------------
--- Per-frame update: reach tick T, hold the pause, run the countdown
---------------------------------------------------------------------------------
-
 function M.update_countdown()
   local state = M._state
 
-  -- Drop stale local requests; a stuck resume counts down locally
   if M._requested and now() - M._request_time > M.REQUEST_TIMEOUT then
     local kind = M._requested
     M._requested = nil
@@ -500,17 +432,15 @@ function M.update_countdown()
   local store = get_store(nil)
 
   if state == "pending" then
-    -- Called before the game's update each frame. The normal tick advances
-    -- one tick per update, and an extra catch-up tick (TASK-047) only runs
-    -- while tick < T (extra_tick_allowed), so we stop exactly at T when T is
-    -- ahead.
+    -- Runs before the game's update; extra catch-up ticks stop short of T,
+    -- so the sim stops exactly at T.
     if store and (store.tick or 0) >= (M._pause_tick or 0) then
       enter_pause(store)
     end
     return
   end
 
-  -- paused / countdown: keep the sim held (notification hide etc. can clear it)
+  -- Keep the sim held: a notification hide etc. can clear store.paused
   if store and not store.paused then store.paused = true end
 
   if state == "countdown" then
@@ -522,18 +452,11 @@ function M.update_countdown()
   end
 end
 
--- No longer needed — using hook approach
 function M.check_pause_state() end
 
---------------------------------------------------------------------------------
--- Notification safety net
---------------------------------------------------------------------------------
-
--- Notification view hooking removed — notifications show naturally in MP.
 function M.try_hook_notification_view() end
 
--- If store.paused got set by anything we didn't control, force unpause.
--- In multiplayer, ONLY lockstep/pause_sync should control store.paused.
+-- In multiplayer only lockstep/pause_sync control store.paused; undo anything else.
 function M.check_notification_pause()
   if not M.lobby_ready then return end
   if M._state ~= "idle" and M._state ~= "pending" then return end

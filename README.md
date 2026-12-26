@@ -4,7 +4,7 @@
 
 **Online co-op for Kingdom Rush, Frontiers and Origins on PC, over Steam.**
 
-`v0.0.1` · `Windows 10 / 11 (64-bit)` · `Steam`
+`v0.0.2` · `Windows 10 / 11 (64-bit)` · `Steam`
 
 </div>
 
@@ -47,17 +47,18 @@ Then, in the launcher: close the game, click **Install co-op** on its row, and c
 ## What you get
 
 - **Online co-op:** Up to 6 players over Steam.
-- **One Kingdom:** Kingdom Rush, Frontiers and Origins join into one world map, played from one save.
+- **Co-op in each game on its own:** Kingdom Rush, Frontiers or Origins.
+- **One Kingdom:** your games join into one world map, played from one save. Works with all three games, or any two that include Kingdom Rush.
 - **All three games' towers** in every level, and **all 45 heroes** in any campaign, plus a full Kingdom Rush hero skill tree.
 - **Own gold per player** (share gold with your teammates from the top bar) and split tower plots.
-- **Gnome Shop** in all three games, with personal battle-bag items bought with gems.
+- **Gnome Shop** with personal battle-bag items bought with gems, when Frontiers is installed (in One Kingdom with Frontiers, or in Frontiers co-op).
 - **Separate CO-OP save slot**, so your solo saves stay untouched.
 
 ## Play together
 
-Every player needs the same version.
+Every player needs the same version and the same game.
 
-1. **Everyone:** open **Rally** and click **Host One Kingdom**.
+1. **Everyone:** open **Rally** and click **Host One Kingdom** (Kingdom Rush or combined worlds), or **Host co-op** on the Frontiers or Origins row to play that game on its own.
 2. **Host:** on the map, click **MULTIPLAYER**, then **HOST GAME**, and send the lobby ID to your friends.
 3. **Friends:** click **MULTIPLAYER**, **JOIN GAME**, paste the ID and click **CONNECT**. Pick your heroes, **READY UP**, and the host starts a level.
 
@@ -74,7 +75,7 @@ Your saves are not touched.
 ## Requirements
 
 - Windows 10 or 11, 64-bit.
-- Your own Steam copy of Kingdom Rush (add Frontiers and Origins to use them in One Kingdom).
+- Your own Steam copy of Kingdom Rush, Frontiers or Origins. Kingdom Rush is needed for One Kingdom; Frontiers is needed for the Gnome Shop.
 
 ## Notes
 

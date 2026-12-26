@@ -1,19 +1,9 @@
--- coop/hud_label.lua: centred game labels on a level's window (TASK-311)
---
--- Two co-op messages that used to be drawn from the present hook with Love's
--- default font and black rectangles are game labels now:
+-- coop/hud_label.lua - centred game labels on a level's window:
 --   "waiting"  WAITING FOR ALL PLAYERS TO LOAD, while the synced start waits
---              (main_hook._waiting_for_sync_start; hero_spawn updates it)
---   "resume"   RESUMING IN n, the pause resume countdown of option B
---              (pause_sync sets _mp_resume_countdown; the present hook
---              updates it)
--- The look is the countdown banner's (mod/ui/countdown_banner.lua): a GGLabel
--- in the heading font "h", gold text with a black shadow, shrunk to one line.
+--   "resume"   RESUMING IN n, the pause resume countdown
 --
--- Each label is a child of game_gui.window (all-desktop/game_gui.lua:441-452),
--- so the game's KWindow draws it: no present-hook drawing, no push/pop here.
--- Window units are game_gui.sw x game_gui.sh (ref height 768, :398-401).
--- game_gui:destroy (:811-818) drops the window, and the label with it.
+-- Each label is a child of game_gui.window, so the game's KWindow draws it
+-- (no push/pop here) and game_gui:destroy drops it with the window.
 
 local M = {}
 
@@ -30,8 +20,6 @@ local MAX_SECONDS = 99
 M.SPECS = {
   waiting = { w = 720, h = 48, font_size = 28, y_frac = 0.3 },
   resume = { w = 600, h = 72, font_size = 44, y_frac = 0.5 },
-  -- TASK-387c (fuse.md 4c): "<hero> stays home this time..." for 4 s at the
-  -- level start (mod/coop/hero_picks.lua), low, near the hero portrait row.
   hero_home = { w = 900, h = 40, font_size = 24, y_frac = 0.82 },
 }
 

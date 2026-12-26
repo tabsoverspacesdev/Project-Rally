@@ -1,4 +1,4 @@
--- mod/net/version_check.lua — build identity for the join handshake (TASK-258)
+-- mod/net/version_check.lua — build identity for the join handshake
 --
 -- Both installers (tools/inject_mod.py and the launcher's installer) write a
 -- generated mod/version.lua:  return {v = "0.3.0", b = "<12 hex>", g = "<12 hex>"}
@@ -7,14 +7,13 @@
 --   g  game build: first 12 hex of the game main.lua bytecode SHA-256
 -- The mod adds at start:
 --   a  Rules addons that loaded: mod/coop/addons.lua rules_string()
---      (TASK-259), id@version#hash8 sorted by id, "" when there are none
+--      id@version#hash8 sorted by id, "" when there are none
 --   s  "1" when a file in the save folder shadows the mod (mod/**, main.lua,
---      conf.lua) or a game module (S259-9: require finds it before the
---      game's own copy, like a root director.lua; S259-10: _assets Lua too;
---      S259-11: modules the exe doesn't ship, like debug_eval; S259-13: boot
---      modules in love's boot identity folder), or when the check hit a cap
---      or failed (S259-12), else "0"
---   c  game content (TASK-287): 12 hex over the game's own .lua files outside
+--      conf.lua) or a game module (require finds it before the game's own
+--      copy, like a root director.lua; _assets Lua too; modules the exe
+--      doesn't ship, like debug_eval; boot modules in love's boot identity
+--      folder), or when the check hit a cap or failed, else "0"
+--   c  game content: 12 hex over the game's own .lua files outside
 --      mod/ and _assets/ (C_ROOT_FILES and the C_DIR_PATTERNS folders), read
 --      through love.filesystem so a save-folder copy counts too. main.lua (g)
 --      and version.lua (the multi-instance patch) stay out, and _assets/ is
@@ -24,44 +23,44 @@
 --      that lies (none of these fields are). Hashed a slice a frame from
 --      transport.update (C_STEP_S), finished at once if a handshake needs it
 --      first; capped at C_MAX_FILES / C_MAX_BYTES.
---   cs the game's custom_script (TASK-287): "" when none, else
+--   cs the game's custom_script: "" when none, else
 --      "<name>#<12 hex of its file>", or CS_UNKNOWN when one runs that this
 --      side can't hash (never matches). Only the file the name loads is
 --      hashed, not plugins that it loads in turn.
---   x  cross-game content (TASK-291b): mod/content/xgame_loader.lua's
+--   x  cross-game content: mod/content/xgame_loader.lua's
 --      content_id(), "" when Frontiers isn't loaded, else "kr2#<12 hex>" (a
 --      hash of the Frontiers files it read). Read through package.loaded only
 --      (the loader requires this module lazily for hash_string, so no require
 --      cycle, and this never loads Frontiers code). Loaded but not installed
 --      yet: X_NOT_READY, joins refused as bad until it is. A value of a bad
 --      shape from our own loader: X_UNKNOWN, never matches.
---      TASK-616 (One Kingdom with two of the games): a set with Origins and
+--      One Kingdom with two of the games: a set with Origins and
 --      no Frontiers sends the loader's towers_id() instead, "kr1#<12 hex>"
 --      over the blade's and the paladin's instance ids (TOWERS_X_ID); a set
 --      with neither sends "". valid() ties x's prefix to the set (x_fits).
 --      A ported tower live on our side that neither x nor o names (a
 --      failed fold, a game dropped after install) makes x X_UNKNOWN
---      (TASK-616 r2, x_names_towers): check() refuses such a host always.
---   set the session's campaigns (TASK-388, docs/design/fuse.md J1): bits,
---      1 Frontiers, 2 Origins, both from mod/coop/fuse.lua (TASK-616: not
+--      (x_names_towers): check() refuses such a host always.
+--   set the session's campaigns: bits,
+--      1 Frontiers, 2 Origins, both from mod/coop/fuse.lua (not
 --      from x; Origins' id is o); 0 = a single game. A joiner's set is what
 --      it has loaded, the host's is the session; check() refuses
---      missing=<ids> or version=<id> (J2) and compares x when the host's set
---      holds Frontiers (C3), or Origins without Frontiers and the joiner's
---      set lacks Frontiers too (TASK-616: a joiner with Frontiers has no
+--      missing=<ids> or version=<id> and compares x when the host's set
+--      holds Frontiers, or Origins without Frontiers and the joiner's
+--      set lacks Frontiers too (a joiner with Frontiers has no
 --      towers id; o and c cover the blade and the paladin then). An accepted
---      joiner takes the host's set into fuse.configure (follow_host, C1),
+--      joiner takes the host's set into fuse.configure (follow_host),
 --      and each loader whose game the host's set lacks goes off.
---   o  Origins (TASK-509, S505-1): "" unless our set holds Origins (TASK-616:
---      with or without Frontiers), else "kr3#<12 hex>" over O_FILES, the Origins files whose
+--   o  Origins: "" unless our set holds Origins (with or without
+--      Frontiers), else "kr3#<12 hex>" over O_FILES, the Origins files whose
 --      contents decide the Frontiers loader's pass in an Origins level
---      (TASK-505: ref_kro frames and frame names, sound ids and source
---      groups, tower menus (TASK-510), templates and the scripts
+--      (ref_kro frames and frame names, sound ids and source
+--      groups, tower menus, templates and the scripts
 --      KR12_SCRIPTS falls back for). Read through
 --      xgame.origins_read (allowlist, the mounted Origins exe, size cap); a
 --      file it can't read is hashed as "!unread", so the same files give the
 --      same id at any texture size. O_UNKNOWN (never matches) with no reader
---      or when the hash throws. TASK-616 r2: with a loader instance live, o
+--      or when the hash throws. With a loader instance live, o
 --      also hashes each live instance's game and id and, with the paladin,
 --      its KR1 files (mix_towers). Hashed once, in compute(): x is final only
 --      after the loader's install, which runs after the Origins mount
@@ -93,31 +92,35 @@ M.HINT_FILE = "rally-update-hint.txt"
 M.SHADOW_ROOT = "mod"
 M.SHADOW_TOP_FILES = { "main.lua", "conf.lua" }
 M.MAX_SHADOW_SCAN = 4096          -- mod/ entries looked at, at most
--- S259-9: the desktop require path (tools/game_src/main.lua:70-84, ppref ""
+-- The desktop require path (tools/game_src/main.lua:70-84, ppref ""
 -- and apref "_assets/"), for an fs that can't report it, and the
 -- save-folder files that are the game's own (all/storage.lua:21-23), never
--- shadows.
-M.REQUIRE_PATH = "?.lua;?/init.lua;kr1-desktop/?.lua;kr1/?.lua;all-desktop/?.lua;all/?.lua;"
-  .. "lib/?.lua;lib/?/init.lua;_assets/kr1-desktop/?.lua;_assets/all-desktop/?.lua"
+-- shadows. The game folder is the running exe's KR_GAME (kr1, kr2 or kr3;
+-- anything else reads as kr1).
+M.REQUIRE_PATH = (function(g)
+  if g ~= "kr2" and g ~= "kr3" then g = "kr1" end
+  return "?.lua;?/init.lua;" .. g .. "-desktop/?.lua;" .. g .. "/?.lua;all-desktop/?.lua;all/?.lua;"
+    .. "lib/?.lua;lib/?/init.lua;_assets/" .. g .. "-desktop/?.lua;_assets/all-desktop/?.lua"
+end)(rawget(_G, "KR_GAME"))
 M.SHADOW_EXEMPT = { "^settings%.lua$", "^global%.lua$", "^slot_[^/]*%.lua$" }
--- S259-12: lookups for the exe's own files, at most (vanilla KR1 needs about
+-- Lookups for the exe's own files, at most (vanilla KR1 needs about
 -- 3,200: 1,140 for c's files, 2,060 for _assets), and save-folder entries
 -- under _assets. Past either, s=1. Addon files are looked up without
 -- counting (the addon loader caps them, addons.lua MAX_FILES/MAX_ENTRIES),
--- so an accepted addon never trips a cap (WARDEN-179).
+-- so an accepted addon never trips a cap.
 M.MAX_MODULE_LOOKUPS = 8192
 M.ASSET_ROOT = "_assets"
 M.ASSET_MAX_SCAN = 4096
--- S259-11: modules the game may require that the exe doesn't ship
+-- Modules the game may require that the exe doesn't ship
 -- (main.lua:3 and :135, args :310-314 and localuser :389 under DEBUG; lfs
 -- and bit32 only from lib/klua/lfs.lua:3, klua/shell.lua:4 and
 -- lib/md5.lua:16, which KR1 desktop never requires). Of these only
 -- SHADOW_PRELOADED runs before mod and addon code, so only it counts when
--- already in package.loaded (an addon may load a bit32 shim, S259-15).
+-- already in package.loaded (an addon may load a bit32 shim).
 M.SHADOW_EXTRA_MODULES = { "debug_eval", "lfs", "log_levels_debug", "bit32", "args",
   "localuser" }
 M.SHADOW_PRELOADED = "debug_eval"
--- S259-13: modules main.lua:1-162 loads (with every require in their files)
+-- Modules main.lua:1-162 loads (with every require in their files)
 -- while love's boot identity folder, <appdata>/<exe name>, is still searched
 -- before the exe. That folder is gone from love.filesystem by the time this
 -- runs, so it is probed with io.open.
@@ -127,14 +130,14 @@ M.BOOT_MODULES = { "debug_eval", "main_globals", "klua.log", "klua.table", "klua
   "klua.persistence", "klua.string", "klua.plist", "klua.dotnet_bfds", "storage_mappings",
   "dotnet_slot_parser", "xmlSimple", "data.slot_template" }
 M.BOOT_LABEL = "(boot folder) "   -- shadow_path prefix for a boot-folder hit
-M.BOOT_MAX_NAMES = 512            -- module names probed there, at most (S259-18)
-M.MAX_ERROR_SHOWN = 200           -- bytes of a scan error at debug (S259-16)
+M.BOOT_MAX_NAMES = 512            -- module names probed there, at most
+M.MAX_ERROR_SHOWN = 200           -- bytes of a scan error at debug
 M.SHADOW_CAPPED = "(too many files to check)"   -- the s=1 path past a cap
 M.SHADOW_FAILED = "(the check failed)"          -- the s=1 path when it threw
--- c (TASK-287): what is hashed, and its bounds.
+-- c: what is hashed, and its bounds.
 M.C_ROOT_FILES = { "conf.lua", "features.lua", "log_levels_release.lua", "main_globals.lua" }
 M.C_DIR_PATTERNS = { "^kr%d$", "^kr%d%-desktop$", "^all$", "^all%-desktop$", "^lib$" }
--- W17A (SH-R14): mod data files hashed into c as well, so two dev (unpinned)
+-- Mod data files hashed into c as well, so two dev (unpinned)
 -- builds with different shop item tables cannot pass check(). Skipped while
 -- absent, the same rule as C_ROOT_FILES.
 M.C_MOD_FILES = { "mod/content/shop_catalog.lua", "mod/content/shop_kro_atlas.lua" }
@@ -146,27 +149,27 @@ M.C_SLICE = 65536                 -- bytes hashed between two clock reads
 M.CS_MAX_NAME = 32
 M.CS_MAX_BYTES = 4 * 1024 * 1024  -- the custom_script file, hashed up to this
 M.CS_UNKNOWN = "!unknown"
-M.C_FAILED = "!failed"            -- c when the hash threw: never matches (S287-3)
+M.C_FAILED = "!failed"            -- c when the hash threw: never matches
 M.X_NOT_READY = "!not-ready"      -- x before the loader's install ran (fails valid)
 M.X_UNKNOWN = "!unknown"          -- x our loader gave in a bad shape: never matches
 M.MAX_X_LEN = 16                  -- "kr2#" + 12 hex
 M.MAX_CS_LEN = M.CS_MAX_NAME + 1 + 12
--- set (TASK-388): campaign bits in release order (fuse.lua BITS), the mask,
+-- set: campaign bits in release order (fuse.lua BITS), the mask,
 -- and the bit whose content id is x.
 M.SET_CAMPAIGNS = { { id = "kr2", bit = 1 }, { id = "kr3", bit = 2 } }
 M.SET_MAX = 3
 M.SET_X_BIT = 1
 M.SET_X_ID = "kr2"
--- TASK-616: x's game part for a set with Origins and no Frontiers
+-- x's game part for a set with Origins and no Frontiers
 -- (xgame_loader towers_id, its TOWERS_ID_GAME).
 M.TOWERS_X_ID = "kr1"
--- o (TASK-509): the Origins bit, its id, and the files hashed, in order.
+-- o: the Origins bit, its id, and the files hashed, in order.
 M.SET_O_BIT = 2
 M.SET_O_ID = "kr3"
 M.O_FILES = {
   "kro/_assets/kr3-desktop/images/fullhd/go_towers.lua",
   "kro/_assets/kr3-desktop/images/fullhd/gui_common.lua",
-  -- TASK-603 (S603-1): the blade pass's portrait atlas, both sizes.
+  -- The blade pass's portrait atlas, both sizes.
   "kro/_assets/kr3-desktop/images/fullhd/gui_portraits.lua",
   "kro/_assets/kr3-desktop/images/ipad/go_towers.lua",
   "kro/_assets/kr3-desktop/images/ipad/gui_common.lua",
@@ -174,37 +177,37 @@ M.O_FILES = {
   "kro/_assets/kr3-desktop/sounds/sounds.lua",
   "kro/kr3/game_scripts.lua",
   "kro/kr3/game_templates.lua",
-  -- TASK-510 (S509-1): add_menus' wheels, the sound ids extra.lua adds and
+  -- add_menus' wheels, the sound ids extra.lua adds and
   -- the source groups settings.lua names.
   "kro/kr3/data/tower_menus_data.lua",
   "kro/_assets/kr3-desktop/sounds/extra.lua",
   "kro/_assets/kr3-desktop/sounds/settings.lua",
-  -- TASK-603: the rest of the Origins tower loader's pass (xgame_loader
+  -- The rest of the Origins tower loader's pass (xgame_loader
   -- M.ORIGINS: the blade in KR1 and Frontiers levels), read through the
   -- same allowlist.
   "kro/all/components.lua",
   "kro/all/templates.lua",
   "kro/kr3/data/game_animations.lua",
-  -- TASK-617: the arcane archer's decals (its arrows' miss decals, the
+  -- The arcane archer's decals (its arrows' miss decals, the
   -- burst's ground), both sizes.
   "kro/_assets/kr3-desktop/images/fullhd/go_decals.lua",
   "kro/_assets/kr3-desktop/images/ipad/go_decals.lua",
 }
 M.O_MAX_BYTES = 2 * 1024 * 1024   -- per file (xgame.MAX_CHUNK_BYTES)
 M.O_UNKNOWN = "!unknown"          -- o with no reader or a failed hash: never matches
--- xs (TASK-436a): the cross-game hero sets this side has loaded
+-- xs: the cross-game hero sets this side has loaded
 -- (xgame_loader.set_list(), e.g. "alric"), sent beside the fields in
 -- p2p_hello / p2p_welcome but not one of them: never compared by check(),
 -- never refuses a join (a peer without a set only greys that hero out in
 -- the lobby). Both sides send only, and keep only, names of their own
 -- xgame_heroes.ROSTER sets, at most XS_MAX, one each.
--- TASK-443v: 48 holds the 16 Frontiers sets plus every Origins hero with
+-- 48 holds the 16 Frontiers sets plus every Origins hero with
 -- room. Work stays O(XS_MAX) table lookups (a longer list is refused on one
 -- index), and a pid-less hello is decoded only up to
 -- transport.HANDSHAKE_DECODE_MAX (2048 B): 48 names of 24 characters make a
 -- 1.5 KB hello, so an honest full list still gets through.
 M.XS_MAX = 48
--- fps (TASK-460): the game's fps setting, DRAW_FPS. The 2026 game takes the
+-- fps: the game's fps setting, DRAW_FPS. The 2026 game takes the
 -- tick length from it (main_utils.lua apply_params: TICK_LENGTH = 1 /
 -- DRAW_FPS; game:init and game:restart hand TICK_LENGTH to simulation:init,
 -- and klove.animation_db copies it at load). The settings screen offers 60
@@ -213,10 +216,10 @@ M.XS_MAX = 48
 -- refuses a join: an accepted joiner takes the host's value (follow_fps),
 -- so its next level steps at the host's tick length. The integer goes on
 -- the wire, not 1 / fps, so both sides divide to the same double. Only the
--- settings screen's own values count (S460-2); anything else is ignored.
+-- settings screen's own values count; anything else is ignored.
 M.FPS_VALUES = { [30] = true, [60] = true }
 M.ANIM_DB = "klove.animation_db"
--- ru (TASK-710 spec 3.2): the ruleset, "okr" (One Kingdom Rebalanced, the
+-- ru: the ruleset, "okr" (One Kingdom Rebalanced, the
 -- default) or "classic" (Classic Co-op), read live from mod/coop/fuse.lua
 -- (ruleset_id) through package.loaded only; okr without fuse. One of the
 -- fields (not `rs`: a host_authority packet field). check() refuses any other
@@ -239,11 +242,11 @@ M.REASONS = {
   addons = true,   -- a differs
   content = true,  -- c differs: the game's own files (another mod in the exe)
   custom_script = true, -- cs differs, or a side runs one it can't hash
-  -- TASK-388 (J2), sent as "missing=kr2,kr3" / "version=kr2": the joiner
+  -- Sent as "missing=kr2,kr3" / "version=kr2": the joiner
   -- lacks a campaign of the host's set, or its content id differs.
   missing = true,
   version = true,
-  -- W15d fix-now 1 (TASK-710): a Classic joiner lacks an okr host's set
+  -- A Classic joiner lacks an okr host's set
   -- because Classic boots without the One Kingdom content (fuse
   -- campaign_joined is off, version_check caches set/x/o at boot), so
   -- adopting the host's ru at the handshake can't load it. Named, not
@@ -328,7 +331,7 @@ local function has_bit(set, b)
   return bit.band(set, b) ~= 0
 end
 
--- TASK-616: x (valid_x) for set (valid_set): "" or X_UNKNOWN with any set,
+-- x (valid_x) for set (valid_set): "" or X_UNKNOWN with any set,
 -- else the content id of a set with Frontiers ("kr2#") or the towers id of
 -- one with Origins and no Frontiers ("kr1#"); a set with neither sends "".
 local function x_fits(x, set)
@@ -339,8 +342,7 @@ local function x_fits(x, set)
 end
 
 -- True when t holds v, b, g, a, s, c, cs, x and set of the right shapes, and
--- x fits the set (TASK-388, TASK-616), and o, when there, has its shape
--- (TASK-509).
+-- x fits the set, and o, when there, has its shape.
 function M.valid(t)
   return type(t) == "table" and valid_v(t.v) and valid_hash(t.b) and valid_hash(t.g)
     and valid_a(t.a) and valid_s(t.s) and valid_c(t.c) and valid_cs(t.cs) and valid_x(t.x)
@@ -377,7 +379,7 @@ local cached = nil
 
 -- First save-folder file that shadows the mod, or nil. Paths are relative to
 -- the save folder (never the folder itself: info lines go to the peer).
--- SHADOW_CAPPED when mod/ has more than MAX_SHADOW_SCAN entries (S259-12).
+-- SHADOW_CAPPED when mod/ has more than MAX_SHADOW_SCAN entries.
 local function find_shadow()
   local fs = love and love.filesystem
   if type(fs) ~= "table" or type(fs.getRealDirectory) ~= "function"
@@ -444,7 +446,7 @@ local function test_overrides(f)
 end
 
 --------------------------------------------------------------------------------
--- c and cs (TASK-287)
+-- c and cs
 --------------------------------------------------------------------------------
 
 local byte, bxor, lshift, tobit, tohex = string.byte, bit.bxor, bit.lshift, bit.tobit, bit.tohex
@@ -518,12 +520,12 @@ local function content_files(fs)
   return files, seen
 end
 
--- S259-10: the sorted .lua files under _assets in the merged view, each
+-- The sorted .lua files under _assets in the merged view, each
 -- one's real directory (path -> dir), and the entries walked; nil when more
 -- than ASSET_MAX_SCAN of the entries are in the save folder. An entry is
 -- walked whenever it lists anything, not by isDirectory: PhysFS answers that
 -- from the first layer, so a save-folder file named like an exe folder says
--- false while the folder still lists (and loads) the exe's files (S259-14).
+-- false while the folder still lists (and loads) the exe's files.
 local function asset_files(fs, save)
   local files, dirs, seen, in_save = {}, {}, 0, 0
   local stack = { { M.ASSET_ROOT, fs.getDirectoryItems(M.ASSET_ROOT) or {} } }
@@ -551,7 +553,7 @@ local function asset_files(fs, save)
   return files, dirs, seen
 end
 
--- S259-9: the require path's templates in order ({pre, post} around the ?),
+-- The require path's templates in order ({pre, post} around the ?),
 -- each once.
 local function require_templates(fs)
   local path = nil
@@ -570,18 +572,18 @@ local function require_templates(fs)
   return out
 end
 
--- S259-9..12: first save-folder file that require (or the atlas loader)
+-- First save-folder file that require (or the atlas loader)
 -- runs instead of a game module's own copy, or nil (relative path). The save
 -- folder is searched before the exe and the require path starts with "?.lua"
 -- (main.lua:84, 272), so a root director.lua replaces all/director.lua, and
 -- c, which reads only the game's own paths, can't see it. Looked up, for
--- each file c lists and each .lua under _assets (S259-10), every earlier
--- template's file of the same name; for SHADOW_EXTRA_MODULES (S259-11),
+-- each file c lists and each .lua under _assets, every earlier
+-- template's file of the same name; for SHADOW_EXTRA_MODULES,
 -- every template's. A .lua under _assets that is itself in the save folder
 -- counts too (lib/klove/image_db.lua:377-383 runs atlas files by path), and
 -- so does an extra module already in package.loaded (debug_eval runs at
 -- main.lua:3, before the save folder is ours to look at). Past
--- MAX_MODULE_LOOKUPS or ASSET_MAX_SCAN: SHADOW_CAPPED (S259-12). The
+-- MAX_MODULE_LOOKUPS or ASSET_MAX_SCAN: SHADOW_CAPPED. The
 -- custom_script file is cs's. t0: clock() when the shadow step began.
 local function find_module_shadow(t0)
   local fs = love and love.filesystem
@@ -685,7 +687,7 @@ local function find_module_shadow(t0)
   return hit
 end
 
--- S259-13: love's boot identity folder, <appdata>/<exe name without its
+-- Love's boot identity folder, <appdata>/<exe name without its
 -- extension> (love's boot.lua, fused), or nil.
 local function boot_dir(fs)
   for _, f in ipairs({ "getAppdataDirectory", "getSource", "isFused" }) do
@@ -704,15 +706,15 @@ local function boot_dir(fs)
   return appdata .. "/" .. leaf
 end
 
--- S259-13: first BOOT_MODULES file in the boot identity folder, under any
+-- First BOOT_MODULES file in the boot identity folder, under any
 -- require template (that folder is searched before the exe, so the exe's
 -- own path counts too), as BOOT_LABEL .. relative path, or nil. Read only.
--- Names: BOOT_MODULES, then every other package.loaded name (S259-18: the
+-- Names: BOOT_MODULES, then every other package.loaded name (the
 -- stub runs mod/init.lua inside require("main"), so whatever loaded during
 -- boot is in there), at most BOOT_MAX_NAMES. One fixed-text info line either
--- way, never the path (WARDEN-179 r11). io.open is the C runtime's fopen,
+-- way, never the path. io.open is the C runtime's fopen,
 -- which can't open a UTF-8 path with non-ASCII bytes, so such a profile is
--- skipped with the same line (S259-19).
+-- skipped with the same line.
 local function find_boot_shadow()
   local fs = love and love.filesystem
   local dir = type(fs) == "table" and type(io) == "table" and type(io.open) == "function"
@@ -735,7 +737,7 @@ local function find_boot_shadow()
   table.sort(loaded)
   for i = 1, math.min(#loaded, M.BOOT_MAX_NAMES - #names) do names[#names + 1] = loaded[i] end
   local t0, opens, hit = clock(), 0, nil
-  -- S259-20: no template that climbs out or names a drive, and no Windows
+  -- No template that climbs out or names a drive, and no Windows
   -- device name as a path part (fopen("con.lua") opens the console).
   local templates = {}
   for _, t in ipairs(require_templates(fs)) do
@@ -809,7 +811,7 @@ local function job_run(budget)
         job.done = true
         break
       end
-      -- The size first, and never more than the cap left read (S287-1).
+      -- The size first, and never more than the cap left read.
       local room = M.C_MAX_BYTES - job.bytes
       local sok, size = pcall(job.fs.getSize, path)
       if not sok or type(size) ~= "number" or size < 0 or size ~= math.floor(size) then
@@ -838,7 +840,7 @@ local function job_run(budget)
       if (size and size > room) or (not size and read and #read >= room) then
         job.bytes, job.cut = M.C_MAX_BYTES, true   -- cut: the next file is the cap
       end
-      -- Empty and unread files count against the frame budget too (S287-1).
+      -- Empty and unread files count against the frame budget too.
       if not job.data and budget and clock() - t0 >= budget then break end
     else
       local j = math.min(#data, job.pos + M.C_SLICE - 1)
@@ -859,7 +861,7 @@ end
 
 -- Per frame (transport.update): a slice of the c hash, after love.load.
 -- A slice that throws drops the half-done job (its lanes were not saved),
--- so the next call starts over (S287-3).
+-- so the next call starts over.
 function M.step()
   if job and job.done then return end
   local ad = package.loaded["mod.coop.addons"]
@@ -875,7 +877,7 @@ function M.step()
 end
 
 -- c, finishing the hash now when the frames have not yet. C_FAILED (never
--- matches) when the hash throws (S287-3).
+-- matches) when the hash throws.
 function M.content_hash()
   if not job then job_start() end
   if not job.done then
@@ -909,7 +911,7 @@ local function custom_script_cs()
   for _, path in ipairs({ base .. ".lua", base .. "/init.lua" }) do
     local ok, is = pcall(fs.isFile, path)
     if ok and is then
-      local rok, data = pcall(fs.read, path, M.CS_MAX_BYTES + 1)   -- S287-1
+      local rok, data = pcall(fs.read, path, M.CS_MAX_BYTES + 1)
       if rok and type(data) == "string" then
         if #data > M.CS_MAX_BYTES then data = data:sub(1, M.CS_MAX_BYTES) .. "\0!cap" end
         return name .. "#" .. M.hash_string(data)
@@ -921,7 +923,7 @@ local function custom_script_cs()
 end
 M._custom_script_cs = custom_script_cs
 
--- The a field from mod/coop/addons.lua (TASK-259). Returns a, final. Fails
+-- The a field from mod/coop/addons.lua. Returns a, final. Fails
 -- closed: until love.load has returned and the addon step ran (addons.ran)
 -- it is A_NOT_READY, and a rules_string that errors or isn't a valid a is
 -- A_INVALID. Both fail valid_a, so a join is refused as "bad" both ways and
@@ -945,10 +947,10 @@ local function addons_a()
   return M.A_INVALID, true
 end
 
--- TASK-616: the loader instances after the module (xgame_loader
+-- The loader instances after the module (xgame_loader
 -- instances()[2..], each a source game's towers: .GAME "kr3" the blade,
 -- "kr1" the paladin), at most INSTANCES_MAX; {} without a loader or on error.
--- Second value (TASK-616 r2, S616-4): true when the list is not known in
+-- Second value: true when the list is not known in
 -- full (instances() threw or gave no table, or more than INSTANCES_MAX):
 -- our x and o then never match (fail closed at the join).
 M.INSTANCES_MAX = 8
@@ -965,7 +967,7 @@ local function loader_instances(l)
   return out, list[M.INSTANCES_MAX + 2] ~= nil
 end
 
--- TASK-616: the set bit of a campaign id (SET_CAMPAIGNS), nil for any other
+-- The set bit of a campaign id (SET_CAMPAIGNS), nil for any other
 -- (KR1, the home game, is in every session).
 local function campaign_bit(id)
   for _, e in ipairs(M.SET_CAMPAIGNS) do
@@ -974,7 +976,7 @@ local function campaign_bit(id)
   return nil
 end
 
--- TASK-616 r2 (S616-1, S616-3): x ("" included) must name every ported
+-- x ("" included) must name every ported
 -- tower live on our side, else it is X_UNKNOWN (check: a host with it
 -- admits nobody). The module: a content id. An instance of a campaign: Origins
 -- only (the blade), in our set: o names it (mix_towers) for every host that
@@ -1008,7 +1010,7 @@ local function x_checked(l, id, set)
 end
 
 -- The x field for our set and whether it is final (see the header).
--- TASK-616: content_id() with Frontiers, towers_id() with Origins only.
+-- content_id() with Frontiers, towers_id() with Origins only.
 local function xgame_x(set)
   local loader = package.loaded["mod.content.xgame_loader"]
   if type(loader) ~= "table" then return "", true end
@@ -1044,7 +1046,7 @@ local function mix_files(h1, h2, read, files, max)
   return h1, h2, n
 end
 
--- TASK-616 r2 (S616-1, S616-2): the towers part of o, mixed after O_FILES
+-- The towers part of o, mixed after O_FILES
 -- when an instance is live: each live loader instance's GAME and id
 -- (sorted), then with the KR1 instance (the paladin) live, the loader's
 -- kr1_id_files through xgame.kr1_read (the files its fold reads). So o
@@ -1080,7 +1082,7 @@ end
 -- The o field (see the header) for our set. The xgame module through
 -- package.loaded only; its origins_read checks every name.
 local function origins_o(set)
-  if not has_bit(set, M.SET_O_BIT) then return "" end   -- TASK-616: Frontiers or not
+  if not has_bit(set, M.SET_O_BIT) then return "" end   -- Frontiers or not
   local xg = package.loaded["mod.content.xgame"]
   if type(xg) ~= "table" or type(xg.origins_read) ~= "function" then
     log("VERSION o: no Origins reader; joins with Origins are refused")
@@ -1104,7 +1106,7 @@ local function origins_o(set)
 end
 M._origins_o = origins_o
 
--- Our set (see the header), read through package.loaded only. TASK-616:
+-- Our set (see the header), read through package.loaded only:
 -- every bit from fuse, Frontiers too (a two-game x is not "").
 local function session_set()
   local set = 0
@@ -1118,7 +1120,7 @@ local function session_set()
   return set
 end
 
--- Our ru now (TASK-710): fuse's ruleset_id, okr without fuse or on error.
+-- Our ru now: fuse's ruleset_id, okr without fuse or on error.
 function M.own_ruleset()
   local fuse = package.loaded["mod.coop.fuse"]
   if type(fuse) == "table" and type(fuse.ruleset_id) == "function" then
@@ -1131,7 +1133,7 @@ end
 local function compute(a, x, set)
   local f = { v = M.DEV, b = M.UNPINNED, g = M.UNPINNED, a = a, s = "0", x = x,
     set = set }
-  f.o = origins_o(f.set)   -- TASK-509
+  f.o = origins_o(f.set)
   local hok, c = pcall(M.content_hash)
   f.c = hok and valid_c(c) and c or M.C_FAILED
   local cok, cs = pcall(custom_script_cs)
@@ -1149,17 +1151,17 @@ local function compute(a, x, set)
   if sok and not shadow then sok, shadow = pcall(find_module_shadow, t0) end
   if sok and not shadow then sok, shadow = pcall(find_boot_shadow) end
   if not sok then
-    -- The error can name a file or the save folder (S258-1): debug only.
+    -- The error can name a file or the save folder: debug only.
     log("VERSION shadow scan failed (error at debug)")
     if log_obj then
       log_obj.debug("VERSION shadow scan error: %s", tostring(shadow):sub(1, M.MAX_ERROR_SHOWN))
     end
-    shadow = M.SHADOW_FAILED   -- fail closed (S259-12)
+    shadow = M.SHADOW_FAILED   -- fail closed
   end
   if shadow then
     f.s = "1"
     M.shadow_path = shadow
-    -- The file name stays local (S258-1): info lines go to the peer.
+    -- The file name stays local: info lines go to the peer.
     log("VERSION shadow file in the save folder (name at debug)")
     if log_obj then log_obj.debug("VERSION shadow file: %s", shadow) end
   end
@@ -1170,10 +1172,10 @@ local function compute(a, x, set)
   return f
 end
 
-M.shadow_path = nil   -- first shadow file (relative), for the R3 message
+M.shadow_path = nil   -- first shadow file (relative), for the refusal message
 
 -- Our fields: a fresh copy of {v, b, g, a, s, c, cs, x, set, o}, computed once per process,
--- and not before love.load has returned (WARDEN-105): until then nothing is
+-- and not before love.load has returned: until then nothing is
 -- read or cached (the save folder isn't set yet) and a is A_NOT_READY.
 function M.fields()
   if not cached then
@@ -1198,7 +1200,7 @@ function M.fields()
   end
   return { v = cached.v, b = cached.b, g = cached.g, a = cached.a, s = cached.s,
     c = cached.c, cs = cached.cs, x = cached.x, set = cached.set, o = cached.o,
-    ru = M.own_ruleset() }   -- TASK-710: live, never cached
+    ru = M.own_ruleset() }   -- live, never cached
 end
 
 -- Tests: forget the cached fields.
@@ -1229,12 +1231,12 @@ function M.pick(t)
     x = valid_x(t.x) and t.x or nil,
     set = valid_set(t.set) and t.set or nil,
     o = valid_o(t.o) and t.o or nil,
-    ru = valid_ru(t.ru) and t.ru or nil,   -- TASK-710
+    ru = valid_ru(t.ru) and t.ru or nil,
   }
 end
 
 --------------------------------------------------------------------------------
--- Cross-game hero sets (TASK-436a)
+-- Cross-game hero sets
 --------------------------------------------------------------------------------
 
 -- The set names of our own xgame_heroes.ROSTER (name -> true), read
@@ -1291,9 +1293,9 @@ end
 
 -- May joiner join host? Returns true, or false + reason (a M.REASONS key, or
 -- "missing=<ids>" / "version=<id>", from the joiner's side), checked in the
--- order set, x, o, g, b, a, c, cs (J2). The
+-- order set, x, o, g, b, a, c, cs. The
 -- match rule: the host's set inside the joiner's, x equal when the host's
--- set holds Frontiers (or Origins alone, joiner without Frontiers: TASK-616),
+-- set holds Frontiers (or Origins alone, joiner without Frontiers),
 -- o equal when it holds Origins, b, g, a,
 -- c and cs equal, s "0" on both, no CS_UNKNOWN, C_FAILED, X_UNKNOWN or
 -- O_UNKNOWN.
@@ -1308,7 +1310,7 @@ function M.check(joiner, host)
     end
   end
   if missing then
-    -- W15d fix-now 1: a Classic joiner under an okr host lacks the set
+    -- A Classic joiner under an okr host lacks the set
     -- because of its ruleset, not its games (an okr joiner, or a classic
     -- host, keeps missing=).
     if joiner.ru == "classic" and host.ru == "okr" then return false, "ruleset" end
@@ -1317,20 +1319,20 @@ function M.check(joiner, host)
   if has_bit(host.set, M.SET_X_BIT) and (joiner.x ~= host.x or joiner.x == M.X_UNKNOWN) then
     return false, "version=" .. M.SET_X_ID
   end
-  -- TASK-616: Origins without Frontiers: the towers id, when the joiner's
+  -- Origins without Frontiers: the towers id, when the joiner's
   -- set has no Frontiers either (one with it sends its content id).
   if not has_bit(host.set, M.SET_X_BIT) and has_bit(host.set, M.SET_O_BIT)
       and not has_bit(joiner.set, M.SET_X_BIT)
       and (joiner.x ~= host.x or joiner.x == M.X_UNKNOWN) then
     return false, "version=" .. M.SET_O_ID
   end
-  -- TASK-509: o with Origins (TASK-616: with or without Frontiers).
+  -- o with Origins (with or without Frontiers).
   if has_bit(host.set, M.SET_O_BIT)
       and (joiner.o ~= host.o or type(joiner.o) ~= "string" or joiner.o == ""
         or joiner.o == M.O_UNKNOWN) then
     return false, "version=" .. M.SET_O_ID
   end
-  -- TASK-616 r2: a host's X_UNKNOWN (a live tower x doesn't name,
+  -- A host's X_UNKNOWN (a live tower x doesn't name,
   -- x_names_towers) refuses whatever the sets. A joiner's is refused where x
   -- is compared above; elsewhere follow_host turns off what the host lacks.
   if host.x == M.X_UNKNOWN then
@@ -1347,11 +1349,11 @@ function M.check(joiner, host)
   end
   if joiner.b ~= host.b then return false, "build" end
   -- a before c: a Rules addon mounts at "/" and its .lua files land in c, so
-  -- an addon difference must be named as one (WARDEN-129).
+  -- an addon difference must be named as one.
   if joiner.a ~= host.a then return false, "addons" end
   if joiner.c ~= host.c or joiner.c == M.C_FAILED then return false, "content" end
   if joiner.cs ~= host.cs or joiner.cs == M.CS_UNKNOWN then return false, "custom_script" end
-  -- TASK-710: ru of the allowlist on both sides (absent too is bad); two
+  -- ru of the allowlist on both sides (absent too is bad); two
   -- different valid values pass, the host's wins (follow_host).
   if not valid_ru(joiner.ru) or not valid_ru(host.ru) then return false, "bad" end
   return true
@@ -1365,7 +1367,7 @@ function M.describe(t)
     (t.o == nil or t.o == "") and "none" or t.o, valid_ru(t.ru) and t.ru or "?")
 end
 
--- N-408-1 (TASK-412): the Frontiers loader's switch (enabled, id,
+-- The Frontiers loader's switch (enabled, id,
 -- off_reason). Every content path reads enabled at call time (towers,
 -- heroes, buff lists, level wraps). nil without a loader.
 M.LOADER_OFF_REASON = "not in the host's session"
@@ -1373,7 +1375,7 @@ M.LOADER_OFF_REASON = "not in the host's session"
 local function loader_switch()
   local l = package.loaded["mod.content.xgame_loader"]
   if type(l) ~= "table" then return nil end
-  local insts = {}   -- TASK-616: each instance's switch too
+  local insts = {}   -- each instance's switch too
   for i, inst in ipairs(loader_instances(l)) do
     insts[i] = { inst = inst, enabled = inst.enabled, id = inst.id,
       off_reason = inst.off_reason }
@@ -1382,10 +1384,10 @@ local function loader_switch()
 end
 
 -- A host set without Frontiers turns our loader off through its own off()
--- (TASK-412b), which also takes the crossbow out of the cached build menu
+-- which also takes the crossbow out of the cached build menu
 -- (else selecting a level 3 archer tower throws, game_gui.lua:6756). Ours
 -- only: the host's set holds Frontiers only when check() matched our own x.
--- TASK-616: each instance whose source game the host's set lacks goes off
+-- Each instance whose source game the host's set lacks goes off
 -- the same way (a joiner with all three keeps no blade in a host's KR1 +
 -- Frontiers session).
 local function loader_follow(host)
@@ -1408,7 +1410,7 @@ local function loader_follow(host)
   end
 end
 
--- TASK-460: an fps value the game offers (S460-2: 30 or 60 only). A table
+-- An fps value the game offers (30 or 60 only). A table
 -- read is safe for any key (nil, NaN, strings, tables).
 function M.valid_fps(f)
   return M.FPS_VALUES[f] == true
@@ -1423,12 +1425,12 @@ function M.own_fps()
   return nil
 end
 
--- The joiner's fps session (S460-3): {own = our own setting or nil}, set
+-- The joiner's fps session: {own = our own setting or nil}, set
 -- by the first follow_fps of a session and cleared only by end_fps_session
 -- (restore_session). It alone gates follow_fps, with or without fuse, so a
 -- replayed welcome never changes the tick length mid-level.
 M._fps_session = nil
--- Our own setting waiting to come back after a session (S460-1), or nil.
+-- Our own setting waiting to come back after a session, or nil.
 -- fps_step puts it back between levels only, never mid-level.
 M._fps_restore = nil
 
@@ -1507,13 +1509,13 @@ end
 
 -- Joiner, once the host's fields passed check() (C1, C3): the host's set
 -- becomes our session in mod/coop/fuse.lua, 0 = vanilla, and a set without
--- Frontiers turns our loader off (TASK-412). Our own set stays cached in
+-- Frontiers turns our loader off. Our own set stays cached in
 -- fields(); our own session and loader switch are kept for restore_session.
 -- Returns true when fuse took it.
 M._own_session = nil   -- {joined = fuse.joined, loader = loader_switch()}
                        -- before the first follow, or nil
 
--- TASK-710: [RULESET] session line when classic_rules is not loaded.
+-- [RULESET] session line when classic_rules is not loaded.
 local function ruleset_line(ru, role, adopted)
   log("[RULESET] session=%s role=%s adopted=%s", M.RULESET_NAMES[ru] or "?", role,
     adopted and "yes" or "no")
@@ -1530,7 +1532,7 @@ function M.note_host_ruleset()
   return ru
 end
 
--- Joiner, from follow_host (TASK-710, spec 3.2 "host wins"): the host's ru
+-- Joiner, from follow_host ("host wins"): the host's ru
 -- becomes ours for this session; our own is kept for restore_session. A
 -- value off the allowlist changes nothing (check() refused it already).
 -- True when the session's ruleset is the host's.
@@ -1563,7 +1565,7 @@ function M.follow_ruleset(ru)
   return took
 end
 
--- restore_session: our own ruleset back (TASK-710). True when it was put back.
+-- restore_session: our own ruleset back. True when it was put back.
 local function restore_ruleset()
   local own = M._own_ru
   M._own_ru = nil
@@ -1580,7 +1582,7 @@ end
 
 function M.follow_host(host)
   if not M.valid(host) then return false end
-  M.follow_fps(host.fps)   -- TASK-460
+  M.follow_fps(host.fps)
   local fuse = package.loaded["mod.coop.fuse"]
   local ok = false
   if type(fuse) == "table" and type(fuse.configure) == "function" then
@@ -1598,8 +1600,8 @@ function M.follow_host(host)
     ok = pcall(fuse.configure, session and { fuse = session } or nil)
   end
   log("VERSION session follows the host: set=%d (%s)", host.set, ok and "applied" or "no fuse")
-  -- TASK-710, after the set: classic_rules.adopt may require fuse itself.
-  M.follow_ruleset(host.ru)   -- TASK-710
+  -- After the set: classic_rules.adopt may require fuse itself.
+  M.follow_ruleset(host.ru)
   return ok
 end
 
@@ -1607,13 +1609,13 @@ end
 -- our own session from before follow_host comes back. Returns true when
 -- fuse took it; false when nothing was followed.
 function M.restore_session()
-  M.end_fps_session()   -- TASK-460 (S460-1), with or without fuse
-  restore_ruleset()     -- TASK-710, with or without a followed set
+  M.end_fps_session()   -- with or without fuse
+  restore_ruleset()     -- with or without a followed set
   local own = M._own_session
   if not own then return false end
   M._own_session = nil
-  -- TASK-412: back on only when our own boot had it on and the off was
-  -- ours (S412-1: another reason to be off stays off). The next level's
+  -- Back on only when our own boot had it on and the off was
+  -- ours (another reason to be off stays off). The next level's
   -- E:load wrap puts the crossbow back in the build menu.
   local l, mine = package.loaded["mod.content.xgame_loader"], own.loader
   if mine and mine.enabled == true and type(l) == "table" and l.enabled ~= true
@@ -1621,7 +1623,7 @@ function M.restore_session()
     l.enabled, l.id, l.off_reason = true, mine.id, mine.off_reason
     log("VERSION Frontiers content back on: our own session")
   end
-  -- TASK-616: each instance by the same rule.
+  -- Each instance by the same rule.
   for _, s in ipairs(mine and mine.instances or {}) do
     local inst = s.inst
     if s.enabled == true and inst.enabled ~= true and inst.off_reason == M.LOADER_OFF_REASON then
@@ -1638,7 +1640,7 @@ function M.restore_session()
 end
 
 --------------------------------------------------------------------------------
--- Update note for the launcher (R1.3)
+-- Update note for the launcher
 --------------------------------------------------------------------------------
 
 -- Writes the host's release version into HINT_FILE in the save folder, so the

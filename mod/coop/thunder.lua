@@ -1,31 +1,22 @@
--- coop/thunder.lua — Origins' Thunderbolt as power 1 in KR1 and Frontiers
--- co-op (TASK-429b; design docs/design/cross-game-heroes.md T1-T4 rev 2.1,
--- map docs/research/thunderbolt-column.md).
+-- Origins' Thunderbolt as power 1 in KR1 and Frontiers co-op.
 --
--- What lives here:
 --   store     this player's thunder column level (0..5) and power 1 pick
 --             ("rain" or "thunder") in mp_thunder.txt in this game's own
 --             save folder. Never a key in a save slot: a vanilla screen
---             opening a slot that holds upgrades.thunder throws
---             (all-desktop/screen_map.lua:3517, map section 2).
---   earned    T1: Origins' stage 15 won in the Origins co-op save (slot 9,
---             levels or coop_won). The Origins game writes mp_thunder_earned
---             .txt into its OWN save folder; KR1 and Frontiers read it from
---             there (read only) or from their own folder (a One Kingdom's
---             Origins leg runs in the KR1 process).
---   lobby     each player's {level, earned} (429c carries it with
---             hero_select); the host's lobby_level() = the best level among
---             players who earned it (T4.3); set_session_level() fixes it for
---             the stage at start_battle, on every side.
---   pick      TASK-705: the host's pick is power 1 for the whole lobby
---             (lobby_pick; a client gets it with set_lobby_pick).
---   perks     after UP:patch_templates, Origins' own five steps
---             (kr3/upgrades.lua:533-571) on power_thunder_control, with the
---             cooldown rule of T3/T4.1: the host game's power 1 cooldown,
+--             opening a slot that holds upgrades.thunder throws.
+--   earned    Origins' stage 15 won in the Origins co-op save. The Origins
+--             game writes mp_thunder_earned.txt into its OWN save folder; KR1
+--             and Frontiers read it from there (read only) or from their own
+--             folder (a One Kingdom's Origins leg runs in the KR1 process).
+--   lobby     each player's {level, earned}; the host's lobby_level() = the
+--             best level among players who earned it; set_session_level()
+--             fixes it for the stage at start_battle, on every side.
+--   pick      the host's pick is power 1 for the whole lobby.
+--   perks     after UP:patch_templates, Origins' own five steps on
+--             power_thunder_control, with the host game's power 1 cooldown,
 --             10 s less from level 2.
 --   mount     mount_wanted(): anyone in the lobby earned it; ensure_content()
---             asks 429a's xgame.want_thunder and xgame_thunder.install
---             (the earned player's map screen, and every thunder stage).
+--             installs the Origins thunder content.
 -- Origins itself keeps its own column and power 1: nothing here runs there
 -- but the earned marker.
 local M = {}
@@ -40,8 +31,8 @@ local function game()
   return ok and g or nil
 end
 
--- TASK-710 G1/G2: Classic Co-op keeps each game's own power 1: no thunder,
--- no Origins mount, no upgrades column (ensure_content), read live.
+-- Classic Co-op keeps each game's own power 1: no thunder, no Origins mount,
+-- no upgrades column (ensure_content), read live.
 local function classic()
   local ok, on = pcall(function() return require("mod.coop.classic_rules").active() end)
   return ok and on == true
@@ -57,11 +48,11 @@ M.ICONS = { 21, 22, 23, 24, 25 }
 M.CONTROL = "power_thunder_control"     -- kr3/game_templates.lua:18707
 M.SLOW_MOD = "mod_power_thunder_slow"   -- kr3/game_templates.lua:18775
 M.FIREBALL_CONTROL = "power_fireball_control"   -- KR1's power 1 (kr1 :615)
-M.COOLDOWN_CUT_S = 10                   -- T4.1: level 2 takes 10 s off
+M.COOLDOWN_CUT_S = 10                   -- level 2 takes 10 s off
 M.COLUMN_GAMES = { kr1 = true, kr2 = true }
 M.ORIGINS = "kr3"
 M.ORIGINS_FOLDER = "kingdom_rush_origins"   -- version.identity (hop.lua GAMES)
-M.ORIGINS_LAST_LEVEL = 15                   -- T1: GS.main_campaign_levels (kr3 :21)
+M.ORIGINS_LAST_LEVEL = 15                   -- GS.main_campaign_levels (kr3 :21)
 M.COOP_SLOT_IDX = 9                         -- save_sync.COOP_SLOT_IDX
 M.STORE_FILE = "mp_thunder.txt"
 M.EARNED_FILE = "mp_thunder_earned.txt"
@@ -71,13 +62,12 @@ M.PICK_RAIN, M.PICK_THUNDER = "rain", "thunder"
 
 M._store = nil          -- {level, pick} once read
 M._earned = nil         -- true once seen; false re-read at the next refresh
-M._peers = {}           -- [pid] = {level, earned} from the lobby (429c)
+M._peers = {}           -- [pid] = {level, earned} from the lobby
 M._session_level = nil  -- nil (no thunder this stage) or 0..5
 M._applied = nil        -- text of the last perks line
 M._errors = {}          -- [what] = true: logged once
--- TASK-705 (owner, 2026-12-22 17:51): the host's pick is the lobby's power 1.
--- A client keeps the host's {pick, source} here (set_lobby_pick); nil until
--- the host's value arrives.
+-- The host's pick is the lobby's power 1. A client keeps the host's
+-- {pick, source} here (set_lobby_pick); nil until the host's value arrives.
 M._lobby_pick = nil
 M.SOURCES = { save = true, upgrade_tree = true }
 M.SOURCE_HOST = "host"  -- a client's label when the host's source is unknown
@@ -88,9 +78,8 @@ local function error_once(what, fmt, ...)
   log.error(fmt, ...)
 end
 
--- First line of a caught error, paths blanked (the rule of xgame_thunder's
--- short()), at most MAX_REASON_LEN: info and error lines go to the peer
--- (S429b-1).
+-- First line of a caught error, paths blanked, at most MAX_REASON_LEN: info
+-- and error lines go to the peer.
 local MAX_REASON_LEN = 80
 local function blank_paths(err)
   local s = tostring(err):match("^[^\n]*")
@@ -156,8 +145,7 @@ function M.pick_source()
   return M._pick_source or "save"
 end
 
--- A power 1 cast really ran: the finish-line evidence line (TASK-705).
--- active: "rain" or "thunder".
+-- A power 1 cast really ran: the evidence line. active: "rain" or "thunder".
 function M.log_cast(active)
   log.info("[POWER_PICK] active=%s source=%s", tostring(active), M.pick_source())
 end
@@ -226,8 +214,8 @@ end
 -- client saves it for its own games but keeps casting the host's pick.
 function M.set_pick(p)
   if p ~= M.PICK_RAIN and p ~= M.PICK_THUNDER then return nil, "bad pick" end
-  -- TASK-705 G1: Classic Co-op keeps each game's own power 1, so a tree
-  -- built before Classic went live can't change or send the pick.
+  -- Classic Co-op keeps each game's own power 1, so a tree built before
+  -- Classic went live can't change or send the pick.
   if classic() then return nil, "Classic Co-op" end
   local s = store()
   local ok, why = write_store({ level = s.level, pick = p })
@@ -251,7 +239,7 @@ function M.set_pick(p)
           if not okc then
             log.error("Lobby pick not sent (%s): %s", name, tostring(err):sub(1, 120))
           elseif err == false then
-            -- TASK-705 G3: no live lobby yet; the pick rides the next session_state
+            -- No live lobby yet; the pick rides the next session_state
             log.debug("Lobby pick not sent now (%s): lobby not ready", name)
           end
           break
@@ -262,9 +250,9 @@ function M.set_pick(p)
   return true
 end
 
--- The lobby's power 1 pick (TASK-705: host-selected, lobby-wide): this
--- side's own pick on the host or solo; on a connected client the host's
--- (set_lobby_pick), rain until it arrives, never the client's own save.
+-- The lobby's power 1 pick (host-selected, lobby-wide): this side's own pick
+-- on the host or solo; on a connected client the host's (set_lobby_pick),
+-- rain until it arrives, never the client's own save.
 function M.lobby_pick()
   if not session_client() then return M.pick() end
   local lp = M._lobby_pick
@@ -290,9 +278,7 @@ function M.set_lobby_pick(p, source)
   return true
 end
 
---------------------------------------------------------------------------------
--- Earned (T1)
---------------------------------------------------------------------------------
+-- Earned
 
 -- The marker in the Origins save folder, read only (never written from here).
 local function read_origins_marker()
@@ -315,7 +301,7 @@ function M.refresh_earned()
   return M._earned
 end
 
--- True once this player has earned the thunderbolt (T1).
+-- True once this player has earned the thunderbolt.
 function M.earned()
   if M._earned == nil then M.refresh_earned() end
   return M._earned == true
@@ -353,13 +339,10 @@ function M.note_origins(user_data, slot_idx)
   return ok == true
 end
 
---------------------------------------------------------------------------------
--- Lobby (T2, T4.3)
---------------------------------------------------------------------------------
+-- Lobby
 
--- xgame_thunder.content_id(): "" or "kr3#" .. hex, at most 16 characters
--- (TASK-429a security review, receiver checklist: own field, compared by
--- equality only, the peer's value never logged).
+-- xgame_thunder.content_id(): "" or "kr3#" .. hex, at most 16 characters.
+-- Compared by equality only; the peer's value is never logged.
 M.MAX_ID_LEN = 16
 M.ID_BAD = false   -- a local id that throws or has a bad shape: never matches
 
@@ -368,7 +351,7 @@ local function good_id(id)
     and (id == "" or id:match("^kr3#[0-9a-f]+$") ~= nil)
 end
 
--- 429a's content id: "" until its thunder content is installed and on.
+-- The thunder content id: "" until its content is installed and on.
 local function content_id()
   local ok, id = pcall(function()
     local xt = package.loaded["mod.content.xgame_thunder"]
@@ -392,7 +375,7 @@ function M.lobby_has_thunder()
   return false
 end
 
--- What this side sends with hero_select (429c): thunder_lvl, thunder_earned,
+-- What this side sends with hero_select: thunder_lvl, thunder_earned,
 -- thunder_id ("" until the content is installed; a bad local id is sent as
 -- "", and never matches here).
 function M.local_info()
@@ -402,8 +385,8 @@ function M.local_info()
     thunder_id = id or "" }
 end
 
--- A peer's hero_select fields (429c). Bad values count as not earned; a bad
--- id counts as one that never matches.
+-- A peer's hero_select fields. Bad values count as not earned; a bad id
+-- counts as one that never matches.
 function M.note_peer(pid, lvl, earned, id)
   if type(pid) ~= "number" then return end
   local ok = earned == true and whole_level(lvl)
@@ -415,9 +398,8 @@ function M.forget_peer(pid)
 end
 
 -- Host, at start_battle: the best level among players who earned it, or nil
--- when nobody did (T4.3), or when any player's content id is "" or differs
--- from this side's (429a: thunder stays off for the session, as the
--- crossbow's id).
+-- when nobody did, or when any player's content id is "" or differs from
+-- this side's (thunder stays off for the session).
 function M.lobby_level()
   if classic() then
     log.info("Lobby thunder off: Classic Co-op")
@@ -442,17 +424,17 @@ function M.lobby_level()
   return best
 end
 
--- T2 + T5: KR1 and Frontiers mount Origins in a plain co-op lobby once
--- anyone in it has earned the thunderbolt.
+-- KR1 and Frontiers mount Origins in a plain co-op lobby once anyone in it
+-- has earned the thunderbolt.
 function M.mount_wanted()
   return M.COLUMN_GAMES[game()] == true and M.lobby_has_thunder()
 end
 
--- 429a's content: xgame.want_thunder(on) with one boolean only (S429a-1),
--- then, when on, xgame_thunder.install() once. true, or false, why. Called
--- at three points only: the co-op slot's map screen of a player who earned
--- it (own data), any other slot's map screen (off, outside_coop), and
--- set_session_level, before the level loads (the stage's one value).
+-- The thunder content: xgame.want_thunder(on) with one boolean only, then,
+-- when on, xgame_thunder.install() once. true, or false, why. Called at three
+-- points only: the co-op slot's map screen of a player who earned it, any
+-- other slot's map screen (off, outside_coop), and set_session_level, before
+-- the level loads.
 function M.ensure_content(on)
   local cl = classic()
   if cl then on = false end
@@ -471,9 +453,7 @@ function M.ensure_content(on)
   return true
 end
 
---------------------------------------------------------------------------------
--- Perks after UP:patch_templates (T4.1)
---------------------------------------------------------------------------------
+-- Perks after UP:patch_templates
 
 local function entity_db()
   local E = package.loaded["entity_db"]
@@ -498,7 +478,7 @@ end
 
 -- Origins' patch (kr3/upgrades.lua:533-571) on the fresh templates, then the
 -- cooldown: base (the host game's power 1, read before its own patch) less
--- COOLDOWN_CUT_S from level 2 (T3, T4.1). Returns the line's text.
+-- COOLDOWN_CUT_S from level 2. Returns the line's text.
 local function apply_perks(UP, E, base_cd, lvl)
   local t = template(E, M.CONTROL)
   local slow = template(E, M.SLOW_MOD)
@@ -572,15 +552,15 @@ function M.install()
   return true
 end
 
--- Every side, at start_battle (429c): the stage's thunder level, fixed until
--- the next start; nil = no thunder this stage. Also (re)wraps the patch.
+-- Every side, at start_battle: the stage's thunder level, fixed until the
+-- next start; nil = no thunder this stage. Also (re)wraps the patch.
 function M.set_session_level(n)
   if n ~= nil and not whole_level(n) then
-    -- The type only: n is the host's packet field (S429c-1).
+    -- The type only: n is the host's packet field.
     error_once("session", "Bad session thunder level (%s): no thunder this stage", type(n))
     n = nil
   end
-  if n ~= nil and classic() then n = nil end   -- TASK-710 G1
+  if n ~= nil and classic() then n = nil end
   M._session_level = n
   M._applied = nil
   log.info("Stage thunder: %s", n and ("thunder_level=" .. n) or "none in this lobby")
@@ -597,8 +577,8 @@ function M.session_level()
 end
 
 -- The power 1 this side casts with its button: "thunder" when the lobby
--- picked it (the host's pick, TASK-705) and the stage has thunder (KR1/KRF
--- only), else nil (the game's own power 1).
+-- picked it and the stage has thunder (KR1/KRF only), else nil (the game's own
+-- power 1).
 function M.cast_pick()
   if not M.COLUMN_GAMES[game()] or M._session_level == nil then return nil end
   if M.lobby_pick() ~= M.PICK_THUNDER then return nil end
@@ -611,7 +591,8 @@ function M.cast_allowed()
   if classic() then return false, "Classic Co-op" end
   if M._session_level == nil then return false, "no thunder in this lobby" end
   if not template(entity_db(), M.CONTROL) then return false, "thunder templates missing" end
-  -- 429a's own check that the template in the db is its copy this level.
+  -- The thunder content's own check that the template in the db is its copy
+  -- this level.
   local xt = package.loaded["mod.content.xgame_thunder"]
   if not (type(xt) == "table" and type(xt.ready) == "function" and xt.ready()) then
     return false, "thunder content not ready"

@@ -1,8 +1,7 @@
--- net/name_filter.lua: the one player-name filter (TASK-563, S531-1).
+-- Player-name filter.
 --
 -- No requires and no state, so UI and coop modules can use it without
--- loading transport or Steam. Built from steam_lobby.lua's valid_utf8 and
--- is_valid_name (S258S-1) and transport.lua's strip_invisible (S313R-1).
+-- loading transport or Steam.
 --
 --   valid_utf8(s)       well-formed UTF-8 (no overlongs, surrogates, > U+10FFFF)
 --   is_valid_name(s)    non-empty string, not "[unknown]", no C0/DEL, valid UTF-8
@@ -15,7 +14,7 @@ local M = {}
 
 M.MARKS_MAX = 2          -- combining marks (MARKS) kept in a row
 M.BYTES_PER_CHAR = 8     -- with max_chars: longer raw input is refused unread
-M.MAX_BYTES = 256        -- without max_chars: longer raw input is refused unread (S563A-3)
+M.MAX_BYTES = 256        -- without max_chars: longer raw input is refused unread
 
 -- Second-byte range for a lead byte where UTF-8 narrows it: no overlongs
 -- (E0, F0), no surrogates (ED), nothing past U+10FFFF (F4).
@@ -50,17 +49,17 @@ M.valid_utf8 = valid_utf8
 
 -- A name the mod may show or log: a non-empty string, not Steam's
 -- "[unknown]", valid UTF-8 (Love's printf raises on bad UTF-8) and with no
--- control characters (a newline fakes extra lines). S258S-1.
+-- control characters (a newline fakes extra lines).
 local function is_valid_name(s)
   return type(s) == "string" and s ~= "" and s ~= "[unknown]" and not s:find("%c")
     and valid_utf8(s)
 end
 M.is_valid_name = is_valid_name
 
--- Code points dropped from a name (S313R-1, S531-1): C1 controls, soft
+-- Code points dropped from a name: C1 controls, soft
 -- hyphen, bidi marks and controls, zero-width and format characters, line and
 -- paragraph separators, Hangul fillers, variation selectors, BOM, interlinear
--- annotation and tag characters; S563A-1 blanks: Ogham space mark, Khmer
+-- annotation and tag characters; blanks: Ogham space mark, Khmer
 -- inherent vowels, Mongolian free variation selectors, medium math space,
 -- Braille blank, object replacement, musical formatting. Inclusive ranges.
 M.DROP = {
@@ -72,7 +71,7 @@ M.DROP = {
   { 0x2800, 0x2800 }, { 0xFFFC, 0xFFFC }, { 0x1D173, 0x1D17A },
 }
 
--- Combining mark blocks (S563A-2), inclusive: a run of them is cut to
+-- Combining mark blocks, inclusive: a run of them is cut to
 -- MARKS_MAX, and they alone are not visible.
 M.MARKS = {
   { 0x300, 0x36F }, { 0x1AB0, 0x1AFF }, { 0x1DC0, 0x1DFF }, { 0x20D0, 0x20FF },
@@ -129,7 +128,7 @@ end
 M.cut_chars = cut_chars
 
 -- True when s (valid UTF-8) holds more than spaces (ASCII, no-break U+00A0,
--- U+2000-U+200A, ideographic U+3000) and MARKS (S563A-1).
+-- U+2000-U+200A, ideographic U+3000) and MARKS.
 local function has_visible(s)
   local rest = s:gsub("\194\160", ""):gsub("\226\128[\128-\138]", "")
     :gsub("\227\128\128", ""):gsub("%s", "")

@@ -1,28 +1,18 @@
--- TASK-647 part 1a: the level markers of the two maps that are not the live
--- game's, on the One Kingdom world map (mod/coop/world_map.lua). The
--- owner's rule (2026-12-20 22:04): level markers only, no road dots.
+-- The level markers of the maps that are not the live game's, on the One
+-- Kingdom world map. Level markers only, no road dots.
 --
--- Positions: each game's own data/map_points.lua flags, in a group view
--- placed at that map's layout corner and scale, so world = (x, y) + s * pos
--- for every marker and click area (kui.lua:739-742 draw, :971-972 hits).
--- State: each game's own save (fuse_switch.read_home_levels), read the way
--- MapView:show_flags reads it (screen_map.lua:1512-1614): a flag for every
--- level the save holds, the rest frame of its mode (nostar, campaign,
--- iron), its stars and the heroic wing. Static: the rest frame of each
--- animation (its `to` frame). Only games in this One Kingdom session.
--- Art: that game's own fullhd screen_map atlas (KR1's own exe through
--- fuse_strip.read_checked and read_checked_filedata, Frontiers and Origins
--- through xgame.read_map_filedata, the map allowlist). Every page is read
--- by path into Love FileData, never into a Lua string (TASK-647
--- 02:58: LuaJIT keeps every string in the low 2 GB, where a 4.5 MB block can
--- be missing); its data table (at most ATLAS_CAP) stays a string. One
--- thread per page decodes it
--- and cuts the frames; only the cuts become textures, under no image_db
--- name, once per process. A frame that is missing is not drawn (no
--- stand-in art) and is named once in the log.
--- Click: M.travel(game, level) -> fuse_journey.request (today's switch),
--- then the new live map's own flag button for that level (the level panel).
--- TASK-649's clouds wrap M.travel. Each player's own: nothing is sent.
+-- Positions: each game's own map_points flags, in a group view placed at
+-- that map's layout corner and scale, so world = (x, y) + s * pos.
+-- State: each game's own save, read the way MapView:show_flags reads it: the
+-- rest frame of each flag's mode, its stars and the heroic wing. Only games in
+-- this One Kingdom session.
+-- Art: that game's own fullhd screen_map atlas. Every page is read by path
+-- into Love FileData, never into a Lua string (LuaJIT keeps every string in
+-- the low 2 GB, where a 4.5 MB block can be missing). One thread per page
+-- decodes it and cuts the frames; only the cuts become textures, once per
+-- process. A missing frame is not drawn and is named once in the log.
+-- Click: M.travel(game, level) switches, then opens the new live map's own
+-- flag button for that level. Each player's own: nothing is sent.
 
 local M = {}
 
@@ -56,7 +46,7 @@ M.HEAD_BYTES = 32                 -- a page's first bytes, for png_size
 M.MAX_LEVELS = 100
 M.MAX_ATLAS = 8192
 M.OPEN_WAIT_S = 15                -- s after map_shown for the level's flag
--- S647R-1 (b): a marker's position must lie in its map's own rectangle
+-- A marker's position must lie in its map's own rectangle
 -- (world_map.MAP_W x MAP_H, 1 unit = 1 fullhd px) plus this margin; the
 -- real flags lie in x 172..1839, y 85..942 in all three games.
 M.MAP_W, M.MAP_H = 1920, 1080
@@ -82,20 +72,19 @@ local function whole(n, lo, hi)
 end
 
 --------------------------------------------------------------------------------
--- Pure parts (tests/lua/coop/test_t647_world_map.lua)
+-- Pure parts
 --------------------------------------------------------------------------------
 
 -- True when (x, y) is inside the map rectangle with POS_MARGIN. Every
 -- comparison is false for a NaN, so a NaN, an infinity or a huge value
--- fails (S647R-1 (b)).
+-- fails.
 function M.pos_ok(x, y)
   local m = M.POS_MARGIN
   return x >= -m and x <= M.MAP_W + m and y >= -m and y <= M.MAP_H + m
 end
 
 -- map_points.lua's table to {flags = {[i] = {x, y}}} (screen_map.lua:206,
--- :237): level flags only; road dots and endless flags are not kept (the
--- owner: one marker per level, no dots). A flag whose position fails
+-- :237): level flags only; road dots and endless flags are not kept. A flag whose position fails
 -- pos_ok is kept as false (that one marker is not drawn; build names it).
 -- nil and why when the shape is wrong.
 function M.parse_points(t)
@@ -303,7 +292,7 @@ function M.poll_decode(job)
   return images
 end
 
--- S647R-1 (c): a page's sides from its PNG header through fuse_strip's own
+-- A page's sides from its PNG header through fuse_strip's own
 -- check (fuse_strip.png_size: signature, IHDR, sides <= MAX_PNG_SIDE) on
 -- its first bytes, or nil and why. Nothing is decoded without it.
 function M.png_size(bytes)
@@ -398,11 +387,9 @@ function M.poll_art(game)
   return art.state
 end
 
--- TASK-647: the map screen is gone and no move between games runs
--- (world_map's detach): every game's cut frames are dropped (their Images go
--- at the next full collect, as world_cache.release says) and the next visit
--- reads them again (request_art). Art still cutting stays (its threads
--- finish into it); a failed read stays failed. Returns the games dropped.
+-- The map screen is gone and no move between games runs: every game's cut
+-- frames are dropped and the next visit reads them again. Art still cutting
+-- stays; a failed read stays failed. Returns the games dropped.
 function M.release_art()
   local n = 0
   for game, art in pairs(M._art) do
@@ -496,7 +483,7 @@ local function clock()
 end
 
 -- A flag of a non-live map was clicked: today's switch to game, then its
--- level panel. The hook point for TASK-649's clouds. Returns true or nil, why.
+-- level panel. The clouds hook here. Returns true or nil, why.
 function M.travel(game, level)
   if M._trip then return nil, "already travelling" end
   if not M.joined(game) then

@@ -1,23 +1,16 @@
 -- ui/gold_notice.lua: "GOLD ALREADY SPENT" for the buyer of a refused purchase
 --
 -- The host refuses a build or upgrade when the shared gold was spent first,
--- by the partner or by the buyer's own earlier click in the same net tick
--- (TASK-088, [GOLD_GATE] in mod/net/lockstep.lua). The buyer's counter may
--- still show the old amount for a moment, so the text says the gold is
--- already spent rather than "not enough". lockstep calls the
--- listener this module registers with set_spend_refused_listener(fn) on the
+-- by the partner or by the buyer's own earlier click in the same net tick.
+-- The buyer's counter may still show the old amount for a moment, so the
+-- text says the gold is already spent rather than "not enough". lockstep
+-- calls the listener registered with set_spend_refused_listener(fn) on the
 -- buyer's machine only, as fn({cmd, cost, gold, holder_id?, power_name?}).
 --
--- Look: the game's own HUD notice. HudCountersView:show_bonus
--- (all-desktop/game_gui.lua:3759) shows a GGShaderLabel with p_outline and
--- p_glow beside the counters and fades it out; this is the same kind of label
--- in red, hung under the gold counter, and the gold number itself turns red
--- while it shows (the game greys out a tower button it cannot afford, and
--- plays no sound for it, game_gui.lua:6762).
---
--- The label is a child of game_gui.hud_counters, so the game's own KWindow
--- draws and updates it (no present hook, no push/pop here), it moves with the
--- HUD, and game_gui:destroy() takes it away at level exit or restart.
+-- Styled like HudCountersView:show_bonus (a GGShaderLabel with outline and
+-- glow), in red under the gold counter, which also turns red while it shows.
+-- As a child of game_gui.hud_counters the game's KWindow draws it (no
+-- push/pop here) and game_gui:destroy() removes it at level exit or restart.
 
 local M = {}
 
@@ -192,7 +185,7 @@ function M.is_showing()
 end
 
 -- Registers show with lockstep's refusal listener, if lockstep has one.
--- Safe to call more than once and before or after TASK-088's code exists.
+-- Safe to call more than once.
 function M.attach(lockstep)
   local ok, err = pcall(function()
     listen_level_end()

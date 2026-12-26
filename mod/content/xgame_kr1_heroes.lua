@@ -1,4 +1,4 @@
--- KR1 heroes abroad (TASK-446 W2): the one table the KR1-source loader
+-- KR1 heroes abroad: the one table the KR1-source loader
 -- instance reads, {SETS, ROSTER}, merged from part A (Gerald, Alleria,
 -- Bolin, Magnus, Ignus, Malik, Denas: xgame_kr1_heroes_a.lua) and part B
 -- (Ingvar, Elora, Oni, Hacksaw, Thor, Ten Shi: xgame_kr1_heroes_b.lua), in

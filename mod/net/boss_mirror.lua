@@ -1,4 +1,4 @@
--- net/boss_mirror.lua - Frontiers boss visuals on the client (TASK-275)
+-- net/boss_mirror.lua - Frontiers boss visuals on the client
 --
 -- The host's stamped events drive the copy's own script; the copy does no
 -- combat of its own. Logic only: combat_events carries the events (`bmr`,
@@ -19,7 +19,7 @@
 --   and the centre are the same pick on both sides (GS:9482-9505).
 --   Pieces (GS:9367-9420, :9066-9180). The copy's explode makes its pieces
 --   and their flying bombs; the bombs are blocked here, so the copy waited
---   for good for pieces that never went in (TASK-272 Log). host_authority
+--   for good for pieces that never went in. host_authority
 --   now keeps each blocked bomb's payload and makes it the entity of the
 --   host's next piece copy (take_payload), so the copy's own `pieces` list
 --   holds the copies the host's die events kill: it regroups and re-forms
@@ -28,14 +28,14 @@
 --   Regroup (GS:9089-9156): the copy waits until each piece in its list is
 --   within 4 nodes of its path end. A piece copy walks on its own, so it can
 --   get there after the host's; the host's die for its recovered piece then
---   met a copy still on its way and killed it, and the copy waited for good
---   (WARDEN-127). A host die for a piece the copy called back (call_back,
+--   met a copy still on its way and killed it, and the copy waited for good.
+--   A host die for a piece the copy called back (call_back,
 --   not recovered) now moves it next to its path end instead (piece_jumped),
 --   and a called-back piece of the copy's list that is not in the store (a
 --   payload no host piece took, or a copy already removed) is moved there
 --   too (payload_unused, piece_gone); the copy's next pass recovers them.
 --   HP stays the host's.
---   Break (WARDEN-127 round 4): the copy's own wait ends on its own piece
+--   Break: the copy's own wait ends on its own piece
 --   count, on a piece copy reaching 4 nodes from the goal or on its 30 s
 --   cooldown (GS:9068-9085), and its piece copies walk on their own, so it
 --   broke on other ticks than the host's and its count drifted (it died
@@ -67,7 +67,7 @@
 --   (GS:10086-10090): each interrupt is sent as `ti` and set on the copy at
 --   the end of the host's tick; a copy whose leviathan copy left the store
 --   stops too. The leviathan copy still stands through the host's
---   tentacles with the est hold/go (combat_events, TASK-272).
+--   tentacles with the est hold/go (combat_events).
 -- KRF L15 Umbra's guy (`gd`): the level queues Umbra 4.4 s after its guy
 --   reads "death-started" (kr2 level15.lua:351-366). Only the top of the
 --   guy's loop turns "death" into "death-started" (GSC:9771-9772), so a
@@ -116,7 +116,7 @@ M.MAX_BLOCKS = 32             -- client: tower blocks held for tentacles
 M.BLOCK_MAX_TICKS = 1800      -- client: a block with no tb off goes (a hold is 8 s, GS:10180)
 M.MAX_NODE = 3                -- nodes_battlefield (GT eb_umbra attacks.list[2])
 M.COORD_MAX = 4096
--- A host id (TASK-490): an honest host passes 99999 in long levels; every
+-- A host id: an honest host passes 99999 in long levels; every
 -- client lookup by one needs a _host_spawned copy (tp_copy).
 M.MAX_HOST_ID = 2147483647
 M.MAX_TICK = 100000000
@@ -197,7 +197,7 @@ function M.log_total(ce, reason)
     tostring(reason), table.concat(parts, " "))
 end
 
--- Client: every tower block held for a host tentacle is released (S275b-1).
+-- Client: every tower block held for a host tentacle is released.
 -- Each release is its own pcall, so one bad entry leaves the rest released.
 function M.release_blocks(ce)
   local s = ce._bm
@@ -213,7 +213,7 @@ function M.release_blocks(ce)
   return n
 end
 
--- Level entry, this side's restart (WARDEN-127) and reset: the totals line,
+-- Level entry, this side's restart and reset: the totals line,
 -- the blocks released, a new state.
 function M.reset(ce, reason)
   M.log_total(ce, reason)
@@ -672,7 +672,7 @@ local function release_tnt(ce, s, h, store, now)
   e._mp_filtered, e._mp_approved = true, true
   local ha = package.loaded["mod.net.host_authority"]
   if type(ha) == "table" and type(ha.queue_host_entity) == "function" then
-    -- none while the insert hook is off (S053-4, TASK-329)
+    -- none while the insert hook is off
     if not ha.queue_host_entity(sim, e) then return "gone" end
   elseif type(ha) == "table" and ha._original_queue_insert then
     ha._original_queue_insert(sim, e)
@@ -792,7 +792,7 @@ local function hold_break(s, store, now)
   local c = w.c
   local ap = attack(c, M.TP_BOSSES[c.template_name].ap)
   if store.entities[c.id] ~= c or type(ap) ~= "table" or type(w.ts) ~= "number" then
-    free_held(s)   -- S275b-6
+    free_held(s)
     s.pwait = nil
     count(s, "cb_wait_gone")
     return
@@ -840,7 +840,7 @@ end
 
 -- Client: the host's guy read "death-started" (gd). Held until this side's
 -- level has asked its guy (phase "death"); a guy already there is left.
--- Acted on once per level (S275i-1): a gd flood can't keep the guy
+-- Acted on once per level: a gd flood can't keep the guy
 -- swapping phases and standing (a new state per level entry or restart).
 local function release_gd(s, h, store, now)
   if s.gd_done then

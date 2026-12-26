@@ -1,24 +1,11 @@
--- ui/hero_intro_art.lua: which hero room art the hero intro card may show
--- (TASK-708).
+-- ui/hero_intro_art.lua: which hero room art the hero intro card may show.
 --
--- The intro card (hooks/hero_spawn.lua draw_hero_panel) draws a big portrait
--- and name plate, "heroroom_bigportraits_%04d" and "..._name_%04d", from
--- KR1's hero room atlas (screen_map_hero_room). Only KR1 has that atlas, and
--- its numbers are KR1's own (map_data hero_data portrait). The intro keeps
--- the atlas for the session once a KR1 level took it (hero_spawn
--- take_hero_room_atlas, never given back). In a Frontiers or Origins level
--- the old lookup used that game's own portrait number, so Alric (KRF
--- portrait 1) or Eridan (KRO portrait 1) drew KR1's frame 1: Gerald.
---
--- The rule: a big portrait only for a KR1 hero, by KR1's number. In a KR1
--- level that is KR1's own list. In a Frontiers or Origins level (w28c-03,
--- TASK-708 item 1) it is a ported KR1 hero, found by its live template name
--- in the KR1 roster (content/xgame_kr1_heroes ROSTER, portrait = KR1's
--- number), and only while KR1's own frames are still in image_db: both
--- frames from the screen_map_hero_room group with their page loaded.
--- Every other hero (Frontiers, Origins, a Frontiers/Origins hero in KR1)
--- gets none; the card still shows the hero's own HUD portrait
--- (info.hero_portrait), so each hero has its own picture and never another's.
+-- The big portrait and name plate come from KR1's hero room atlas, numbered
+-- by KR1's own portrait ids; using another game's portrait number would
+-- draw the wrong KR1 hero. So only a KR1 hero gets a big portrait, by KR1's
+-- number: from KR1's list in a KR1 level, or as a ported KR1 hero (found by
+-- template in the KR1 roster) elsewhere, and only while KR1's frames are
+-- loaded. Every other hero falls back to its own HUD portrait.
 --
 -- Lookups never throw; the only state is the once-per-result log line.
 
@@ -97,9 +84,8 @@ local function abroad_index(template)
 end
 
 -- KR1's hero room number of hero `template`, nil when the card must not draw
--- a big portrait for it (see the rule above). In KR1, profile.hero_list() is
--- KR1's own list (coop/game_profile.lua KR1_HERO_LIST); a ported hero's id is
--- never in it (KR1 rows are ported only to kr2/kr3, xgame_kr1_heroes_a HOSTS).
+-- a big portrait for it. In KR1, profile.hero_list() is KR1's own list; a
+-- ported hero's id is never in it.
 local function kr1_home_index(template)
   local ok, list = pcall(profile.hero_list)
   if not (ok and type(list) == "table") then return nil end
@@ -124,9 +110,7 @@ function M.frames(template)
 end
 
 --------------------------------------------------------------------------------
--- W23B: the card's level, skill names and stat values (TASK-446 / TASK-469
--- shots: "Lv 1" under a Lv 10 HUD badge, raw ids "Mp Might" and
--- "Chainlightning", an Origins hero's numbers x0.78 on the host only).
+-- The card's level, skill names and stat values.
 --------------------------------------------------------------------------------
 
 local function loaded_or_require(name)
@@ -176,10 +160,9 @@ local function key_words(key)
 end
 
 -- The player-facing name of skill `key` of hero `template`:
---  1. the game's own <I18N>_<KEY>_TITLE string (the hero room's key,
---     screen_map.lua:6219), with KR1's hero prefix for a KR1 hero;
---  2. a KR1 hero's title from mod/content/kr1_hero_skills (its signatures'
---     KR1 names, the traits Vitality, Might, Swift Return);
+--  1. the game's own <I18N>_<KEY>_TITLE string, with KR1's hero prefix for
+--     a KR1 hero;
+--  2. a KR1 hero's title from mod/content/kr1_hero_skills;
 --  3. the template's info.i18n_key (or its name) prefix;
 --  4. the key's words ("arcane_rain" -> "Arcane Rain").
 function M.skill_title(template, key)
@@ -206,13 +189,10 @@ function M.skill_title(template, key)
 end
 
 -- The card's values from info = e.info.fn(e) (hp_max, damage_min/max), the
--- same on host and client. The host's own player heroes are scaled by the
--- rebalance f(N) at spawn (coop/rebal_heroes.scale_hero_entity marks them
--- _mp_rebal_n); a client's copy of a hero is not, so its card read the
--- vanilla numbers (Lilith 420 / 21-31 vs the host's 328 / 16-24). An
--- unmarked hero's values get the same f(N) and rounding here; a marked one
--- and every level outside the okr ruleset are shown as they are. Returns a
--- new table (info is never written).
+-- same on host and client. Only the host's heroes are scaled by the
+-- rebalance f(N) at spawn (marked _mp_rebal_n), so an unmarked hero's values
+-- get the same f(N) and rounding here; a marked one and every level outside
+-- the okr ruleset are shown as they are. Returns a new table.
 function M.card_values(e, info)
   if type(info) ~= "table" then return info end
   local out = {}

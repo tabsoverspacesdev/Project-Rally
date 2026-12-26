@@ -1,35 +1,19 @@
--- coop/hero_save.lua - the HERO SAVE proof line, and the co-op host's xp save
--- for a hero that isn't its hero-room pick (TASK-477 L1).
+-- The HERO SAVE proof line, and the co-op host's xp save for a hero that isn't
+-- its hero-room pick.
 --
--- The engine saves hero xp only for store.main_hero, at a victory or a
--- defeat, by max (all/systems.lua:109-120, :179, :236). main_hero is set only
--- by the unnamed LU.insert_hero (level_utils.lua:453-454). A co-op host whose
--- pick isn't its room hero gets no room insert (hooks/hero_spawn.lua
--- room_hero_skipped) and plays its pick from spawn_single_hero, a named
--- insert, so main_hero stays nil and that level's xp was never saved.
--- hero_spawn calls M.note_skip(store) there. On "game-victory" and
--- "game-defeat", emitted after store_hero_xp and before the slot save
--- (systems.lua:202-204, :240-242), the same max rule writes the pick's xp
--- into the slot table the engine saves next: load_slot returns the storage
--- cache's table (all/storage_io_generic.lua:26-29). On "game-quit" and
--- "game-restart" the game also keeps main_hero's xp (all-desktop/
--- game_gui.lua:1505-1511, :1523-1529), but saves before it emits them
--- (:1511 before :1516), so there the slot is saved here (r1 item 1). Never in
--- a challenge level (store.level_challenge: the 2026 store_hero_xp skips it,
--- GAME_INTERNALS level_challenge). This is the one writer of the host's own
--- borrowed hero's xp too (TASK-455 fix 2: a borrow is never the room hero),
--- with its BORROW SAVE line. A ported pick in a KR1 level goes to its home
--- game's record instead (save_sync.record_ported, TASK-480 item 3).
+-- The engine saves hero xp only for store.main_hero, which only the unnamed
+-- LU.insert_hero sets. A host whose pick isn't its room hero plays it from a
+-- named insert, so main_hero stays nil and the xp would never be saved. On
+-- "game-victory" / "game-defeat" (emitted after store_hero_xp, before the slot
+-- save) the same max rule writes the pick's xp into the cached slot table the
+-- engine saves next. On "game-quit" / "game-restart" the game saves before it
+-- emits them, so the slot is saved here. Never in a challenge level.
 --
 -- Line, one per hero whose saved status is written or merged:
 --   HERO SAVE <hero> P<n> xp=<before>-><after> lvl=<level> pts=<skill ranks>
--- lvl is the level the game gives that xp (level_utils.lua:459-468); pts is
--- the sum of the hero's skill ranks in the save.
 --
--- TASK-702 (docs/design/kr1-persistent-hero-skill-panel.md, option B): in a
--- save the mod manages, a KR1 hero keeps its xp (save_sync.keep_hero_xp) and
--- plays its bought ranks: two signatures and three shared traits (R3), set
--- on the spawned entity only (R4), checked against the level's points (R6).
+-- In a save the mod manages, a KR1 hero keeps its xp and plays its bought
+-- ranks: two signatures and three shared traits, set on the spawned entity only.
 
 local M = {}
 
@@ -40,20 +24,20 @@ M.XP_MAX = 10000000           -- save_sync XP_MAX
 M.RANK_MAX = 99               -- a skill rank counted in pts at most
 
 M._skipped = setmetatable({}, { __mode = "k" })  -- [store] = true: room insert skipped
--- TASK-702: [store] = {[hero] = {saved = record xp, start = xp it spawned with}}
+-- [store] = {[hero] = {saved = record xp, start = xp it spawned with}}
 M._kr1_starts = setmetatable({}, { __mode = "k" })
 
-M.KR1_XP_TOP = 26000          -- R1: kr1/game_settings.lua:61-71, level 10's xp
-M.KR1_XP_GAIN = 1.0           -- R1 knob: xp earned in a KR1 stage counts this much
+M.KR1_XP_TOP = 26000          -- kr1/game_settings.lua:61-71, level 10's xp
+M.KR1_XP_GAIN = 1.0           -- xp earned in a KR1 stage counts this much
 M.KR1_RANK_MAX = 3            -- screen_map.lua:6284; all/storage.lua:240-248
--- R2: GS.skill_points_for_hero_level (kr1/game_settings.lua:79-90).
+-- GS.skill_points_for_hero_level (kr1/game_settings.lua:79-90).
 M.KR1_POINTS = { 0, 4, 8, 12, 16, 20, 24, 28, 32, 36 }
--- X1 abroad: KR1's own GS.hero_xp_thresholds (kr1/game_settings.lua:61-71).
+-- Abroad: KR1's own GS.hero_xp_thresholds (kr1/game_settings.lua:61-71).
 M.KR1_THRESHOLDS = { 300, 900, 2000, 4000, 8000, 12000, 16000, 20000, 26000 }
-M.KR1_SIG_COST = { 3, 4, 5 }     -- R3: a signature's ranks 1, 2, 3
-M.KR1_TRAIT_COST = { 1, 1, 2 }   -- R3: a trait's ranks 1, 2, 3
+M.KR1_SIG_COST = { 3, 4, 5 }     -- a signature's ranks 1, 2, 3
+M.KR1_TRAIT_COST = { 1, 1, 2 }   -- a trait's ranks 1, 2, 3
 M.KR1_TRAITS = { "mp_vitality", "mp_might", "mp_return" }   -- hr_order 3, 4, 5
--- R3: signature A (vanilla ranks at levels 2/5/8), then B (4/7/10).
+-- Signature A (vanilla ranks at levels 2/5/8), then B (4/7/10).
 M.KR1_SIGNATURES = {
   hero_gerald = { "courage", "block_counter" },
   hero_alleria = { "multishot", "callofwild" },
@@ -69,7 +53,7 @@ M.KR1_SIGNATURES = {
   hero_thor = { "chainlightning", "thunderclap" },
   hero_10yr = { "rain", "buffed" },
 }
--- R3 trait factors by rank: Vitality and Might add, Swift Return takes off.
+-- Trait factors by rank: Vitality and Might add, Swift Return takes off.
 M.KR1_VITALITY = { 0.05, 0.10, 0.15 }
 M.KR1_MIGHT = { 0.05, 0.10, 0.15 }
 M.KR1_RETURN = { 0.10, 0.20, 0.30 }
@@ -81,24 +65,19 @@ local MIGHT_STATS = { "melee_damage_min", "melee_damage_max", "ranged_damage_min
   "ranged_damage_max" }
 local LIFETIME_STEPS = 10     -- dead_lifetime is rounded to 0.1 s
 
--- TASK-710 G4: in Classic Co-op a KR1 hero plays as shipped: no build, no
--- bought ranks, no kept xp. The kept record on disk is neither written nor
--- cleared here (nothing below runs for it). Read live.
+-- In Classic Co-op a KR1 hero plays as shipped: no build, no bought ranks, no
+-- kept xp. Read live.
 local function classic()
   local ok, on = pcall(function() return require("mod.coop.classic_rules").active() end)
   return ok and on == true
 end
 
---------------------------------------------------------------------------------
--- The line
---------------------------------------------------------------------------------
-
 local function whole(v, hi)
   return type(v) == "number" and v == v and v >= 0 and v <= hi and v == math.floor(v)
 end
 
--- S-W9-1: v a number, not NaN and not +-inf (LuaJIT's math.min(10, NaN) is
--- NaN, so a clamp alone lets a NaN through).
+-- v a number, not NaN and not +-inf (LuaJIT's math.min(10, NaN) is NaN, so a
+-- clamp alone lets a NaN through).
 local function is_finite(v)
   return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 end
@@ -166,11 +145,9 @@ function M.log_changes(before, status, pid)
   return n
 end
 
---------------------------------------------------------------------------------
--- TASK-702: a KR1 hero's build (R2, R3, R6) and its entity (R4)
---------------------------------------------------------------------------------
+-- A KR1 hero's build and its entity
 
--- R2: the points of hero level lv (GS's table when the game has it).
+-- The points of hero level lv (GS's table when the game has it).
 local function points_at(lv)
   local gs = package.loaded["game_settings"]
   local t = type(gs) == "table" and gs.skill_points_for_hero_level or nil
@@ -186,7 +163,7 @@ local function level_xp(lv, xp)
   return v or xp
 end
 
--- X1 abroad: the hero level of xp on KR1's own curve.
+-- Abroad: the hero level of xp on KR1's own curve.
 local function kr1_level_of(xp)
   for i, t in ipairs(M.KR1_THRESHOLDS) do
     if t > xp then return i end
@@ -194,12 +171,12 @@ local function kr1_level_of(xp)
   return M.LEVEL_MAX
 end
 
--- X1 abroad: the points of hero level lv in KR1's own table.
+-- Abroad: the points of hero level lv in KR1's own table.
 local function kr1_points_at(lv)
   return M.KR1_POINTS[lv] or 0
 end
 
--- R3: hero t's five skills in hr_order, {key, cost} each; nil for no KR1 hero.
+-- Hero t's five skills in hr_order, {key, cost} each; nil for no KR1 hero.
 local function skill_order(t)
   local sig = M.KR1_SIGNATURES[t]
   if not sig then return nil end
@@ -208,7 +185,7 @@ local function skill_order(t)
   return out
 end
 
--- R6: {[key] = rank} of a status's skills for t's five keys, the cost, and
+-- {[key] = rank} of a status's skills for t's five keys, the cost, and
 -- why they can't be bought (a key not among the five, a rank not 0..3).
 local function bought(order, skills)
   local ranks, spent, bad, by_key = {}, 0, nil, {}
@@ -230,7 +207,7 @@ local function bought(order, skills)
   return ranks, spent, bad
 end
 
--- X3: the points up to budget spent one rank at a time, round robin in
+-- The points up to budget spent one rank at a time, round robin in
 -- hr_order, at most 3 each (as xgame_heroes.skill_levels). Returns spent.
 local function spend_round_robin(order, ranks, spent, budget)
   local more = true
@@ -247,19 +224,19 @@ local function spend_round_robin(order, ranks, spent, budget)
 end
 
 -- The build hero t plays a KR1 stage with, from its player's status
--- {xp, skills} and the stage floor (X3), or nil for a hero not from KR1.
+-- {xp, skills} and the stage floor, or nil for a hero not from KR1.
 -- xp is clamped to 0..KR1_XP_TOP; ranks over the record level's budget, or
--- any unknown key, are all refunded (R6, `reset`). Below the floor the hero
+-- any unknown key, are all refunded (`reset`). Below the floor the hero
 -- plays the floor level, its free points spent round robin for this stage
 -- only; start_xp is the xp it spawns with, never saved as such (kept_xp).
--- abroad (X1, a KRF or KRO stage): status is the KR1 record, read on KR1's
+-- Abroad (a KRF or KRO stage): status is the KR1 record, read on KR1's
 -- own curve and points table; start_xp is the play level's start on the
 -- running curve (the insert reads it there), and b.abroad is set.
 function M.kr1_build(t, status, floor, abroad)
   if classic() then return nil end
   local order = skill_order(t)
   if not order then return nil end
-  -- X1: KR1's points abroad (the running game's table at home).
+  -- KR1's points abroad (the running game's table at home).
   local points_at = abroad and kr1_points_at or points_at
   local st = type(status) == "table" and status or {}
   local xp = tonumber(st.xp) or 0
@@ -274,7 +251,7 @@ function M.kr1_build(t, status, floor, abroad)
     spent = 0
   end
   local fl = tonumber(floor)
-  if not is_finite(fl) then fl = 1 end   -- S-W9-1: before the clamp
+  if not is_finite(fl) then fl = 1 end   -- before the clamp
   local play = math.max(lv, math.min(M.LEVEL_MAX, math.floor(fl)))
   if play > lv then spent = spend_round_robin(order, ranks, spent, points_at(play)) end
   local start = play > lv and level_xp(play, xp) or xp
@@ -284,7 +261,7 @@ function M.kr1_build(t, status, floor, abroad)
     budget = points_at(play), reset = reset, abroad = abroad == true or nil }
 end
 
--- The R6 reset line (when there is one), then the build line (T1).
+-- The reset line (when there is one), then the build line.
 function M.kr1_log(b, pid)
   if type(b) ~= "table" then return end
   local sig, r = M.KR1_SIGNATURES[b.hero], b.ranks
@@ -310,7 +287,7 @@ function M.kr1_status(b, status)
 end
 
 -- parent[key], first copied (one level) when it is the template's own table:
--- the entity never writes into E.entities (R4 check 1).
+-- the entity never writes into E.entities.
 local function unshared(parent, key, tpl_parent)
   local v = type(parent) == "table" and parent[key] or nil
   if type(v) == "table" and type(tpl_parent) == "table" and rawequal(v, tpl_parent[key]) then
@@ -336,7 +313,7 @@ local function scale_stats(ls, names, tpl_ls, f, seen)
   for _, name in ipairs(names) do scale_list(unshared(ls, name, tpl_ls), 1 + f, seen) end
 end
 
--- R4 on spawned hero e, before its first fn_level_up: each signature's
+-- On spawned hero e, before its first fn_level_up: each signature's
 -- xp_level_steps becomes {[level] = rank} ({} at rank 0: a 0 there is true
 -- in Lua and Gerald's courage would turn on), and the traits scale e's own
 -- level_stats and dead_lifetime once. True when applied (once per entity).
@@ -382,13 +359,11 @@ function M.kr1_apply(e, b)
   return true
 end
 
---------------------------------------------------------------------------------
--- TASK-702 R1: the xp a KR1 hero keeps at a stage end
---------------------------------------------------------------------------------
+-- The xp a KR1 hero keeps at a stage end
 
--- R1 write rule for hero name of store, now at xp: the record plus the xp
+-- Write rule for hero name of store, now at xp: the record plus the xp
 -- earned since its spawn (times KR1_XP_GAIN), never below the record and at
--- most KR1_XP_TOP, so a floor start (X3) raises nothing. xp as given (whole)
+-- most KR1_XP_TOP, so a floor start raises nothing. xp as given (whole)
 -- for a hero with no noted start; nil for no number.
 function M.kept_xp(store, name, xp)
   if type(xp) ~= "number" or xp ~= xp then return nil end
@@ -399,9 +374,7 @@ function M.kept_xp(store, name, xp)
   return math.floor(math.max(n.saved, math.min(M.KR1_XP_TOP, n.saved + earned)))
 end
 
---------------------------------------------------------------------------------
--- L1: the host's pick when the room insert was skipped
---------------------------------------------------------------------------------
+-- The host's pick when the room insert was skipped
 
 local function own_pick()
   local ls = package.loaded["mod.net.lockstep"]
@@ -422,7 +395,7 @@ local function slot_status(name)
   return type(st) == "table" and st or nil, slot
 end
 
--- TASK-455 fix 2: the BORROW SAVE line when pick is this side's borrow.
+-- The BORROW SAVE line when pick is this side's borrow.
 local function borrow_line(pick, pid, before, after, slot)
   local hp = package.loaded["mod.coop.hero_picks"]
   if type(hp) ~= "table" or type(hp.borrowed) ~= "function" or hp.borrowed(pid) ~= pick then
@@ -444,8 +417,8 @@ local function save_pick_xp(store, save_now)
     return
   end
   local pick, pid = own_pick()
-  -- TASK-480 item 3: a ported pick in a KR1 level (which keeps no hero xp,
-  -- below) goes to its home game's record instead.
+  -- A ported pick in a KR1 level (which keeps no hero xp, below) goes to its
+  -- home game's record instead.
   if type(ss) == "table" and type(ss.record_ported) == "function"
       and ss.record_ported(store, pick, pid) then
     return
@@ -462,7 +435,7 @@ local function save_pick_xp(store, save_now)
     return
   end
   local before = st.xp
-  xp = M.kept_xp(store, pick, xp)   -- TASK-702 R1: a KR1 start's rule
+  xp = M.kept_xp(store, pick, xp)   -- a KR1 start's rule
   if xp > before then st.xp = math.floor(xp) end
   if save_now and st.xp ~= before then
     local storage = package.loaded["storage"]
@@ -474,11 +447,10 @@ local function save_pick_xp(store, save_now)
   borrow_line(pick, pid, before, st.xp, slot)
 end
 
--- TASK-702 R1: the room hero (store.main_hero) of a noted KR1 start. With
--- hero_xp_ephemeral off the engine has just written its raw xp (victory and
--- defeat by max, systems.lua:109-119; quit and restart as is, game_gui.lua
--- :1504-1529); the slot gets kept_xp instead, the record in a challenge
--- level. save_now: the game has saved already (quit, restart).
+-- The room hero (store.main_hero) of a noted KR1 start. With
+-- hero_xp_ephemeral off the engine has just written its raw xp; the slot gets
+-- kept_xp instead, the record in a challenge level. save_now: the game has
+-- saved already (quit, restart).
 local function save_main_kr1(store, save_now)
   local starts = type(store) == "table" and M._kr1_starts[store] or nil
   local e = starts and store.main_hero
@@ -555,7 +527,7 @@ function M.note_skip(store)
   if not install_signals() then log.debug("host hero xp save: no hump.signal") end
 end
 
--- TASK-702: KR1 build b was spawned in store (hero_spawn): its record xp and
+-- KR1 build b was spawned in store (hero_spawn): its record xp and
 -- the xp it started with, for kept_xp at the level end.
 function M.note_kr1_start(store, b)
   if type(store) ~= "table" or type(b) ~= "table" or type(b.hero) ~= "string" then return end

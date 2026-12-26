@@ -121,12 +121,10 @@ function M.find_tower_by_holder(store, holder_id)
   return nil
 end
 
--- Find hero entity by template_name
--- W14e: a ported hero can sit under a live key (kr1__hero_alleria in Origins,
--- whose own hero_alleria is a stage cameo). Match that key, never the bare name.
--- TASK-469 (W21C-07): stage true is the stage cameo itself (hero.stage_hero,
--- all/templates.lua:1308-1310) by its exact template, never a player's hero
--- and never the live key.
+-- Find hero entity by template_name.
+-- A ported hero can sit under a live key (kr1__hero_alleria in Origins, whose
+-- own hero_alleria is a stage cameo), so match that key, never the bare name.
+-- stage == true finds the stage cameo itself (hero.stage_hero) by exact template.
 function M.find_hero_by_template(store, template_name, stage)
   if not store or not store.entities then return nil end
   if stage == true then
@@ -168,12 +166,8 @@ end
 -- Build kind
 --------------------------------------------------------------------------------
 
--- True in dev builds and autotest runs, where the debug boxes (the present
--- hook's status box, the CO-OP GOLD box) may show (TASK-311). A dev build is
--- v = "dev": the injector's mod/version.lua, or none (init.lua M.version);
--- the launcher writes its release X.Y.Z. An autotest run has init's
--- M.autotest set (init.lua setup_diagnostics). False when the mod object
--- isn't there.
+-- True in dev builds (version "dev") and autotest runs, where debug overlays
+-- may show. Release builds carry the launcher's X.Y.Z version.
 function M.dev_overlays_on()
   local mp = package.loaded["mod.init"]
   if type(mp) ~= "table" then mp = rawget(_G, "_kr_mp") end
@@ -186,8 +180,7 @@ end
 --------------------------------------------------------------------------------
 
 -- A Steam ID for a log line: ".." and its last 4 digits (a cdata uint64's
--- ULL suffix dropped), anything else as text. Info lines also go to the peer
--- (TASK-188 S188-8a); same as the short_sid copies in mod/net.
+-- ULL suffix dropped), anything else as text. Info lines also go to the peer.
 function M.short_sid(v)
   local s = tostring(v):gsub("U?LL$", "")
   if #s > 4 and s:match("^%d+$") then return ".." .. s:sub(-4) end

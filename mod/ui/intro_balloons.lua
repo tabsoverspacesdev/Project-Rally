@@ -1,21 +1,11 @@
--- ui/intro_balloons.lua: tutorial balloons out of the way of the hero intro
--- (TASK-708).
---
--- KR1 level 1 (data/levels/level01.lua:24-25) shows its "TB_START" and
--- "TB_BUILD" ("Build here") balloons as the level starts; a co-op hero intro
--- (hooks/hero_spawn.lua, camera zoom to each hero) then runs under them, and
--- the Build here balloon sits over the hero. Each balloon is a TutorialBalloon
--- (all-desktop/game_gui.lua:5897, a global class) on game_gui.layer_gui_game
--- (game_gui.lua:1562-1566).
+-- ui/intro_balloons.lua: keeps tutorial balloons out of the way of the co-op
+-- hero intro.
 --
 -- While hero_spawn.cinematic_active() is true, update() hides every shown
--- balloon on that layer, including any that appear or show again during the
--- intro (TutorialBalloon:show on "tower-menu-hiding", a balloon_on_hide chain).
--- When the intro ends, each balloon it hid and still on screen gets the game's
--- own TutorialBalloon:show (game_gui.lua:6140), the fade-in the game uses.
--- A balloon the game had hidden itself is never touched; a removed one
--- (no parent) is not shown again. The notification panel is hero_spawn's own
--- (dismiss_notification_for_cinematic), not this module's.
+-- TutorialBalloon on game_gui.layer_gui_game, including ones that show again
+-- mid-intro. Afterwards each balloon it hid that is still on screen gets the
+-- game's own TutorialBalloon:show fade-in. Balloons the game hid or removed
+-- itself are never touched.
 --
 -- Called every frame from lobby.update. Never throws.
 

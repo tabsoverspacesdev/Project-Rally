@@ -1,4 +1,4 @@
-// One Kingdom files (TASK-384): src/Fuse.cs, the request the launcher writes and the progress
+// One Kingdom files: src/Fuse.cs, the request the launcher writes and the progress
 // file it reads, on fake save folders under the test temp folder.
 using System;
 using System.Collections.Generic;
@@ -15,7 +15,7 @@ namespace CoopLauncher
             // The set (g) the enable rule sends: Linirea plus at least one of the two.
             Check(Fuse.SetOf(true, true) == 3 && Fuse.SetOf(true, false) == 1 && Fuse.SetOf(false, true) == 2 && Fuse.SetOf(false, false) == 0, "fuse: g is 1 Frontiers, 2 Origins, 3 both, 0 neither");
 
-            // The launcher's enable rule before a request (WARDEN-275 item 2): with the installer,
+            // The launcher's enable rule before a request: with the installer,
             // co-op must be installed AND current; detection's "ok" alone isn't enough.
             Func<bool, string, bool, string, bool, bool, bool, string> R = Fuse.RequestRefusal;
             Check(R(true, "ok", true, "installed", true, true, false) == null, "fuse rule: all three, co-op current");
@@ -32,10 +32,21 @@ namespace CoopLauncher
             Check(R(true, "ok", true, "installed", true, true, true) != null, "fuse rule: refused while Linirea runs");
             Check(R(false, null, true, "out_of_date", false, false, true) == "Linirea isn't on this PC." && R(true, "none", true, "not_installed", false, false, true) == "Install co-op first.", "fuse rule: the first failing check in table order");
 
-            // TASK-402a: Fuse.Request (the button and --test-rally) refuses before any file.
+            // Fuse.Request (the button and --test-rally) refuses before any file.
             int set402 = -1;
             ThrowsMsg(() => Fuse.Request(new ModInstaller(null, true, "none here"), null, true, true, out set402), "Linirea isn't on this PC.", "fuse request: no Linirea, no file");
             Check(set402 == -1, "fuse request: no set on a refusal");
+
+            // A game never started normally has no save folder: a plain refusal, not the write's error.
+            foreach (var spec in GameSpec.All)
+            {
+                string fresh = Path.Combine(tmp, "first-run", spec.SaveIdentity);
+                Check(Fuse.FirstRunRefusal(fresh) == Fuse.NeverLaunched, "fuse first run: no " + spec.Key + " save folder refused");
+                Directory.CreateDirectory(fresh);
+                Check(Fuse.FirstRunRefusal(fresh) == null, "fuse first run: " + spec.Key + " save folder there, no refusal");
+            }
+            Check(Fuse.FirstRunRefusal(null) == Fuse.NeverLaunched && Fuse.FirstRunRefusal("") == Fuse.NeverLaunched, "fuse first run: no AppData path refused");
+            Check(Fuse.NeverLaunched == "Launch Kingdom Rush once normally first, then close it before hosting One Kingdom or co-op.", "fuse first run: the page's words");
 
             Check(Math.Abs(Fuse.UnixNow() - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) <= 2, "fuse: t is unix seconds now");
 
@@ -122,8 +133,7 @@ namespace CoopLauncher
                 Check(Fuse.StoreAppIds[spec.Key] == spec.AppId, "fuse: store id matches the detected game's app id for " + spec.Key);
         }
 
-        // ---------- TASK-554: Home's read-only co-op progress (src/CoopProgress.cs) ----------
-        // Here, not in a file of its own, because build.ps1's test file list is outside the task.
+        // ---------- Home's read-only co-op progress (src/CoopProgress.cs) ----------
         // Every save is fixture text written by this test into the test temp folder; no player's
         // save folder is ever read.
 
@@ -188,7 +198,7 @@ namespace CoopLauncher
             string slot = Path.Combine(save, PKr1.File);
             var all = new[] { "kr1", "krf", "kro" };
 
-            // B7: a failure logs one fixed word per game per run, never a path or file text. First, while
+            // A failure logs one fixed word per game per run, never a path or file text. First, while
             // no game has logged yet this run.
             var lines = new List<string>();
             Log.Sink = lines.Add;
@@ -227,7 +237,7 @@ namespace CoopLauncher
             Check(Is(C(Obj("\t[\"levels\"] = {\n\t\t[1] = {\n\t\t\t[\"stars\"] = 3;\n\t\t};\n\t};\n\t[\"levels\"] = 5;\n"), PKr1), false, 0, 0),
                 "progress: levels replaced by a number counts nothing");
             // coop_only (save_sync.lua:861-865) skips a co-op win when levels[i] is anything but nil,
-            // even false or a number (r1: kills the Has -> Table mutant in Count).
+            // even false or a number.
             Check(Is(C(Obj("\t[\"coop_won\"] = {\n\t\t[5] = {\n\t\t\t[1] = 1;\n\t\t\t[\"stars\"] = 3;\n\t\t};\n\t\t[6] = {\n\t\t\t[\"stars\"] = 2;\n\t\t};\n\t};\n" +
                 "\t[\"levels\"] = {\n\t\t[5] = false;\n\t\t[6] = 1;\n\t};\n"), PKr1), true, 0, 0),
                 "progress: a co-op win under a non-nil, non-table levels[i] isn't counted");
@@ -248,7 +258,7 @@ namespace CoopLauncher
             Check(Is(C(Obj("\t[\"levels\"] = {\n" + many + "\t};\n"), PKr1), true, 130, 0), "progress: 200 levels clamp to the stars available");
             // levels[i][2] counts when present at all (U.count_stars), false is absent.
             Check(Is(C(Obj("\t[\"levels\"] = {\n\t\t[1] = {\n\t\t\t[2] = \"x\";\n\t\t\t[3] = false;\n\t\t};\n\t};\n"), PKr1), false, 1, 1), "progress: levels marks count when present, false doesn't");
-            // S554-3: LuaJIT writes inf, -inf, nan, -nan; one in any field doesn't zero the game.
+            // LuaJIT writes inf, -inf, nan, -nan; one in any field doesn't zero the game.
             string nonFinite = Obj("\t[\"a\"] = inf;\n\t[\"b\"] = -inf;\n\t[\"c\"] = nan;\n\t[\"d\"] = -nan;\n\t[\"levels\"] = {\n\t\t[1] = {\n\t\t\t[1] = 1;\n\t\t\t[\"stars\"] = 3;\n\t\t};\n\t};\n");
             Check(Is(C(nonFinite, PKr1), true, 3, 0), "progress: inf, -inf, nan and -nan values are read as not finite (S554-3)");
 
@@ -335,7 +345,7 @@ namespace CoopLauncher
             // Held by another writer the way the game holds it: still read.
             using (var w = new FileStream(slot, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
                 Check(Is(CoopProgress.Read(save, PKr1), true, 11, 4), "progress: read while another handle has it open for write");
-            // B9: while the reader holds the file, the game's write (create, write, share read) and a
+            // While the reader holds the file, the game's write (create, write, share read) and a
             // delete both go through.
             string newer = Obj("\t[\"levels\"] = {\n\t\t[1] = {\n\t\t\t[1] = 1;\n\t\t\t[\"stars\"] = 2;\n\t\t};\n\t};\n");
             bool wrote = false;
@@ -353,7 +363,7 @@ namespace CoopLauncher
             bool deleted = false;
             CoopProgress.Read(save, PKr1, null, null, () => { File.Delete(slot); deleted = true; });
             Check(deleted && !File.Exists(slot), "progress: a delete goes through while the reader holds the file");
-            // S562-1: a file that grows past the cap after the length check fails the read on the
+            // A file that grows past the cap after the length check fails the read on the
             // post-read check alone (n <= max), and no more than max + 1 bytes are read.
             File.WriteAllText(slot, "0123456789");
             byte[] grownBuf;
@@ -388,7 +398,7 @@ namespace CoopLauncher
             Check(!json.Contains(tmp.Replace("\\", "\\\\")) && !json.Contains("slot_9") && !json.Contains("NaN") && !json.Contains("."), "progress reply: no path, file name, NaN or fraction");
             Check(((List<object>)CoopProgress.Reply(save, new HashSet<string>())["games"]).Count == 0 && ((List<object>)CoopProgress.Reply(save, null)["games"]).Count == 0, "progress reply: no game installed, empty list");
 
-            // ---- S554-1: one read at a time, cached 2 s ----
+            // ---- one read at a time, cached 2 s ----
             long now = 1000;
             var gate = new CoopProgress.Gate(() => now);
             int reads = 0;
@@ -409,7 +419,7 @@ namespace CoopLauncher
             release554.Set();
             Check(slow.Join(5000) && (string)slowResult == "slow" && (string)gate2.Get(read) == "slow", "progress gate: the running read's result is then cached");
 
-            // ---- source checks (B1, B2, B8): never a write, create, lock or delete; the command reads no argument ----
+            // ---- source checks: never a write, create, lock or delete; the command reads no argument ----
             string srcDir = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "src"));
             string cp = File.ReadAllText(Path.Combine(srcDir, "CoopProgress.cs")).Replace("\r\n", "\n");
             string ln = File.ReadAllText(Path.Combine(srcDir, "Launcher.cs")).Replace("\r\n", "\n");
@@ -437,7 +447,7 @@ namespace CoopLauncher
             Check(cp.Contains("0x400") && cp.Contains("0x1000") && cp.Contains("0x40000") && cp.Contains("0x400000") && !cp.Contains("FileAttributes.Offline"), "progress source: refused bits as numbers (B3)");
             Check(cp.Contains("double.TryParse(") && !cp.Contains("double.Parse("), "progress source: TryParse only (S554-2)");
             // .NET Framework's TryParse already refuses 1e999, so no fixture reaches the finite check; it
-            // stays for a runtime that returns infinity (S554-2), pinned here.
+            // stays for a runtime that returns infinity, pinned here.
             Check(cp.Contains("return !double.IsNaN(d) && !double.IsInfinity(d);"), "progress source: parsed numbers must be finite (S554-2)");
         }
     }

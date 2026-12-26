@@ -1,5 +1,5 @@
-// TASK-646: the image and random-number pieces the world fill recipe needs, ported from
-// what the owner's ocean-recipe calls in OpenCV, SciPy and NumPy. Each function names the
+// The image and random-number pieces the world fill recipe needs, ported from
+// what the ocean recipe calls in OpenCV, SciPy and NumPy. Each function names the
 // call it stands for. Exact where a result steers the recipe (random draws, masks,
 // morphology, distance transform, remap coordinates); float-close where it is only colour.
 using System;
@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace CoopLauncher
 {
-    // TASK-682: the build's own per-stage timing (ms since the previous lap), logged as one line
+    // The build's own per-stage timing (ms since the previous lap), logged as one line
     // at the end of a build. One builder at a time (WorldCache's lock), so one clock.
     internal static class WorldClock
     {
@@ -220,8 +220,8 @@ namespace CoopLauncher
             var tmp = new float[(ry1 - ry0) * ow];
             float[] s = src.D;
             int kn = k.Length;
-            // TASK-682: every output is still 0 + k[0]*s0 + k[1]*s1 + ... in the same order (float
-            // adds are not reordered), so the result is bit for bit the old one; several
+            // Every output is still 0 + k[0]*s0 + k[1]*s1 + ... in the same order (float
+            // adds are not reordered), so the result is bit for bit the plain blur; several
             // outputs are summed side by side in registers.
             Parallel.For(ry0, ry1, y =>
             {
@@ -318,7 +318,7 @@ namespace CoopLauncher
             int a = n / 2;
             var tmp = new byte[W * H];
             var dst = new byte[W * H];
-            // TASK-682: a max (min) is exact in any order. Rows: van Herk / Gil-Werman (3 compares
+            // A max (min) is exact in any order. Rows: van Herk / Gil-Werman (3 compares
             // a pixel whatever n) where the window is whole, the plain scan at the two borders.
             // Columns: whole rows at a time, so reads run along memory.
             Parallel.For(0, H, () => new byte[2 * W], (y, st, gh) =>
@@ -506,7 +506,7 @@ namespace CoopLauncher
             var dst = new float[ow * oh * nch];
             double inv = 1.0 / s;
             int owL = ow;
-            // TASK-682: rows in parallel (each output pixel is computed alone, as before)
+            // Rows in parallel: each output pixel is computed alone
             Parallel.For(0, oh, y =>
             {
                 double fy = (y + 0.5) * inv - 0.5; int sy = (int)Math.Floor(fy); fy -= sy;
@@ -536,7 +536,7 @@ namespace CoopLauncher
             var f = new float[src.Length];
             for (int i = 0; i < f.Length; i++) f[i] = src[i];
             float[] r = Resize(f, w, h, nch, s, out ow, out oh);
-            // TASK-682: in parallel chunks (each value rounded alone, as before)
+            // In parallel chunks: each value is rounded alone
             Parallel.For(0, (r.Length + 65535) / 65536, b => { for (int i = b * 65536; i < Math.Min(r.Length, b * 65536 + 65536); i++) r[i] = Clamp(Round(r[i]), 0, 255); });
             return r;
         }

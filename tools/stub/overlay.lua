@@ -67,15 +67,9 @@ love.graphics.present = function()
 		_mp_mouserel_hooked = true
 	end
 
-	-- TASK-647: the One Kingdom world map before the lobby. main_hook's
-	-- love.update hook runs its frame calls (update_frame) but goes in only
-	-- on host or join; until then they run here, never both in one frame
-	-- (main_hook.frame_hook_on). Before lockstep and lobby, so a hook that
-	-- goes in later in this present() leaves no frame without a call. The
-	-- same calls in main_hook's order: the move probe, the map, the move's
-	-- clouds (a flag of another game moves under them), then their draw,
-	-- which pushes, pcalls its drawing and pops itself (not in a pcall).
-	-- Switch off: one require lookup and enabled(), nothing else.
+	-- World map frame calls before host/join; main_hook's update hook takes
+	-- over once installed, so they never run twice in one frame. Runs before
+	-- lockstep and lobby so a hook installed later this frame leaves no gap.
 	local _mh = _kr_mp and _kr_mp.main_hook
 	if _kr_mp and not (_mh and _mh.frame_hook_on and _mh.frame_hook_on()) then
 		local _wok, _wm = pcall(require, "mod.coop.world_map")
@@ -115,10 +109,6 @@ love.graphics.present = function()
 		end
 	end
 
-	-- TASK-111: no level start here. The not-ready countdown's one start is
-	-- command_exec.check_delayed_start (run from lockstep.update above); the
-	-- lobby's bar only displays it.
-
 	-- Try to hook map screen button (keeps trying until screen_map loads)
 	if _kr_mp and _kr_mp.map_button then
 		pcall(function() _kr_mp.map_button.update() end)
@@ -137,9 +127,6 @@ love.graphics.present = function()
 		love.graphics.origin()
 		love.graphics.setScissor()
 
-		-- W33C-02: the old top-left status box (title, status, key help,
-		-- debug and ping lines) is gone from every build.
-
 		-- Draw co-op UI overlays (cursor, ownership indicators, gold)
 		if _kr_mp and _kr_mp.lockstep and _kr_mp.lockstep.lobby_ready then
 			pcall(function()
@@ -155,7 +142,7 @@ love.graphics.present = function()
 			end)
 		end
 
-		-- "Waiting for all players to load" game label (shown or hidden, TASK-311)
+		-- "Waiting for all players to load" game label (shown or hidden)
 		pcall(function()
 			local hero_spawn = require("mod.hooks.hero_spawn")
 			if hero_spawn and hero_spawn.draw_waiting_overlay then
@@ -179,9 +166,7 @@ love.graphics.present = function()
 			end
 		end)
 
-		-- Pause resume countdown (option B, mod/hooks/pause_sync.lua sets
-		-- _mp_resume_countdown): TASK-311, a game label on the level window
-		-- (mod/coop/hud_label.lua), drawn by the game; nil takes it away.
+		-- Pause resume countdown as a game label; nil hides it.
 		pcall(function()
 			local hud_label = require("mod.coop.hud_label")
 			hud_label.update("resume", hud_label.resume_text(_mp_resume_countdown))

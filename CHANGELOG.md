@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.2 - 2026-12-25 [big]
+Headline: Co-op in every game
+Both players need this version.
+### New
+- Co-op now works on its own in Kingdom Rush Frontiers and Kingdom Rush Origins. Install and host it for each game in Rally.
+- The full world map with clouds, fog and its ocean art now works when you own two of the three games, if one of them is Kingdom Rush.
+### Fixed
+- One Kingdom now finds Frontiers and Origins when they are installed in a Steam library on another drive.
+- The Gnome Shop and battle bag no longer touch your solo Frontiers saves.
+- With Kingdom Rush and Origins joined, you no longer get gems that never show up in your total.
+- Clearer lobby messages when a friend's session needs a campaign you don't have.
+- Rally now tells you to launch a game once normally before hosting One Kingdom or co-op on a fresh install.
+- The Level 1 "BUILD HERE!" tutorial balloon now clears when any player builds a tower.
+- The aiming cursor now shows the Lightning Bolt icon instead of the Rain of Fire meteor when Lightning Bolt is selected.
+### Known issues
+- Steam lobbies only match players who started the same game, so pick the same game as your friends.
+
 ## 0.0.1 - 2026-12-24 [big]
 Headline: One Kingdom
 Both players need this version.

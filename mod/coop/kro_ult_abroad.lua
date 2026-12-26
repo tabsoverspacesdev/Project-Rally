@@ -1,39 +1,27 @@
--- coop/kro_ult_abroad.lua — an Origins hero's ultimate (hero spell, power 3)
--- in a Linirea or Frontiers level (TASK-704, TASK-446 W5; owner 2026-12-22:
--- a mod HUD button there, mod/ui/kro_ult_hud.lua, reads this file).
+-- coop/kro_ult_abroad.lua - an Origins hero's ultimate (power 3) in a KR1 or
+-- Frontiers level, where the game has no Power3Button (it is IS_KR3 only).
 --
--- Origins casts it from Power3Button (all-desktop/game_gui.lua:2417-2487),
--- which the game makes only IS_KR3 (:3388-3395): the hero's
--- hero.skills.ultimate names the controller (controller_name, level), the
--- controller template has the cooldown (:2485) and may have
--- can_fire_fn(t, wx, wy, store) (:6481-6490); the hero template's info has
--- ultimate_icon and ultimate_pointer_style ("point" default, :4533-4536).
--- Abroad the same request rides the use_power_3 channel: request_cast sends
--- it, command_exec's handler (TASK-268) has the host check and confirm it at
--- a tick, every side inserts the controller. This file adds the roster
--- check, a wait per player counted in game ticks (started by the confirmed
+-- The request rides the use_power_3 channel: the host checks and confirms it
+-- at a tick and every side inserts the controller. This file adds the roster
+-- check, a per-player wait counted in game ticks (started by the confirmed
 -- cast, which every side runs at the same tick), the host's extra refusals
--- abroad (powers.lua calls host_check), and the HUD's state.
--- U3 (TASK-446): u3_ok says whether a hero template may be Origins' own
--- Power3Button hero; a hero without an ultimate never reaches it.
--- Never throws to its callers.
+-- and the HUD button's state. Never throws to its callers.
 local log = require("mod.logger").get("KRO_ULT")
 
 local M = {}
 
 M.CAST_GAMES = { kr1 = true, kr2 = true }   -- Origins has its own button
--- The point's bound: command_exec ULT's (S268-5, 1024 x 768 map and the
--- 16:9 margin), so a request this side sends is one the host keeps.
+-- Same bound as command_exec's (1024 x 768 map plus the 16:9 margin), so a
+-- request this side sends is one the host keeps.
 M.X_MIN, M.X_MAX, M.Y_MIN, M.Y_MAX = -256, 1280, -64, 832
-M.MIN_WAIT_S = 5          -- ULT.MIN_GAP_S: a controller with no usable cooldown
+M.MIN_WAIT_S = 5          -- a controller with no usable cooldown
 M.PENDING_S = 3           -- a request with no answer by then is dropped here
 M.LEVEL_MAX = 10          -- an ultimate level beyond this is no level
--- The loader's tag on Origins set frames (xgame_loader M.ORIGINS.TAG): every
--- KRO set loads its gui_common power_button_icons_ / pointer_hero_power_
--- frames tag = true, so abroad they exist only under this prefix.
+-- The loader tags Origins set frames, so abroad they exist only under this
+-- prefix.
 M.FRAME_TAG = "kro__"
 
-M.CONFIRM_GAP_S = 1       -- command_exec ULT.CONFIRM_GAP_S: the receiver floor
+M.CONFIRM_GAP_S = 1       -- command_exec's receiver floor
 M.ready_tick = {}         -- [pid] = store.tick the next cast may go
 M.last_cast_tick = {}     -- [pid] = store.tick of pid's last confirmed cast here
 M.store, M.restarts, M.last_tick = nil, nil, nil
@@ -82,8 +70,8 @@ local function template(name)
 end
 
 -- he's ultimate skill when it has a controller and a level of 1 or more.
--- any_level: any whole level from 0 (a client's copy: every client hero copy
--- has all skills at 0, TASK-268 batch 10; the host's copy decides).
+-- any_level: any whole level from 0 (client hero copies have all skills at
+-- 0; the host's copy decides).
 function M.ultimate(he, any_level)
   local h = type(he) == "table" and he.hero
   local skills = type(h) == "table" and h.skills
@@ -97,9 +85,8 @@ function M.ultimate(he, any_level)
   return u
 end
 
--- U3: hero template tmpl may be Origins' own Power3Button hero (its
--- initialize and pointer read info.ultimate_icon, game_gui.lua:2420-2421,
--- :4533-4534; its fire reads hero.skills.ultimate, :2475).
+-- Hero template tmpl may be Origins' own Power3Button hero (the button reads
+-- info.ultimate_icon and hero.skills.ultimate).
 function M.u3_ok(tmpl)
   local t = template(tmpl)
   local info = t and t.info
@@ -109,7 +96,7 @@ function M.u3_ok(tmpl)
   return type(u) == "table" and is_name(u.controller_name)
 end
 
--- U3 on this side: false when this player's own hero is on the map and has
+-- False when this player's own hero is on the map and has
 -- no ultimate (a KR1 or Frontiers hero in an Origins level), so Origins' own
 -- button must not fire for it (powers.lua); true otherwise (the host decides).
 function M.u3_local_ok(store)
@@ -137,9 +124,8 @@ function M.wait_ticks(store, ut)
 end
 
 -- The early-wave bonus takes remaining_time off every wait, as it does off
--- the host gate's (command_exec ULT.register_signals; game_gui.lua:155-161).
--- W28A-01: never before the receiver floor after pid's last cast (+1 tick),
--- or the button is ready while the host refuses or every side skips a cast.
+-- the host's gate. Never before the receiver floor after pid's last cast
+-- (+1 tick), or the button is ready while the host still refuses.
 function M.early_wave(remaining_time)
   local len = type(M.store) == "table" and M.store.tick_length
   if not (is_finite(remaining_time) and remaining_time > 1 and is_finite(len) and len > 0) then
@@ -166,7 +152,7 @@ function M.register_signals()
 end
 
 -- The waits belong to one store: a new store, a restart (game:restart
--- keeps the store, all/game.lua:187) or a tick going back starts over.
+-- keeps the store) or a tick going back starts over.
 function M.gate_for(store)
   if type(store) ~= "table" then return end
   pcall(M.register_signals)
@@ -264,9 +250,8 @@ local function game_store()
   return gg, type(store) == "table" and store or nil
 end
 
--- H3 (docs/design/origins-hero-spell-abroad.md): locked before wave 1 or
--- while the level locks power 3, as command_exec's ULT.refusal reads it with
--- no power 3 button (store.level.locked_powers).
+-- Locked before the first wave or while the level locks power 3, read as the host's
+-- refusal reads it (store.level.locked_powers).
 local function locked(store)
   if not (is_finite(store.wave_group_number) and store.wave_group_number >= 1) then return true end
   local locks = type(store.level) == "table" and store.level.locked_powers
@@ -274,21 +259,17 @@ local function locked(store)
 end
 
 -- The HUD button and pointer frames for an Origins hero's info.ultimate_icon
--- ("0011"), as its set loads them: M.FRAME_TAG .. the game's names
--- (game_gui.lua:2421, :4534). nil, nil for no usable icon.
+-- ("0011"), as its set loads them: M.FRAME_TAG .. the game's names.
+-- nil, nil for no usable icon.
 function M.hud_frames(ultimate_icon)
   if not is_name(ultimate_icon) then return nil, nil end
   return M.FRAME_TAG .. "power_button_icons_" .. ultimate_icon,
     M.FRAME_TAG .. "pointer_hero_power_" .. ultimate_icon
 end
 
--- For the HUD (mod/ui/kro_ult_hud.lua's source contract), every frame: nil
--- when this side's hero has no ultimate to cast here, else { active = true,
--- icon and pointer_icon (M.hud_frames: the set's tagged frames, game_gui.lua:2421,
--- :4534), pointer_style, target = "point" (all 16 are point casts), cooldown
--- and remaining (s), locked, hero_alive, pending (true: sent, no answer yet;
--- false: none, so a refusal gives the button back at once), ready, hero,
--- controller, level }.
+-- For the HUD, every frame: nil when this side's hero has no ultimate to
+-- cast here, else the button state. pending is true while a request is sent
+-- and unanswered, so a refusal gives the button back at once.
 function M.get_local_ult_state(store)
   if not M.active() then return nil end
   if store == nil then store = select(2, game_store()) end
@@ -341,9 +322,8 @@ function M.request_cast(wx, wy)
   end
   local ut = template(st.controller)
   local fn = ut and ut.can_fire_fn
-  -- A client's Rag: his check needs U.find_enemies_in_range, nil on a
-  -- client by design; the point-only check instead, as the host does
-  -- (command_exec.ultimate_click_check, game_hooks' power 3 click).
+  -- Some checks need U.find_enemies_in_range, which is nil on a client by
+  -- design; use the point-only check there, as the host does.
   local cx = package.loaded["mod.hooks.command_exec"]
   if not ls.is_host and type(cx) == "table" and type(cx.ultimate_click_check) == "function" then
     local okc, t2, f2 = pcall(cx.ultimate_click_check, find_hero(store, st.hero))

@@ -1,36 +1,26 @@
--- One Kingdom boot (TASK-385, docs/design/fuse.md 2c and 2d): the game side
--- of the launcher's One Kingdom button.
+-- One Kingdom boot: the game side of the launcher's One Kingdom button.
 --
---   request  mp_fuse_request.txt in KR1's own save folder, read once, right
---            after love.load sets that folder (setIdentity, the first line
---            of main.lua love.load, before the title screen). At most
---            MAX_REQUEST_BYTES, parsed exactly, never run, no path taken from
---            it, and never written (S385-1). Valid: t at most MAX_AGE_S old
---            and at most MAX_AHEAD_S ahead. Every request looked at is
---            recorded in the mod's own SEEN file (its nonce, or a hash of a
---            file that doesn't parse) before anything acts on it, and a
---            recorded one is skipped without a line: used once, logged once
---            (hop.lua's shape, S384-2(d)). A valid request that can't be
---            recorded is ignored (fail closed). A valid one becomes the
---            session's set through fuse.configure (the only setter) and logs
---            "request ok"; another logs "request ignored: <why>"; no file and
---            a recorded one log nothing and write nothing.
+--   request  mp_fuse_request.txt in KR1's own save folder, read once right
+--            after love.load sets that folder. Size capped, parsed exactly,
+--            never run, no path taken from it, never written. Valid: t at
+--            most MAX_AGE_S old and MAX_AHEAD_S ahead. Every request looked at
+--            is recorded in SEEN (nonce, or a hash of a bad file) before
+--            anything acts on it, so each is used and logged once. A valid
+--            request that can't be recorded is ignored (fail closed).
 --   progress mp_fuse_progress.txt, written whole at each stage start and once
---            at the end (s=7 p=100, r=done, or r=fail with the first code).
---            SEEN and progress go through mod/coop/safe_write.lua (a new
---            temp file renamed over the name), never through a planted link.
---            Stages (2c):
+--            at the end. SEEN and progress go through safe_write.lua (temp
+--            file renamed over the name), never through a planted link.
+--            Stages:
 --              1 the request read             (M.read)
 --              2 Frontiers mounted at krf/    (M.stage_mounts, codes 1/3)
 --              3 Origins mounted at kro/      (M.stage_mounts, codes 2/4)
 --              4 Frontiers data: the loader on (M.finish, code 3; 6 no loader)
 --              5 Origins data: its probe file  (M.finish, code 4)
---              6 campaign saves: nothing to read yet (TASK-388)
+--              6 campaign saves: nothing to read yet
 --              7 done
 --            A campaign outside the set passes its stages with no code. A
---            campaign that fails leaves the set at that stage (S385-2),
---            through fuse.configure; with only Linirea left, or on code 6,
---            the session is plain.
+--            campaign that fails leaves the set at that stage; with only
+--            Linirea left, or on code 6, the session is plain.
 -- No valid request: plain co-op, nothing here runs past the read. Logs give
 -- fixed words and numbers only, never the nonce or a path. Never throws.
 local log = require("mod.logger").get("FUSE")
@@ -51,7 +41,7 @@ M.SAVE_FOLDER = "kingdom_rush"   -- KR1's version.identity
 M.LAST_STAGE = 7
 M.DONE_PCT = 100
 
--- Reason codes (fuse.md 2d).
+-- Reason codes.
 M.C_KRF_MISSING, M.C_KRO_MISSING = 1, 2
 M.C_KRF_UNREADABLE, M.C_KRO_UNREADABLE = 3, 4
 M.C_FAILED = 6
@@ -136,7 +126,7 @@ local function the_fuse()
   return type(fuse) == "table" and fuse or nil
 end
 
--- S385-2: campaign id leaves the session (fuse.configure, the one setter);
+-- Campaign id leaves the session (fuse.configure, the one setter);
 -- id nil, or only Linirea left: a plain session.
 local function drop(id)
   local fuse = the_fuse()
@@ -168,7 +158,7 @@ function M.read(now)
   local ok_e, there = pcall(f.exists, M.REQUEST)
   if not (ok_e and there) then return nil, "none" end
   -- Only the save folder's own file, never one an add-on or the exe ships
-  -- at the same name (S319-1).
+  -- at the same name.
   local ok_d, real = pcall(f.getRealDirectory, M.REQUEST)
   if not ok_d or type(real) ~= "string" or real ~= save then
     log.info("request ignored: not in the save folder")
@@ -208,13 +198,9 @@ local function joined(id)
   return fuse ~= nil and fuse.campaign_joined(id) == true
 end
 
--- N-385-4 (TASK-408): Frontiers left the set (a failed stage or a throw)
--- after the loader went on: the loader goes off too. Every content path
--- (towers, heroes, buff lists, level wraps, the handshake's x) reads its
--- enabled, so plain co-op offers nothing from Frontiers. Through the
--- loader's off() (TASK-412b), which also takes the crossbow out of the build
--- menu. At boot no level has run add_menus yet (it runs in E:load of a
--- level), so the item cannot be there now; off() covers it anyway.
+-- Frontiers left the set after the loader went on: the loader goes off too.
+-- Every content path reads its enabled, so plain co-op offers nothing from
+-- Frontiers; off() also takes the crossbow out of the build menu.
 local function loader_off_unless_joined(loader)
   if joined("kr2") then return end
   local l = type(loader) == "table" and loader or package.loaded["mod.content.xgame_loader"]

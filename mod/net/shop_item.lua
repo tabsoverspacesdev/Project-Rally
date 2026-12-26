@@ -1,20 +1,17 @@
 -- mod/net/shop_item.lua: use_shop_item, the host ledger, the item effects
--- and the post-level gem award (TASK-716, TASK-717; One Kingdom only).
---
--- Security requirements: security/AUDIT-2026-12-23-shop-gems-threat-model.md
--- SH-R1..SH-R15. Desync notes: docs/research/shop-item-enemy-state-desync-audit.md.
+-- and the post-level gem award (One Kingdom only).
 --
 -- Flow (the give_gold.lua model, HOST_AUTHORITY_COMPLEX):
 --   0. This player (bag_decl_body, local_bag, can_use_at, request_use): the
 --      bag body lockstep declares, the counts the bag HUD shows, and the
---      request {i, wx, wy, n} sent with a fresh n (TASK-717 W17B-03).
+--      request {i, wx, wy, n} sent with a fresh n.
 --   1. A player's bag reaches the host once per level entry (handle_bag_decl):
 --      the host's in-memory ledger row for that seat, first one wins, kept
 --      across a leave and rejoin and a restart_level (never refilled).
 --   2. A request {i, wx, wy, n} is rebuilt by clean() (transport sender,
 --      forged from_pid refused, wall-time bucket, catalog id, point) before
 --      the handler. The host's own request takes the same clean().
---   3. handle_request (host only) runs the gates of SH-R7 in order; a refusal
+--   3. handle_request (host only) runs its gates in order; a refusal
 --      goes to that player alone; a pass takes 1 off the sender's own ledger
 --      row and queues one confirmed use_shop_item stamped with the restart
 --      count.
@@ -59,7 +56,7 @@ M.TEMPLATE_MAX = 64
 M.BAG_MAX = 99              -- per item in a declared bag (design P4)
 M.BAG_KEYS_MAX = 16
 M.BURST = 2                 -- requests at once per sender ...
-M.PER_S = 1                 -- ... and a second (SH-R6)
+M.PER_S = 1                 -- ... and a second
 M.GAP_S = 1.0               -- per player between own uses (design C2)
 M.COOLDOWN_MAX_S = 600
 M.DEFAULT_LEVEL_CAP = 99    -- per item per attempt when the catalog names none
@@ -73,8 +70,8 @@ M.MIDAS_S = 35
 M.MIDAS_PAY_MAX = 100000    -- one owner's Midas gold in one flush
 M.RC_MAX = 1000000
 M.REFUSE_INFO_MAX = 8       -- refusal lines at info per level, then debug
-M.INFO_LINES_PER_PID = 64   -- CONFIRMED / ITEM_FX info lines a store per seat (S17C-4)
-M.PENDING_MAX = 16          -- this player's unanswered requests kept (S17C-2)
+M.INFO_LINES_PER_PID = 64   -- CONFIRMED / ITEM_FX info lines a store per seat
+M.PENDING_MAX = 16          -- this player's unanswered requests kept
 M.GEMS_LEVEL_MAX = 5000     -- any game's gems_per_level is far below
 M.GEMS_MAX = 999999
 M.GEM_HEADROOM = 1.0        -- award cap = floor(own B x this)
@@ -87,13 +84,13 @@ M.CENTER = { x = 512, y = 384 }
 -- which differ per window): plane from left of a 16:9 view to its right,
 -- bomb at the map's middle. REF_OX = 170 (constants.lua:8).
 M.BOMB = { x0 = -220, y0 = 568, plane_x = 1244, plane_y = 568, bomb_x = 512, bomb_y = 318 }
--- W19-02: a confirmed use runs on every side at the host-stamped tick `at`:
+-- A confirmed use runs on every side at the host-stamped tick `at`:
 -- the boundary its tick packet leaves at, plus LEAD_STEPS net ticks, so a
 -- joiner that runs a few ticks ahead of the host still has it in time. Until
 -- then it waits in a per-store list that each boundary drains (run_held). A
 -- body that comes after `at` runs on arrival, as every late command does.
 M.LEAD_STEPS = 4            -- net ticks between the send boundary and the effect
-                            -- (was 2: the joiner ran 16 ticks ahead, TASK-720 L11)
+                            -- (2 was too few: a joiner can run 16 ticks ahead)
 M.STEP_DEFAULT = 6          -- lockstep.NET_TICK_INTERVAL when unreadable
 M.STEP_MAX = 60
 M.HOLD_MAX = 32             -- held uses a store; past this one runs at once
@@ -102,7 +99,7 @@ M.HOLD_MAX = 32             -- held uses a store; past this one runs at once
 -- LEAD_STEPS + 1 steps past it at most.
 M.AT_MARGIN = 60
 
--- SH-R2: the 12 ids and how each runs. targeted = map-click (design 1a/1b).
+-- The 12 ids and how each runs. targeted = map-click.
 M.ITEMS = {
   dynamite = { kind = "entity", targeted = true },
   freeze = { kind = "entity", targeted = true },
@@ -123,7 +120,7 @@ M.ITEMS = {
 -- all/templates.lua:467-473) at the item's point; effects come from the
 -- host's own combat events. The visuals an item's script makes (scroll
 -- sphere, timewarp bubbles, Elynia ray and burst, freeze slabs) are
--- combat_events MIRROR rows (BUG-22-3), not entries here: the client runs
+-- combat_events MIRROR rows, not entries here: the client runs
 -- no item script, and a local copy would draw at its own random points.
 M.CLIENT_FX = { dynamite = "fx_explosion_small" }
 
@@ -174,7 +171,7 @@ M._pending = {}             -- this player's own requests: n -> id
 M._pending_for = weak()     -- the one store _pending belongs to -> true
 M._own = weak()             -- store -> this player's declared bag left {id -> n}
 M._seq = 0                  -- this player's last request n (request_use)
-M._held = weak()            -- store -> {use waiting for its tick `at`} (W19-02)
+M._held = weak()            -- store -> {use waiting for its tick `at`}
 
 function M.reset()
   M._buckets = {}
@@ -193,7 +190,7 @@ local function restart_count(store)
 end
 
 -- log.info for the first cap lines of key in store (M when no store), then
--- log.debug: info lines also go to the peer (S17C-4).
+-- log.debug: info lines also go to the peer.
 local function info_or_debug(store, key, cap)
   local k = type(store) == "table" and store or M
   local c = M._log_n[k]
@@ -209,7 +206,7 @@ end
 -- the store and starts tick_ts over at 0 (all/game.lua:185-200,
 -- all/simulation.lua:18): a Midas window, its unpaid dues, an unpaid held
 -- gem award and this player's unanswered requests end with the attempt
--- (S17C-1, F-2, S17C-2). The ledger stays (SH-R4, never refilled).
+-- The ledger stays (never refilled).
 -- Runs before game:restart raises restart_count (game_hooks.run_restart).
 function M.restart_reset(store, why)
   if type(store) ~= "table" then return end
@@ -241,7 +238,7 @@ local function pid_text(pid)
   return whole_in(pid, 1, M.MAX_PID) and tostring(pid) or "?"
 end
 
--- SH-R2: a valid id (1..32 [%w_]) in this file's list and the catalog, with
+-- A valid id (1..32 [%w_]) in this file's list and the catalog, with
 -- a template name from the catalog. Returns the spec or nil.
 local function valid_id(id)
   return type(id) == "string" and #id >= 1 and #id <= M.ID_MAX and id:find("^[%w_]+$") ~= nil
@@ -299,7 +296,7 @@ local function hud_index(id)
   return id, nil
 end
 
--- SH-R2 / SH-R14: the template is a table in this process.
+-- The template is a table in this process.
 local function template_live(spec)
   local E = dep("E")
   local ents = type(E) == "table" and rawget(E, "entities")
@@ -334,8 +331,8 @@ local function count_refusal(why)
   st.why[why] = (st.why[why] or 0) + 1
 end
 
--- store: the level's store, for the capped info line of a forged seat (the
--- pid probe reads it, Opus #3); every other reason logs at debug.
+-- store: the level's store, for the capped info line of a forged seat;
+-- every other reason logs at debug.
 local function clean_refuse(why, sender, store)
   count_refusal(why)
   local fn = why == "seat" and info_or_debug(store, "seat", M.REFUSE_INFO_MAX) or log.debug
@@ -346,7 +343,7 @@ end
 -- A private mark only clean() puts on its tables (a packet can't carry it).
 local CLEAN_MARK = {}
 
--- SH-R1/R2/R3/R6. d: the request body; sender: the transport's sender pid
+-- d: the request body; sender: the transport's sender pid
 -- (packet.from_pid, or the host's local_player_id for its own); ls: lockstep;
 -- now: wall seconds. Returns a fresh {from_pid, i, wx, wy, n} or nil, why.
 function M.clean(d, sender, ls, now)
@@ -374,7 +371,7 @@ function M.clean(d, sender, ls, now)
 end
 
 --------------------------------------------------------------------------------
--- Host ledger (SH-R4, SH-R5): store -> rows[pid] = {items = {id -> n}}
+-- Host ledger: store -> rows[pid] = {items = {id -> n}}
 --------------------------------------------------------------------------------
 
 local function ledger_for(store)
@@ -386,10 +383,22 @@ local function ledger_for(store)
   return l
 end
 
+-- The session has a Gnome Shop at all (gems.session_shop_on: a One Kingdom
+-- with Frontiers, or standalone Frontiers co-op), the same rule the host pays
+-- gems by. Host bag and request, client confirm and the local HUD all read it
+-- A gems module without the function leaves the gate open; one
+-- that throws or answers anything but true closes it.
+local function session_shop_on(store)
+  local gems = dep("gems")
+  if type(gems) == "table" and gems.session_shop_on == nil then return true end
+  local ok, on = call(gems, "session_shop_on", store)
+  return ok and on == true
+end
+
 -- HOST: one bag declaration per level entry per sender, first one wins. A
 -- bad body (not a table, > 16 keys, an unknown id, a count not whole 0..99)
--- latches an empty row; an id whose template this process lacks is dropped.
--- Returns true when this call set the row.
+-- or a session with no Gnome Shop latches an empty row; an id whose template
+-- this process lacks is dropped. Returns true when this call set the row.
 function M.handle_bag_decl(cmd_data, from_pid, store)
   if not whole_in(from_pid, 1, M.MAX_PID) or type(store) ~= "table" then return false end
   local l = ledger_for(store)
@@ -399,6 +408,11 @@ function M.handle_bag_decl(cmd_data, from_pid, store)
   end
   local row = { items = {} }
   l.rows[from_pid] = row
+  if not session_shop_on(store) then
+    count_refusal("gated")
+    log.info("[ITEM] bag from P%d refused: gated (no shop this session)", from_pid)
+    return true
+  end
   local bag = type(cmd_data) == "table" and rawget(cmd_data, "bag")
   local claimed = type(cmd_data) == "table" and rawget(cmd_data, "from_pid")
   local bad = (type(bag) ~= "table" or (claimed ~= nil and claimed ~= from_pid)) and "body"
@@ -485,7 +499,7 @@ end
 local function is_paused(store, ls)
   if type(ls) == "table" and ls.enabled == true then
     if ls.game_paused == true then return true end
-    -- S21B-1: a missing or throwing pause_sync fails closed in MP, the
+    -- A missing or throwing pause_sync fails closed in MP, the
     -- way play_locked does below. Solo keeps the open check under it.
     local ok_mp, p_mp = call(dep("pause"), "is_mp_paused")
     return not ok_mp or p_mp == true
@@ -541,7 +555,7 @@ local function net_step(ls)
   return whole_in(s, 1, M.STEP_MAX) and s or M.STEP_DEFAULT
 end
 
--- HOST (W19-02): the tick a use queued now runs at on every side, the next
+-- HOST: the tick a use queued now runs at on every side, the next
 -- boundary (main_hook: tick % step == 0, after that tick) plus LEAD_STEPS.
 -- nil when the tick is not a whole number (the use then runs on arrival).
 local function effect_tick(store, ls)
@@ -551,7 +565,7 @@ local function effect_tick(store, ls)
   return (math.floor(t / step) + 1 + M.LEAD_STEPS) * step
 end
 
--- HOST (SH-R6, SH-R7): cmd_data is clean()'s table. Returns nil when queued,
+-- HOST: cmd_data is clean()'s table. Returns nil when queued,
 -- else the refusal reason.
 function M.handle_request(cmd_data, from_pid, store, ls)
   if type(ls) ~= "table" or not ls.is_host then return "host" end
@@ -566,11 +580,13 @@ function M.handle_request(cmd_data, from_pid, store, ls)
   if type(store) ~= "table" or not finite(store.tick_ts) then
     return host_refuse("store", from_pid, spec, n, store or {}, ls)
   end
-  -- SH-R13: the latched ruleset decides; anything but okr is off.
+  -- The latched ruleset decides; anything but okr is off.
   local ok_rs, rs = call(dep("rebal"), "latched_ruleset")
   if not ok_rs or rs ~= "okr" then return host_refuse("gated", from_pid, spec, n, store, ls) end
   local ok_m, allowed = call(dep("gems"), "items_allowed", store.level_mode)
-  if not ok_m or allowed ~= true then return host_refuse("gated", from_pid, spec, n, store, ls) end
+  if not ok_m or allowed ~= true or not session_shop_on(store) then
+    return host_refuse("gated", from_pid, spec, n, store, ls)
+  end
   local sim = ls.simulation
   if store.game_outcome or not finite(store.lives) or store.lives < 1 or is_paused(store, ls)
       or type(sim) ~= "table" or sim.store ~= store then
@@ -672,7 +688,7 @@ local function host_hearts(store)
   local cap = start_lives(store)
   local after = math.max(before, math.min(before + M.HEARTS_LIVES, cap))
   store.lives = math.min(after, M.LIVES_CAP)
-  -- Live boss instances only, never templates (SH-R8, SH-R9).
+  -- Live boss instances only, never templates.
   local bosses = 0
   for _, e in pairs(store.entities or {}) do
     if type(e) == "table" and type(e.enemy) == "table" and boss(e) then
@@ -680,7 +696,7 @@ local function host_hearts(store)
       bosses = bosses + 1
     end
   end
-  -- TASK-717 #3: one line a use (lives_cost -1: no boss written).
+  -- One line a use (lives_cost -1: no boss written).
   log.info("[ITEM] hearts lives %d->%d start=%d bosses=%d lives_cost=%d", before,
     store.lives, cap, bosses, bosses > 0 and store.lives or -1)
 end
@@ -777,7 +793,7 @@ local function host_tick_seen(store, ls)
   return (n + 1) * net_step(ls)
 end
 
--- W19-02: u waits for its tick `at` when that is still ahead here, inside the
+-- u waits for its tick `at` when that is still ahead here, inside the
 -- trust window and under the cap. False = run it now (late, no stamp, a stamp
 -- past the window, or a full list).
 local function hold_use(u, at, store, ls)
@@ -806,7 +822,7 @@ local function hold_use(u, at, store, ls)
   return true
 end
 
--- EVERY SIDE (SH-R7/R8/R9/R15): a confirmed use or a refusal from the host.
+-- EVERY SIDE: a confirmed use or a refusal from the host.
 -- Returns true when the use ran here.
 function M.handle_confirmed(cmd_data, from_pid, store, ls)
   if from_pid ~= M.HOST_PID or type(cmd_data) ~= "table" or type(ls) ~= "table"
@@ -821,7 +837,7 @@ function M.handle_confirmed(cmd_data, from_pid, store, ls)
     return false
   end
   local n = cmd_data.n
-  -- This player's own request: sent in this store's level (S17C-2).
+  -- This player's own request: sent in this store's level.
   local mine = owner == me and M._pending_for[store] == true
   if cmd_data.refused == true then
     if mine and whole_in(n, 1, M.N_MAX) and M._pending[n] then
@@ -830,6 +846,13 @@ function M.handle_confirmed(cmd_data, from_pid, store, ls)
       notify("notify_refused", id, type(cmd_data.reason) == "string"
         and M.WHY[cmd_data.reason] and cmd_data.reason or "?")
     end
+    return false
+  end
+  -- No Gnome Shop in this session, so no confirmed use runs here.
+  if not session_shop_on(store) then
+    count_refusal("gated")
+    log.debug("[ITEM] confirmed use dropped: gated (no shop this session)")
+    if owner == me and whole_in(n, 1, M.N_MAX) then M._pending[n] = nil end
     return false
   end
   local spec = item_of(cmd_data.i)
@@ -860,8 +883,8 @@ function M.handle_confirmed(cmd_data, from_pid, store, ls)
     end
     x, y = cmd_data.wx, cmd_data.wy
   end
-  -- SH-R15 / Q6: only this player's own request (matched by n) costs its bag,
-  -- before the template check: the host spent it already (Opus #6).
+  -- Only this player's own request (matched by n) costs its bag,
+  -- before the template check: the host spent it already.
   if mine and M._pending[n] == spec.id then
     M._pending[n] = nil
     call(dep("gems"), "bag_take", spec.id)
@@ -869,7 +892,7 @@ function M.handle_confirmed(cmd_data, from_pid, store, ls)
     if own and (own[spec.id] or 0) > 0 then own[spec.id] = own[spec.id] - 1 end
   end
   if not template_live(spec) then
-    count_refusal("template")   -- SH-R14: a set that failed here draws nothing
+    count_refusal("template")   -- a set that failed here draws nothing
     return false
   end
   local use = { spec = spec, owner = owner, x = x, y = y, pool = pool, rc = cmd_data.rc }
@@ -909,7 +932,7 @@ end
 -- THIS PLAYER: remember a request it sent (n -> id) in this level's store so
 -- only its confirm takes the saved bag down. A request the host dropped
 -- unanswered never matches in a later level, and at most PENDING_MAX are
--- kept (the oldest n goes first; S17C-2).
+-- kept (the oldest n goes first).
 function M.note_local_request(id, n)
   if not (item_of(id) and whole_in(n, 1, M.N_MAX)) then return end
   local ls = dep("ls")
@@ -926,15 +949,16 @@ function M.note_local_request(id, n)
 end
 
 --------------------------------------------------------------------------------
--- This player: the bag body, the HUD counts and the request (W17B-03)
+-- This player: the bag body, the HUD counts and the request
 --------------------------------------------------------------------------------
 
 -- Items may be used in this store's level (gems.items_allowed: One Kingdom
--- and campaign mode; off in Classic, Heroic, Iron and when unknown).
+-- and campaign mode; off in Classic, Heroic, Iron and when unknown), and the
+-- session has a Gnome Shop (session_shop_on, above handle_bag_decl).
 local function items_on(store)
   if type(store) ~= "table" then return false end
   local ok, allowed = call(dep("gems"), "items_allowed", store.level_mode)
-  return ok and allowed == true
+  return ok and allowed == true and session_shop_on(store)
 end
 
 -- This player's saved bag as the host would take it: known ids, whole
@@ -963,7 +987,7 @@ function M.bag_decl_body(store, ls)
   if not items_on(store) then return nil end
   local bag = saved_bag()
   if not M._own[store] then
-    pending_for(store)   -- a level entry: no earlier level's request is ours (S17C-2)
+    pending_for(store)   -- a level entry: no earlier level's request is ours
     local own = {}
     for id, v in pairs(bag) do own[id] = v end
     M._own[store] = own
@@ -1061,7 +1085,7 @@ function M.on_host_enemy_killed(enemy, store)
   local due = M._midas_due[store] or {}
   local rc = restart_count(store)
   for owner, a in pairs(m) do
-    if a.rc == rc and store.tick_ts <= a.until_ts then   -- this attempt's window (S17C-1)
+    if a.rc == rc and store.tick_ts <= a.until_ts then   -- this attempt's window
       local before = due[owner] or 0
       due[owner] = math.min(M.MIDAS_PAY_MAX, before + b)
       booked = booked + due[owner] - before
@@ -1103,7 +1127,7 @@ function M.handle_midas_pay(cmd_data, from_pid, store, ls)
 end
 
 --------------------------------------------------------------------------------
--- Gems (SH-R11): the host's level numbers, each side's own pay, once a store.
+-- Gems: the host's level numbers, each side's own pay, once a store.
 --------------------------------------------------------------------------------
 
 local function level_numbers(store)
@@ -1167,7 +1191,7 @@ end
 
 -- A checked award that came before this side's level ended (the host leads
 -- a joiner; a hostile host may send one at tick 1): held, first one per
--- attempt, paid by this side's own end (S17C-3).
+-- attempt, paid by this side's own end.
 local function hold_gem_award(d, store, rc)
   local held = M._gem_held[store]
   if held and held.rc == rc then
@@ -1194,7 +1218,7 @@ function M.handle_gem_award(cmd_data, from_pid, store)
     return false
   end
   local ok_rs, rs = call(dep("rebal"), "latched_ruleset")
-  if not ok_rs or rs ~= "okr" or cmd_data.rc ~= rc then
+  if not ok_rs or rs ~= "okr" or cmd_data.rc ~= rc or not session_shop_on(store) then
     count_refusal("gated")
     return false
   end
@@ -1216,7 +1240,7 @@ function M.handle_gem_award(cmd_data, from_pid, store)
     -- The gnome's "+N" on the victory or defeat screen (this player's own).
     call(dep("hud"), "show_level_gems", pay, cmd_data.won == true and r >= 1)
   end
-  -- TASK-715 / shop_audit GEMS_SEAT: this side's seat and numbers (total -1:
+  -- GEMS_SEAT: this side's seat and numbers (total -1:
   -- the purse did not answer).
   local ls = dep("ls")
   local seat = type(ls) == "table" and ls.local_player_id
@@ -1228,7 +1252,7 @@ function M.handle_gem_award(cmd_data, from_pid, store)
   return true
 end
 
--- EVERY SIDE, TASK-715 #1 (option B): an attempt left with no award paid
+-- EVERY SIDE: an attempt left with no award paid
 -- (restart, quit, disconnect) logs R=0 in the GEMS_SEAT shape, One Kingdom
 -- only. why: restart | quit | disconnect (else "?"). True when logged.
 M.ZERO_GEM_WHY = { restart = true, quit = true, disconnect = true }

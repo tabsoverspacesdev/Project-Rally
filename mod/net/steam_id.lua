@@ -1,8 +1,7 @@
--- net/steam_id.lua: the one Steam ID string -> uint64 parser (TASK-051).
+-- Steam ID string -> uint64 parser.
 --
 -- tonumber() loses precision on 64-bit ids, so the value is built digit by
--- digit in uint64 arithmetic with an overflow check. No loadstring (security
--- L-1). transport, steam_lobby and steam_messages all use it.
+-- digit in uint64 arithmetic with an overflow check (no loadstring).
 
 local M = {}
 

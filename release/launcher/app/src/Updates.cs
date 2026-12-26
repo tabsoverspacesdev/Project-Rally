@@ -1,4 +1,4 @@
-// The launcher's update check against GitHub Releases (release/docs/updates.md section 5).
+// The launcher's update check against GitHub Releases.
 //
 // The repo owner and name are fixed when the launcher is built; the page can only ask
 // "check" or "check now". Everything from the network is untrusted:
@@ -53,7 +53,7 @@ namespace CoopLauncher
             string owner = BuildInfo.ReleaseOwner, repo = BuildInfo.ReleaseRepo;
             if (owner == null || repo == null) return null;
 #if TESTRUN
-            // TASK-176: a -TestRun build made with -TestFeed reads the self-update kit's feed on
+            // A -TestRun build made with -TestFeed reads the self-update kit's feed on
             // 127.0.0.1 (API and downloads from the one server). No other build has this code.
             string test = BuildInfo.TestFeedBase;   // a local: the const may be null (CS0162)
             if (test != null) return new UpdateFeed(test, test, owner, repo, null, true);
@@ -64,7 +64,7 @@ namespace CoopLauncher
         static readonly Regex AssetNameRx = new Regex(@"^[A-Za-z0-9._-]{1,120}\z");
 
         // An asset's first hop must be this repo's own release download link for this tag;
-        // only the redirects after it may go to GitHub's asset hosts (S176-3).
+        // only the redirects after it may go to GitHub's asset hosts.
         public bool AssetOk(string tag, string name, string link)
         {
             if (SemVer.ParseTag(tag) == null || name == null || !AssetNameRx.IsMatch(name) || link == null) return false;
@@ -182,7 +182,7 @@ namespace CoopLauncher
             return new Cache();
         }
 
-        // A local file: anything a check wouldn't have written means start over (S176-2).
+        // A local file: anything a check wouldn't have written means start over.
         bool CacheOk(Cache c)
         {
             if (c == null || c.assets == null) return false;
@@ -276,11 +276,11 @@ namespace CoopLauncher
             return o;
         }
 
-        // The mod's update hint (TASK-258): the host's version after a refused join. Each new hint
+        // The mod's update hint: the host's version after a refused join. Each new hint
         // that is newer than this launcher makes the next check skip the 6-hour cache, once (the
         // 1-minute gap still holds). With checks off nothing is sent; the result says so, and the
         // hint waits until checks are on. The version is only compared and shown, never put in a
-        // URL or a path (S258-4). Callers hold the same lock as for Check.
+        // URL or a path. Callers hold the same lock as for Check.
         int[] _friend;
         bool _friendPending;
         public void Hint(int[] friend)
@@ -363,7 +363,7 @@ namespace CoopLauncher
         // Downloads the newer release into updates\X.Y.Z\ and checks it: the signature over
         // SHA256SUMS.txt first, then the zip's hash, taken while it streams to disk. Returns
         // the zip's path, and in zipSha the hash that matched the signed list (kept in memory for
-        // Stage, S176-6). On any mismatch everything downloaded is deleted.
+        // Stage). On any mismatch everything downloaded is deleted.
         public string Download()
         {
             string sha;
@@ -526,7 +526,7 @@ namespace CoopLauncher
             return r.Body;
         }
 
-        // One deadline covers every hop and every read (S176-1): a server that drips bytes
+        // One deadline covers every hop and every read: a server that drips bytes
         // just under the read timeout is cut off when it passes.
         Response Get(string url, int maxBytes, string etag, string accept, int deadlineMs)
         {
@@ -616,7 +616,7 @@ namespace CoopLauncher
         }
     }
 
-    // rally-update-hint.txt (TASK-258): the mod writes the host's version there ("Quit and
+    // rally-update-hint.txt: the mod writes the host's version there ("Quit and
     // update" after a version refusal), in the game's Love save folder next to the slot files.
     // The launcher takes it once at start and deletes it. It holds only MAJOR.MINOR.PATCH,
     // each part 1-4 ASCII digits, no newline; anything else is ignored (and still deleted).
